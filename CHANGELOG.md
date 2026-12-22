@@ -2,6 +2,23 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
+## [Unreleased]
+
+### Before you upgrade
+
+- **New edges.** TypeScript and JavaScript imports that 1.2.0 left unbound can now give an edge, so a graph that passed may show new refusals: through the `paths`, `baseUrl` or `outDir` of a base that `"extends": ".."` or `"."` names at the repository root, of a tsconfig that writes `compilerOptions` twice, or of one holding a hexadecimal number, `.5` or a tab inside a string; through `moduleSuffixes` or `rootDirs`; and from `require()` in JavaScript to a `.json` file named without its extension. Declare the dependency, or change the code.
+- **Edges that go away or move.** Some edges of 1.2.0 named a file the import does not reach: the plain file where `moduleSuffixes` puts another first; `d/index.js`, `d.mjs` or `lib/index.js` where `require()` takes `d.json` or `lib.json`; a `paths` alias of a base where a repeated `compilerOptions` sets its own; and aliases of a base reached through `"extends": "../"`, `"../.."` or a directory such as `"../base"`, which the compiler reports as not found (TS6053). A relation you declared only for such an edge has no code behind it.
+
+### TypeScript and JavaScript
+
+- `"extends": ".."` and `"."` find the base at the repository root, where 1.2.0 lost its `paths`, `baseUrl` and `outDir` without a message, and read the `tsconfig` field of that directory's `package.json` before its `tsconfig.json`.
+- A relative `extends` names a file, with or without `.json`, as in the compiler: a path to a directory, or one that ends with `/`, is a base that is not there, so nothing the config would resolve through it binds.
+- A tsconfig that writes `compilerOptions` twice has the options of both.
+- A tsconfig holding a hexadecimal number, a number that opens with its dot or a tab inside a string is read; 1.2.0 reported it as not parsing and resolved none of its aliases.
+- `moduleSuffixes` is read: `./b` names `b.ios.ts` under `[".ios", ""]`, also through `paths`, `baseUrl`, a directory index and a package's `main`. A target of a package's `exports` or `imports` is read without the suffixes.
+- `rootDirs` is read: a relative import that names nothing where it points is looked up at the same place under the other directories.
+- `require()` in a `.js`, `.cjs` or `.jsx` file tries `.json` after `.js`, for the file and for a directory's index, as Node does. The TypeScript compiler picks a `d/index.js` beside `d.json` here; Runes follows Node, which runs the file.
+
 ## [1.2.0] - 2026-11-17
 
 A minor release of the relation readers and the parser host, for someone upgrading from 1.1.0. The readers find dependencies they used to miss in C#, Rust, Python, Go, Ruby, TypeScript and JavaScript, and in Vue and Svelte components, and drop edges they reported by mistake; `classifyUse` now says where a use points in C, C++ and Ruby too, and settles two known limits of 1.1.0. The package ships its 23 grammars built, so an installed Runes needs no grammar download and no toolchain. A parse can be stopped by a callback, and a runtime abort rejects with a code of its own. A call written for 1.1.0 works unchanged and the new API is optional; the edges, answers, lines and errors it gets change as listed below (Before you upgrade).

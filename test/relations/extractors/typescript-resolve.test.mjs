@@ -1719,3 +1719,17 @@ describe('package-entry-missing', () => {
     expect(none.diagnostics).toEqual([]);
   });
 });
+
+describe('resolveTsPath — where require() does not append .json, and rootDirs keeps the nearer file', () => {
+  const files = new Set(['d.json', 'd/index.ts', 'e.json', 'e/index.js', 'src/a.ts', 'src/b.ts', 'gen/b.ts']);
+  const has = (p) => files.has(p);
+  it('a TypeScript file and an import keep what TypeScript resolves', () => {
+    expect(resolveTsPath('./d', 'a.ts', has, undefined, 'require')).toBe('d/index.ts');
+    expect(resolveTsPath('./e', 'a.js', has, undefined, 'import')).toBe('e/index.js');
+    expect(resolveTsPath('./e', 'a.cjs', has, undefined, 'require')).toBe('e.json');
+  });
+  it('a file in its own root directory wins over one under another', () => {
+    const deps = { tsconfigFor: () => ({ rootDirs: ['src', 'gen'] }) };
+    expect(resolveTsPath('./b', 'src/a.ts', has, deps)).toBe('src/b.ts');
+  });
+});
