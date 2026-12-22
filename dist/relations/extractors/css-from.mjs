@@ -17,9 +17,9 @@ function segments(parts) {
 }
 const isWord = (node, word) => node?.type === 'plain_value' && node.text === word;
 /**
- * What CSS Modules and Tailwind write: `composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config` and `@plugin`. A form a tool refuses or reads another way gives nothing.
+ * What CSS Modules and Tailwind write: `composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config` and `@plugin`.
  *
- * `@value v: "a.css"` is a name for a later `from v` of the same file, as postcss-modules-values replaces it: the definition in force where the `from` stands counts. A name that is given anything but one string, or is taken from another file, names no address any more.
+ * `@value v: "a.css"` is a name for a `from v` of the same file, as postcss-modules-values replaces it: `@value … from v` takes the definition in force where it stands, and every other place the last one of the file, wherever it stands. A name that is given anything but one string or another such name, or is taken from another file, names no address.
  */
 export function cssFromUses(file) {
     const sass = file.language === 'scss';
@@ -32,7 +32,10 @@ export function cssFromUses(file) {
     const lineOf = lineReader(file.content);
     let reader;
     const dropped = (node) => !sass && (reader ??= cssDropped(file))(node);
+    /** The names `@value` gives: an address, or undefined for anything else. */
     const definitions = new Map();
+    /** What each `@value … from` loads, by where the rule starts. */
+    const loads = new Map();
     const out = [];
     const use = (address, callForm, at) => {
         if (address === undefined)
@@ -48,56 +51,56 @@ export function cssFromUses(file) {
         const read = cssAddress(node, file.language);
         return read === undefined ? undefined : { specifier: read.specifier, computed: read.computed, at: read };
     };
-    /** What stands after a `from`. `named`: a name of `@value` may stand there. */
-    const source = (from, rest, callForm, named) => {
+    /** The tool puts the value of a name in place of the name inside a string too, so `"./a.css"` names another file where `@value a` stands. */
+    const rewritten = (node) => definitions.size > 0 && (node.text.match(/\$?[\w-]+/g) ?? []).some((word) => definitions.has(word));
+    /** The address after a `from`: a string, or what Sass works out. A name is not asked about here. */
+    const written = (rest) => {
         const [first] = rest;
         if (first === undefined)
-            return;
+            return undefined;
         if (rest.length === 1 && first.type === 'string')
-            return use(stringAddress(first), callForm);
-        if (rest.length === 1 && first.type === 'plain_value') {
-            if (named && first.text !== 'global')
-                use(definitions.get(first.text), callForm, from);
-            return;
-        }
+            return stringAddress(first);
         const text = sass ? file.content.slice(first.startIndex, rest[rest.length - 1].endIndex) : '';
-        if (/\$|#\{/.test(text))
-            use({ specifier: text, computed: true, at: first }, callForm);
+        return /\$|#\{/.test(text) ? { specifier: text, computed: true, at: first } : undefined;
     };
-    const value = (rule, parts) => {
+    const value = (rule) => {
+        const parts = partsOf(rule).slice(1);
         const from = parts[parts.length - 2];
         const last = parts[parts.length - 1];
         const gone = dropped(rule) || rule.children.some((child) => child.isMissing);
         if (parts.length >= 3 && isWord(from, 'from')) {
-            if (!gone)
-                source(from, [last], 'style-from', true);
+            // The tool reads neither a list over several lines without parentheses nor a `from` that touches its address.
+            const split = (node, i, all) => i > 1 && node.startIndex < from.startIndex && /[\n\r]/.test(file.content.slice(all[i - 1].endIndex, node.startIndex));
+            if (!gone && from.endIndex < last.startIndex && (parts[0].type === 'raw_group' || !rule.children.some(split))) {
+                const address = definitions.get(last.text) ?? written([last]);
+                if (address !== undefined)
+                    loads.set(rule.startIndex, [address, last.type === 'string' ? address.at : from]);
+            }
             for (const segment of segments(parts.slice(0, -2))) {
                 const name = segment[segment.length - 1];
                 for (const word of name?.type === 'raw_group' ? segments(partsOf(name)).map((s) => s[s.length - 1]) : [name])
                     if (word !== undefined)
-                        definitions.delete(word.text);
+                        definitions.set(word.text, undefined);
             }
             return;
         }
         const name = /^[-\w\u0080-\uffff]+/.exec(parts[0]?.text ?? '')?.[0];
         if (name === undefined)
             return;
-        const address = !gone && parts.length === 2 && parts[0].text === name ? stringAddress(parts[1]) : undefined;
-        if (address === undefined)
-            definitions.delete(name);
-        else
-            definitions.set(name, address);
+        const only = !gone && parts.length === 2 && parts[0].text === name ? last : undefined;
+        const address = only?.type !== 'string' ? definitions.get(only?.text ?? '') : rewritten(only) ? undefined : stringAddress(only);
+        definitions.set(name, address);
     };
     const atRule = (rule) => {
         const keyword = rule.firstChild?.text;
-        if (keyword !== '@value' && keyword !== '@reference' && keyword !== '@config' && keyword !== '@plugin')
+        const load = loads.get(rule.startIndex);
+        if (load !== undefined)
+            return use(load[0], 'style-from', load[1]);
+        if (keyword !== '@reference' && keyword !== '@config' && keyword !== '@plugin')
             return;
-        const parts = partsOf(rule).slice(1);
-        if (keyword === '@value')
-            return value(rule, parts);
         if (dropped(rule) || rule.children.some((child) => child.isMissing))
             return;
-        const [string, ...after] = parts;
+        const [string, ...after] = partsOf(rule).slice(1);
         if (keyword === '@reference') {
             // A second string, or the next at-rule when the `;` is missing, is no condition of an import.
             if (after.some((part) => part.type === 'string' || part.type === 'raw_text' || part.type === 'declaration_block'))
@@ -109,25 +112,37 @@ export function cssFromUses(file) {
         if (atTop.has(rule.startIndex) && (after.length === 0 || options))
             use(stringAddress(string), 'style-tool');
     };
+    /** The address after a `from` of `composes`, or in an `:import()`. */
+    const named = (from, rest) => {
+        const [first] = rest;
+        if (rest.length === 1 && first.type === 'string') {
+            if (!rewritten(first))
+                use(stringAddress(first), 'style-from');
+            return;
+        }
+        const definition = rest.length === 1 ? definitions.get(first.text) : undefined;
+        use(definition ?? written(rest), 'style-from', definition && from);
+    };
     const composes = (declaration) => {
         if (declaration.firstChild?.text.toLowerCase() !== 'composes' || dropped(declaration))
             return;
         for (const segment of segments(partsOf(declaration).slice(1).filter((part) => part.type !== 'important'))) {
-            const at = segment.findIndex((part) => isWord(part, 'from'));
+            // The first name may be `from` itself.
+            const at = segment.findIndex((part, i) => i > 0 && isWord(part, 'from'));
             if (at > 0)
-                source(segment[at], segment.slice(at + 1), 'style-from', true);
+                named(segment[at], segment.slice(at + 1));
         }
     };
     const variable = (call) => {
-        if (call.firstChild?.text.toLowerCase() !== 'var')
+        if (call.firstChild?.text !== 'var')
             return;
         const args = call.lastChild;
         let parts = partsOf(args);
         if (parts[0]?.type === 'argument')
             parts = partsOf(parts[0]);
         const [name, from, ...rest] = segments(parts)[0];
-        if (name?.text.startsWith('--') && isWord(from, 'from') && !dropped(call))
-            source(from, rest, 'style-from', false);
+        if (name?.text.startsWith('--') && /^from$/i.test(from?.text ?? '') && !dropped(call))
+            use(written(rest), 'style-from');
     };
     // A `var()` counts in the value of a declaration, not in a condition of `@supports`.
     let declared = 0;
@@ -137,14 +152,17 @@ export function cssFromUses(file) {
             const rule = imports[next];
             const selectors = rule.firstNamedChild;
             const selector = selectors?.namedChildCount === 1 ? selectors.firstNamedChild : undefined;
-            if (selector?.type !== 'pseudo_selector' || !/^:import\(/.test(selectors.text) || dropped(rule))
+            if (selector?.type !== 'pseudo_selector' || !/^:import\((?!\s)/.test(selectors.text) || dropped(rule))
                 continue;
             const args = selector.namedChildren.find((child) => child.type === 'selector_arguments');
             const parts = args === undefined ? [] : partsOf(args);
             if (parts.length === 1)
-                use(stringAddress(parts[0]), 'style-from');
+                named(parts[0], parts);
         }
     };
+    for (const node of nodes)
+        if (node.type === 'at_rule' && node.firstChild?.text.toLowerCase() === '@value')
+            value(node);
     for (const node of nodes) {
         icss(node.startIndex);
         if (node.type === 'at_rule')

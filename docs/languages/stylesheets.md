@@ -35,7 +35,7 @@ The line of a use is the line its address starts on. For `from v` it is the line
 | `@import "a.css"`, `@import url(a.css)`, `@import src("a.css")`, with any layer, scope, condition or media after it | CSS; in SCSS the forms Sass leaves in its output | `'style-import'` |
 | `@reference "a.css"` (Tailwind) | both | `'style-import'` |
 | `composes: x from "a.css"`, each `from` of a list | both | `'style-from'` |
-| `@value a from "a.css"`, and `from v` after `@value v: "a.css"` | both | `'style-from'` |
+| `@value a from "a.css"`, and `from v` where `@value v: "a.css"` gives the name | both | `'style-from'` |
 | `:import("a.css") { }` | both | `'style-from'` |
 | `var(--x from "a.css")` | both | `'style-from'` |
 | `url(a.png)` in the value of any property, of `@font-face` or of another block | both | `'url'` |
@@ -48,10 +48,19 @@ The line of a use is the line its address starts on. For `from v` it is the line
 
 The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`. `specifier` is the address with its escapes read and nothing else changed: `../base/\61 .css` gives `../base/a.css`, and `?v=1`, `#x` and `%20` stay in it. A `'computed'` hint carries the address as it is written and is always `unfollowed`: the sheet alone does not say which file it names.
 
+**A name of `@value`** is read as `postcss-modules-values` replaces it, for css-loader and Vite alike:
+
+- `@value a from v` takes the definition of `v` that is in force where it stands. `composes: x from v` and `:import(v)` take the last one of the sheet, wherever it stands.
+- `@value w: v` gives `w` what `v` holds at that place. A name taken from another file, or given anything else than one string or one such name, holds no address.
+- The tools replace a name inside a string too: beside `@value a: red`, `composes: x from "./a.css"` asks for `./red.css`. Such an address gives no use.
+- A list of names over several lines counts only in parentheses.
+
+**These forms count in every sheet,** whatever its name: a project may treat each `.css` file as a module, as Ring UI does. In an ordinary sheet nothing else looks like them, because each needs its own word and `from` with an address, or a `:import()`. Runes does not check what the tool refuses for another reason, such as `composes` in a nested rule or under `:global`: that build fails, and the address still says which file was meant.
+
 **No use at all:**
 
 - an empty address, `url(#id)`, `?x=1` alone, and `data:` (the content is in the address);
-- `from global`, `composes` without `from`, `@value p: "a.css"` that no `from p` reads;
+- `from global`, `composes` without `from`, `@value p: "a.css"` that no `from p` reads, and `compose-with … from`: the tools know `compose-with` for the classes of the sheet alone;
 - an address in a string (`content: "url(a.png)"`), in a selector, in a comment (a source map included), in the condition of `@supports` or `@container`, in `@namespace` and in `@-moz-document`;
 - a broken `url()`: with a space in an address without quotes, a comment in such an address or before a string, `var()`, or a second string. A comment after the string, `url("a.png" /* x */)`, and url modifiers, `integrity("…")`, do no harm;
 - `@source`, `@import … source("…")`, `@tailwind`, `@apply`: a pattern or a name, not a file;
@@ -161,7 +170,16 @@ The nearest folder at or above the sheet that sets any of them decides. JavaScri
 
 ## Which script Tailwind names
 
-For `'style-tool'`. `./p` and `../p` are the exact file beside the sheet, then the name with `.js`, `.json`, `.node` and `.ts`, in that order; nothing found is `unfollowed`. Any other name is a package: one of the repository is bound as a TypeScript import binds it, and the rest are `outside`.
+For `'style-tool'`, an address that starts with `./` or `../`:
+
+1. The exact file beside the sheet.
+2. The name with `.js`, `.json`, `.node` and `.ts`, in that order.
+3. For a folder, its `index` with the same four endings. A folder with a `package.json` is `unfollowed`, because that file may name another script.
+4. Nothing found: `unfollowed`.
+
+This is the order of Tailwind's command and of its PostCSS plugin. Its Vite plugin asks Vite first, with `.mjs`, `.js`, `.mts`, `.ts`, `.jsx`, `.tsx` and `.json`. Where that gives another file, as beside `tw.js` and `tw.mjs` for `./tw`, the answer is `ambiguous`; a file that only Vite finds is `unfollowed`.
+
+Any other name is a package: one of the repository is bound as a TypeScript import binds it, and the rest are `outside`.
 
 ## Styles inside Vue and Svelte components
 
@@ -207,4 +225,6 @@ A stylesheet declares no keys, so nothing has to be read before it and a consume
 | `additionalData` and `prependData` | the text belongs to the starting file, which the stylesheet does not name |
 | `styles` in Angular, `style` and `sass` of `package.json` as a use | these are uses of other languages. `styleUrl` of Angular, `<link>` and `style=""` are in [HTML](html.md) |
 | an alias whose key ends in `/` (`'@/'` of Vite) | the alias reader refuses it today, for TypeScript too. Reading it changes TypeScript's edges, so it is a change of its own. Until then such an address is `unfollowed` |
+| `font-palette: --p from "a.css"` (Lightning CSS), `@icss-import` (css-loader) | one tool alone reads each, and nobody in the research writes them |
+| `@config` and `@plugin` through an alias of Vite | only Tailwind's Vite plugin reads it. Such a name counts as a package: `outside` |
 | `@import` that only webpack or Tailwind takes: after a rule, in `@media` | the browser drops it, and the tools disagree |
