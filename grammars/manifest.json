@@ -262,18 +262,22 @@
       "language": "json",
       "wasmFile": "tree-sitter-json.wasm",
       "repo": "https://github.com/tree-sitter/tree-sitter-json",
-      "commit": "ee35a6ebefcef0c5c416c0d1ccec7370cfca5a24",
-      "version": "0.24.8",
+      "commit": "254c42a6476413b776221e03982ac8ae159eeb72",
+      "version": "master after 0.24.8 (unreleased) + trailing comma, regenerated",
       "cli": "0.27.2",
-      "abi": 14,
+      "abi": 15,
+      "note": "The patch accepts a comma after the last entry of an array or an object, for settings files. What it gives up: that comma is no longer an error in strict files such as package.json and composer.json either.",
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": true,
+        "patches": [
+          "patches/tree-sitter-json-trailing-comma.patch"
+        ]
       },
       "sha256": {
-        "wasm": "564e489724cbcf9b4563cd758a7fb7f355f896b11127819ae9e8ef71e7c15e60",
-        "nodeTypes": "620b6f5d38676a97526e9d128972d4b156ddbdf6e130cd7e6b9c35e6823e943f"
+        "wasm": "cd77c34437c4632a453230e3ea066e1e8b3645ace49ee79dac2c076d720a9424",
+        "nodeTypes": "48689e9f2cb4d854b4f6068350800c15c89ab04db1f227830230d29ab88cb596"
       }
     },
     {
@@ -317,17 +321,21 @@
       "wasmFile": "tree-sitter-toml.wasm",
       "repo": "https://github.com/tree-sitter-grammars/tree-sitter-toml",
       "commit": "64b56832c2cffe41758f28e05c756a3a98d16f41",
-      "version": "0.7.0",
+      "version": "0.7.0 + TOML 1.1 (upstream PR #10) + blanks after a line-ending backslash, regenerated",
       "cli": "0.27.2",
-      "abi": 14,
+      "abi": 15,
+      "note": "The patch reads TOML 1.1 and blanks after a line-ending backslash. What it gives up: a { nobody closed no longer ends with its line, so a damaged file may lose a larger piece than before. Where 1.0 and 1.1 differ, a file for a tool that knows 1.0 alone passes all the same.",
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": true,
+        "patches": [
+          "patches/tree-sitter-toml-10-toml-1.1.patch"
+        ]
       },
       "sha256": {
-        "wasm": "057f48e81072cb0eb5969632a7cf032fc6d33cd4ba3198c3f58227346c012d97",
-        "nodeTypes": "db9ba87309dd4b5a3fe107ddb20858f869cf40c199cad3ae9d99029240ccf419"
+        "wasm": "029b508cf9e887ddab193fa3c89ec4135986d2850f3c073a6be2a6f507b6e452",
+        "nodeTypes": "6ec540df0718620efcd390ce6dd7e8422a3c955acc6e9ecdc5a3b9d2706f013a"
       }
     },
     {

@@ -73,6 +73,8 @@ interface CargoDependencySpec {
     path?: string;
     package?: string;
     workspace: boolean;
+    /** `base` is written (Cargo's unstable path bases): `path` is relative to a directory this reader does not know. */
+    base?: boolean;
     /** The `git` URL a dependency comes from; empty when written but not readable as a string. */
     git?: string;
     /** The name of the alternative `registry` a dependency comes from; empty when written but not readable as a string. */
@@ -140,9 +142,30 @@ export declare function rustFileDeclares(text: string, name: string): boolean;
  * - `pyproject.toml`, from 1.2.0 also: maturin's `[tool.maturin] python-source` and the PDM backend's `[tool.pdm.build] package-dir` (each a string), and Hatch's `sources` under `[tool.hatch.build.targets.wheel]`, or under `[tool.hatch.build]` when the wheel target sets none, as an array of strings (each a prefix the wheel drops) or a mapping, inline or as its own table, whose every member maps a prefix to `""`; a member that rewrites a prefix to another names nothing for the whole key, and a wheel option so refused, or empty, still replaces the build-wide one.
  * - `setup.cfg`: the empty key of `[options] package_dir`, and the first directory of `[options.packages.find] where`, read as setuptools reads them (a list of lines, or of comma-separated items on one line).
  *
- * Any other key or form gives nothing, and a key with a value it cannot read whole (an element that is not a string, a mapping of a named package) gives nothing for that key: a misread root moves every absolute import of a project, so the reader refuses rather than guesses. A path that is absolute, holds a backslash or climbs above the manifest's directory names no root, so a root never leaves the project.
+ * - `pyproject.toml`, from 1.3.0 also: uv's `[tool.uv.build-backend] module-root` (`""` is the manifest's directory) where `[build-system] build-backend` is `uv_build` (without a build system no tool reads it); Poetry's `[[tool.poetry.packages]]`; a key of the list above written inside an inline table (`find = { where = ["lib"] }`); and a `package-dir` that only maps named packages, each to a directory ending in the package's own path (`"pkg" = "lib/pkg"` names `lib`; the manifest's directory too, when `[tool.setuptools] packages` lists a package the mapping leaves out); and `[tool.hatch.build] packages`, which the wheel target's own replaces.
+ *
+ * Any other key gives nothing. A setting of the keys above whose form cannot be read (a value that is not a string, a `packages` element with `to`, a mapping that renames a directory, a path that is absolute, holds a backslash or climbs above the manifest's directory) names no root either, and is reported as `unfollowed`: a misread root moves every absolute import of a project, so the reader refuses rather than guesses.
  */
 export declare function pythonManifestRoots(name: string, text: string): string[];
+/** What one Python manifest says about where its project's code lies: the roots it names, and, when a setting that names one cannot be followed, the directories and package names that setting mentions. */
+export interface PythonManifest {
+    roots: string[];
+    unfollowed?: {
+        dirs: string[];
+        names: string[];
+    };
+    /** The roots stand in place of the guess even when none is a directory (uv's `module-root`). */
+    exclusive?: boolean;
+    /** The packages a mapping puts in a directory of their own, by dotted name, each with the root that holds it, or none where the mapping renames the directory: no other root of the project serves them. */
+    moved?: MovedPackage[];
+}
+interface MovedPackage {
+    name: string;
+    root?: string;
+}
+export declare function readPythonManifest(name: string, text: string): PythonManifest;
+/** The `pythonpath` of the pytest configuration in the file called `name`, as pytest reads that file: undefined when the file holds no pytest configuration and pytest reads on, else the entries as written (none when the key is absent or has a form pytest refuses). */
+export declare function pytestPythonpath(name: string, text: string): string[] | undefined;
 /** The module path declared by go.mod text: `module x`, `module "x"`, ``module `x` ``, or
  *  the block form `module ( x )`. The first declaration wins; undefined when there is none. */
 export declare function parseGoModulePath(text: string): string | undefined;

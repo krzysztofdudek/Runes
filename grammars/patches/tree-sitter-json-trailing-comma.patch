@@ -1,0 +1,15 @@
+Runes' own patch to tree-sitter/tree-sitter-json at 254c42a6476413b776221e03982ac8ae159eeb72: a comma after the last entry of an array or an object is accepted, because settings files such as tsconfig.json allow it. Upstream declined it (pull request 41).
+
+diff --git a/grammar.js b/grammar.js
+index c110e12..23dcdbd 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -110,7 +110,7 @@ module.exports = grammar({
+  * @returns {SeqRule}
+  */
+ function commaSep1(rule) {
+-  return seq(rule, repeat(seq(',', rule)));
++  return seq(rule, repeat(seq(',', rule)), optional(','));
+ }
+ 
+ /**

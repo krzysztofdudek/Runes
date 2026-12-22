@@ -204,3 +204,19 @@ jobs:
           dotnet-version: '10.0.x'
       - name: Corpus gate, edges and oracles, every toolchain required
         run: npm run corpus -- --tier "$TIER" --strict
+
+  # The law of .lawcheck/ over every file, then the planted faults that prove its rules bite. A job of its own, because Lawcheck needs Node 24 and the suite also runs on Node 22. The whole history is fetched, because Lawcheck compares with the base of the change to say which findings the change brings.
+  law:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: The law and its planted faults
+        run: npm run law

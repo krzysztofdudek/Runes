@@ -2,6 +2,47 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
+## Unreleased
+
+### Before you upgrade
+
+- **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath` or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
+- **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
+- **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
+- **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
+- **A marker in a JSON comment now counts.** A tool that looks for a marker in comments, such as a waiver, ignored it in a `.json` file and now applies it. Search your JSON files for such markers before you upgrade.
+- **TOML 1.1 is no longer an error.** Inline tables over several lines or with a trailing comma, times without seconds, `\e` and `\xHH` read cleanly, also in a file for a tool that knows 1.0 alone. A check that relied on the error asks that tool.
+- **More files are TOML.** `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` had no language. A check that runs on every TOML file now gets them too.
+- **A damaged TOML file may lose more.** A `{` nobody closed no longer ends with its line, so the tree can lose the tables after it. A check that looks for something missing asks for an error first.
+- **New edges.** TypeScript and JavaScript imports that 1.2.0 left unbound can now give an edge, so a graph that passed may show new refusals: through the `paths`, `baseUrl` or `outDir` of a base that `"extends": ".."` or `"."` names at the repository root, of a tsconfig that writes `compilerOptions` twice, or of one holding a hexadecimal number, `.5` or a tab inside a string; through `moduleSuffixes` or `rootDirs`; and from `require()` in JavaScript to a `.json` file named without its extension, or to a file that has none. Declare the dependency, or change the code.
+- **Edges that go away or move.** Some edges of 1.2.0 named a file the import does not reach: the plain file where `moduleSuffixes` puts another first; `d/index.js`, `d.mjs` or `lib/index.js` where `require()` takes `d.json` or `lib.json`; a `paths` alias of a base where a repeated `compilerOptions` sets its own; and aliases of a base reached through `"extends": "../"`, `"../.."` or a directory such as `"../base"`, which the compiler reports as not found (TS6053). Files under a config with such an `extends` also lose their imports of workspace packages by name, until it names the file: `"../tsconfig.json"`. A relation you declared only for such an edge has no code behind it.
+
+### Added
+
+- `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
+- `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+
+### Changed
+
+- **Python: uv's `[tool.uv.build-backend] module-root` names the source root**, in place of `src/` or the project's directory where the build backend is `uv_build`.
+- **Python: pytest's `pythonpath` is read** from `pytest.toml`, `.pytest.toml`, `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini` and `setup.cfg`, from the one file pytest itself would take. Test files and `conftest.py` below it import from those directories ahead of `src/` or the project's directory. Other files below it use them when nothing else holds the module. A module stays unbound when a `pythonpath` directory holds it and so does a root your packaging names, the test's own directory or a directory with a `conftest.py`. A namespace package that `src/` holds too stays unbound as well. 1.2.0 named one of the files in some of these.
+- **Python: more spellings of the source-root settings are read:** `find = { where = [...] }` and other settings written inside an inline table, `[[tool.poetry.packages]]`, `[tool.hatch.build] packages`, and a `package-dir` that maps a named package to a directory ending in the package's own path (`"shop" = "lib/shop"`).
+- **Python: a package that `package-dir` maps by name is no longer looked for under the root of the others.** With `{ "" = "lib", "shop" = "vendor/shop" }`, 1.2.0 named `lib/shop/` when that directory existed.
+- **Python: a source-root setting that cannot be followed stops the `src/` guess.** Examples are a `package-dir` that renames a directory, Poetry's `to`, a Hatch `sources` rewrite, or a path that leaves the project. Imports that depended on the guess answer `absent`, `unfollowed`.
+- **Rust: a dependency whose path starts at a `base` is not followed**, in `[dependencies]`, `[workspace.dependencies]` or `[patch]`. Its uses answer `absent`, `unfollowed`.
+
+### Fixed
+
+- A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
+- Spaces or tabs after a line-ending `\` in a `"""` TOML string are valid and no longer give an error.
+- `"extends": ".."` and `"."` find the base at the repository root, where 1.2.0 lost its `paths`, `baseUrl` and `outDir` without a message, and read the `tsconfig` field of that directory's `package.json` before its `tsconfig.json`.
+- A relative `extends` names a file, with or without `.json`, as in the compiler: a path to a directory, or one that ends with `/`, is a base that is not there, so nothing the config would resolve through it binds.
+- A tsconfig that writes `compilerOptions` twice has the options of both.
+- A tsconfig holding a hexadecimal number, a number that opens with its dot or a tab inside a string is read; 1.2.0 reported it as not parsing and resolved none of its aliases.
+- `moduleSuffixes` is read: `./b` names `b.ios.ts` under `[".ios", ""]`, also through `paths`, `baseUrl`, a directory index and a package's `main`, `exports` and `imports`. For an `exports`, `imports`, `main` or `types` entry that names a TypeScript or declaration file, TypeScript 6 reports the plain file; Runes follows TypeScript 7, which reports the one with the suffix.
+- `rootDirs` is read: a relative import that names nothing where it points is looked up at the same place under the other directories.
+- `require()` in a JavaScript file (`.js`, `.cjs`, `.mjs`, `.jsx`) takes a file named without an extension as it stands, and tries `.json` after `.js`, for the file and for a directory's index, as Node does. The TypeScript compiler picks a `d/index.js` beside `d.json` here; Runes follows Node, which runs the file. A `d.ts`, `d.tsx` or `d.d.ts` beside `d.json` still comes first, as in 1.2.0.
+
 ## [1.2.0] - 2026-11-17
 
 A minor release of the relation readers and the parser host, for someone upgrading from 1.1.0. The readers find dependencies they used to miss in C#, Rust, Python, Go, Ruby, TypeScript and JavaScript, and in Vue and Svelte components, and drop edges they reported by mistake; `classifyUse` now says where a use points in C, C++ and Ruby too, and settles two known limits of 1.1.0. The package ships its 23 grammars built, so an installed Runes needs no grammar download and no toolchain. A parse can be stopped by a callback, and a runtime abort rejects with a code of its own. A call written for 1.1.0 works unchanged and the new API is optional; the edges, answers, lines and errors it gets change as listed below (Before you upgrade).

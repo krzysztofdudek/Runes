@@ -69,7 +69,7 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 4);
+    assert.equal(named.size, 6);
   });
 
   test('the npm grammar packages Runes installs are the pinned versions', () => {
@@ -350,6 +350,59 @@ describe('the language table', () => {
     assert.equal(grammarExtensionForPath('.eslintrc'), '');
     assert.equal(grammarExtensionForPath('Makefile'), '');
     assert.equal(grammarExtensionForPath(''), '');
+  });
+
+  const JSON_ENDINGS = ['.json', '.jsonc', '.code-workspace', '.code-snippets', '.hujson', '.webmanifest', '.jsonld', '.geojson', '.topojson', '.avsc', '.gltf', '.har', '.sarif', '.ipynb', '.tsbuildinfo', '.tfstate', '.code-profile', '.JSON-tmLanguage', '.webapp', '.mcmeta', '.slnlaunch', '.yyp', '.4DForm', '.4DProject'];
+  const JSON_NAMES = [
+    'bun.lock', 'composer.lock', 'deno.lock', 'flake.lock', 'Pipfile.lock', 'MODULE.bazel.lock', 'Package.resolved', 'mcmod.info',
+    '.babelrc', '.swcrc', '.hintrc', '.jshintrc', '.jscsrc', '.jslintrc', '.htmlhintrc', '.ember-cli', '.watchmanconfig', '.arcconfig', '.all-contributorsrc', '.nycrc', '.c8rc', '.bowerrc', '.vuerc', '.auto-changelog', '.autorc', '.imgbotconfig', '.tern-config', '.tern-project', '.secrets.baseline',
+  ];
+  const languageOfPath = (p) => getLanguageForExtension(grammarExtensionForPath(p));
+
+  test('every JSON ending is JSON, whatever its case', () => {
+    for (const ext of JSON_ENDINGS) {
+      assert.equal(languageOfPath(`dir/file${ext}`), 'json', ext);
+      assert.equal(getLanguageForExtension(ext), 'json', ext);
+      assert.equal(getLanguageForExtension(ext.toUpperCase()), 'json', ext);
+    }
+  });
+
+  test('every file known by its whole name answers the first ending of its language, in its exact case', () => {
+    for (const name of JSON_NAMES) {
+      assert.equal(grammarExtensionForPath(`app/${name}`), '.json', name);
+      assert.equal(grammarExtensionForPath(name), '.json', name);
+    }
+    for (const name of ['Rakefile', 'Gemfile', 'Guardfile', 'Capfile', 'Brewfile']) assert.equal(grammarExtensionForPath(`app/${name}`), '.rb', name);
+    assert.equal(languageOfPath('app/Bun.lock'), null);
+    assert.equal(languageOfPath('app/rakefile'), null);
+  });
+
+  test('a name that may hold another format, or whose ending belongs to another language, has no language', () => {
+    for (const name of ['.eslintrc', '.prettierrc', '.jsfmtrc', '.releaserc', 'yarn.lock', 'a.json5', 'a.jsonl', 'a.ndjson', 'a.map', 'a.yy']) assert.equal(languageOfPath(`app/${name}`), null, name);
+  });
+
+  const TOML_NAMES = ['Cargo.lock', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile'];
+
+  test('the TOML lock files and Pipfile are TOML by their whole name, in that exact case, and .lock belongs to no language', () => {
+    for (const name of TOML_NAMES) {
+      assert.equal(grammarExtensionForPath(`app/${name}`), '.toml', name);
+      assert.equal(grammarExtensionForPath(name), '.toml', name);
+    }
+    assert.deepEqual([...LANGUAGES.toml.fileNames].sort(), [...TOML_NAMES].sort());
+    for (const p of ['app/cargo.lock', 'app/pipfile', 'app/Gemfile.lock', '.cargo/config']) assert.equal(languageOfPath(p), null, p);
+    assert.equal(languageOfPath('app/Pipfile.lock'), 'json');
+    assert.equal(getLanguageForExtension('.lock'), null);
+  });
+
+  test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {
+    const defs = Object.values(LANGUAGES);
+    for (const key of ['extensions', 'fileNames']) {
+      const all = defs.flatMap((d) => d[key] ?? []);
+      assert.equal(new Set(all).size, all.length, key);
+    }
+    for (const ext of defs.flatMap((d) => d.extensions)) assert.equal(ext, ext.toLowerCase());
+    assert.deepEqual([...LANGUAGES.json.fileNames].sort(), [...JSON_NAMES].sort());
+    assert.deepEqual([...LANGUAGES.json.extensions].sort(), JSON_ENDINGS.map((e) => e.toLowerCase()).sort());
   });
 
   test('getLanguageForExtension: case-insensitive, overrides first, never a key of Object.prototype', () => {

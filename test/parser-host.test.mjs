@@ -24,7 +24,7 @@ describe('every grammar of the language table', () => {
     { ext: '.cpp', lang: 'cpp', src: '// line\n/* block */\nint main() { return 0; }\n', comments: 2 },
     { ext: '.php', lang: 'php', src: '<?php\n// line\n# hash\n/* block */\n$x = 1;\n', comments: 3 },
     { ext: '.rb', lang: 'ruby', src: '# a comment\nx = 1\n', comments: 1 },
-    { ext: '.json', lang: 'json', src: '{"a": 1}\n', comments: 0 },
+    { ext: '.json', lang: 'json', src: '// line\n{/* block */ "a": 1, }\n', comments: 2 },
     { ext: '.kt', lang: 'kotlin', src: '// line\n/* block */\nfun main() {}\n', comments: 2 },
     { ext: '.yaml', lang: 'yaml', src: '# a comment\nkey: value\n', comments: 1 },
     { ext: '.toml', lang: 'toml', src: '# a comment\nkey = "value"\n', comments: 1 },
@@ -54,6 +54,93 @@ describe('every grammar of the language table', () => {
       assert.equal(lang.abiVersion, pins.get(def.id).abi);
     });
   }
+});
+
+describe('what the JSON grammar accepts (docs/languages/json.md)', () => {
+  const parse = (src, read) => host.withParsedFile('a.json', src, (tree) => read(tree.rootNode));
+  const hasError = (src) => parse(src, (root) => root.hasError);
+
+  const ACCEPTED = [
+    '{"a": [1, -2.5e-3, true, false, null, "\\u0041"]}', '1e+10', '[1E+2]',
+    '// c\n{}', '/* c */ [1]', '{"a": /* c */ 1 // d\n}', '1 // c',
+    '[1, 2,]', '{"a": 1,}', '[1, // c\n]', '{"a": [{},],}',
+    // Not strict JSON, and passed all the same: a tree without errors does not prove strict JSON.
+    '1.e+5', '01e+5',
+  ];
+  for (const src of ACCEPTED) {
+    it(`reads ${JSON.stringify(src)} without an error`, async () => {
+      assert.equal(await hasError(src), false);
+    });
+  }
+
+  const REFUSED = ['[,]', '{,}', '[1,,2]', '[1,,]', '[1 2]', '# c\n1', "'x'", "{'a': 1}", '{a: 1}', '0x1F', '.5'];
+  for (const src of REFUSED) {
+    it(`reports an error for ${JSON.stringify(src)}`, async () => {
+      assert.equal(await hasError(src), true);
+    });
+  }
+
+  it('a comma after the last entry is an unnamed "," before the closing bracket, and the named children are the entries', async () => {
+    for (const [src, named] of [['[1, 2,]', ['number', 'number']], ['{"a": 1,}', ['pair']]]) {
+      await parse(src, (root) => {
+        const container = root.firstChild;
+        assert.deepEqual(container.namedChildren.map((n) => n.type), named);
+        const comma = container.child(container.childCount - 2);
+        assert.equal(comma.type, ',');
+        assert.equal(comma.isNamed, false);
+      });
+    }
+  });
+
+  it('a // comment ends at an LF, so with lone CR line ends it runs to the end of the file without an error', async () => {
+    await parse('[1] // c\r[2]\r', (root) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(root.namedChildren.map((n) => n.type), ['array', 'comment']);
+    });
+  });
+
+  it('commentDelimiters are // and /*', () => {
+    assert.deepEqual(LANGUAGES.json.commentDelimiters, ['//', '/*']);
+  });
+});
+
+describe('what the TOML grammar accepts (docs/languages/toml.md)', () => {
+  const hasError = (src) => host.withParsedFile('a.toml', src, (tree) => tree.rootNode.hasError);
+
+  const ACCEPTED = [
+    // TOML 1.0, spaces and tabs after a line-ending backslash (toml-test string/ends-in-whitespace-escape, string/multiline, string/multiline-empty).
+    'a = """x \\  \n  y"""\n', 'a = """x \\\t\r\n  y"""\r\n', 'a = """\\ \n  """\n', 'a = """\\\t \n\n \\  \n"""\n',
+    // TOML 1.1.
+    't = {\n  a = 1, # c\n  b = 2\n}\n', 't = {\r\n}\r\n', 'a = { x = 1, }\n', 'a = {\n x = 1\n ,\n}\n', 'a = {\n x = [\n1],\n}\n',
+    'a = 07:32\n', 'a = 2010-02-03 14:15\n', 'a = 1979-05-27T07:32Z\n', 'a = 1979-05-27T07:32-07:00\n',
+    'a = "\\e[0m"\n', 'a = "\\x61"\n', 'a = """\\x41"""\n', '"\\x41" = 1\n',
+    // Not valid TOML, and passed all the same: a tree without errors does not prove valid TOML.
+    'a = 1\na = 2\n', '[t]\n[t]\n', 'a = 2023-02-30\n', 'a = 2023-02-30 07:32\n',
+  ];
+  for (const src of ACCEPTED) {
+    it(`reads ${JSON.stringify(src)} without an error`, async () => {
+      assert.equal(await hasError(src), false);
+    });
+  }
+
+  const REFUSED = ['a = "\\x4"\n', 'a = "\\q"\n', 'a = 07\n', 'a = 07:32.5\n', 't = {,}\n', 't = { a = 1,, }\n', 't = { a = 1\n b = 2 }\n', 't = { a =\n 1 }\n', 'a = """x \\  y"""\n', 't = { a = 1\n'];
+  for (const src of REFUSED) {
+    it(`reports an error for ${JSON.stringify(src)}`, async () => {
+      assert.equal(await hasError(src), true);
+    });
+  }
+
+  it('a long inline table over many lines reads without an error', async () => {
+    assert.equal(await hasError(`t = {\n${Array.from({ length: 20000 }, (_, i) => `  k${i} = 1, # c\n`).join('')}}\n`), false);
+  });
+
+  it('an inline table over several lines has its pairs, its commas and its comments as children, and no node for a line end', async () => {
+    await host.withParsedFile('a.toml', 't = {\n  a = 1, # c\n  b = 2,\n}\n', (tree) => {
+      const table = tree.rootNode.firstChild.namedChildren[1];
+      assert.equal(table.type, 'inline_table');
+      assert.deepEqual(table.children.map((n) => n.type), ['{', 'pair', ',', 'comment', 'pair', ',', '}']);
+    });
+  });
 });
 
 describe('failure isolation', () => {

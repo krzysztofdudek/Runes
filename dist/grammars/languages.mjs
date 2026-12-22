@@ -27,28 +27,40 @@ export const LANGUAGES = {
     php: { id: 'php', extensions: ['.php'], wasmFile: 'tree-sitter-php.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['//', '#', '/*'] },
     ruby: {
         id: 'ruby',
-        // `.rake` task files, `.gemspec` specs and Rack's `config.ru` are plain Ruby; the extension-less Ruby files (Rakefile, Gemfile, ...) are mapped by basename below.
+        // `.rake` task files, `.gemspec` specs and Rack's `config.ru` are plain Ruby.
         extensions: ['.rb', '.rake', '.gemspec', '.ru'],
+        fileNames: ['Rakefile', 'Gemfile', 'Guardfile', 'Capfile', 'Brewfile'],
         wasmFile: 'tree-sitter-ruby.wasm',
         externalScanner: true,
         commentTypes: ['comment'],
         commentDelimiters: ['#'],
     },
-    json: { id: 'json', extensions: ['.json'], wasmFile: 'tree-sitter-json.wasm', externalScanner: false, commentTypes: [], commentDelimiters: [] },
+    json: {
+        id: 'json',
+        extensions: ['.json', '.jsonc', '.code-workspace', '.code-snippets', '.hujson', '.webmanifest', '.jsonld', '.geojson', '.topojson', '.avsc', '.gltf', '.har', '.sarif', '.ipynb', '.tsbuildinfo', '.tfstate', '.code-profile', '.json-tmlanguage', '.webapp', '.mcmeta', '.slnlaunch', '.yyp', '.4dform', '.4dproject'],
+        fileNames: [
+            'bun.lock', 'composer.lock', 'deno.lock', 'flake.lock', 'Pipfile.lock', 'MODULE.bazel.lock', 'Package.resolved', 'mcmod.info',
+            '.babelrc', '.swcrc', '.hintrc', '.jshintrc', '.jscsrc', '.jslintrc', '.htmlhintrc', '.ember-cli', '.watchmanconfig', '.arcconfig', '.all-contributorsrc', '.nycrc', '.c8rc', '.bowerrc', '.vuerc', '.auto-changelog', '.autorc', '.imgbotconfig', '.tern-config', '.tern-project', '.secrets.baseline',
+        ],
+        wasmFile: 'tree-sitter-json.wasm',
+        externalScanner: false,
+        commentTypes: ['comment'],
+        commentDelimiters: ['//', '/*'],
+    },
     kotlin: { id: 'kotlin', extensions: ['.kt', '.kts'], wasmFile: 'tree-sitter-kotlin.wasm', externalScanner: true, commentTypes: ['line_comment', 'block_comment'], commentDelimiters: ['//', '/*'] },
     yaml: { id: 'yaml', extensions: ['.yaml', '.yml'], wasmFile: 'tree-sitter-yaml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
-    toml: { id: 'toml', extensions: ['.toml'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
+    toml: { id: 'toml', extensions: ['.toml'], fileNames: ['Cargo.lock', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
 };
 export const EXTENSION_TO_LANGUAGE = Object.fromEntries(Object.values(LANGUAGES).flatMap((def) => def.extensions.map((ext) => [ext, def.id])));
-/** Extension-less files that are Ruby source by convention, mapped to the Ruby grammar. */
-const RUBY_BASENAMES = new Set(['Rakefile', 'Gemfile', 'Guardfile', 'Capfile', 'Brewfile']);
+const FILE_NAME_TO_EXTENSION = new Map(Object.values(LANGUAGES).flatMap((def) => (def.fileNames ?? []).map((name) => [name, def.extensions[0] ?? ''])));
 /**
- * The extension that selects a file's grammar: its own extension, or `.rb` for the extension-less Ruby files (Rakefile, Gemfile, Guardfile, Capfile, Brewfile) that carry no extension to look up. Callers that pick a grammar or a relation extractor for a whole path use this instead of `path.extname`.
+ * The extension that selects a file's grammar: the first extension of the language that owns the file's whole name (`LanguageDef.fileNames`: `bun.lock` is `.json`, `Rakefile` is `.rb`), else the file's own extension. Callers that pick a grammar or a relation extractor for a whole path use this instead of `path.extname`.
  */
 export function grammarExtensionForPath(filePath) {
     const base = filePath.replace(/\\/g, '/').split('/').pop() ?? '';
-    if (RUBY_BASENAMES.has(base))
-        return '.rb';
+    const named = FILE_NAME_TO_EXTENSION.get(base);
+    if (named !== undefined)
+        return named;
     const dot = base.lastIndexOf('.');
     return dot <= 0 ? '' : base.slice(dot);
 }
