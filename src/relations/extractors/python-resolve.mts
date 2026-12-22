@@ -32,9 +32,9 @@ export interface PythonProject {
   readonly unfollowed?: { readonly guess: string; readonly dirs: readonly string[]; readonly names: readonly string[] };
   /** The packages the configuration puts in a directory of their own, by dotted name, each with the root that holds it, or none where the directory has another name: no other root of the project serves them. */
   readonly moved?: ReadonlyArray<{ readonly name: string; readonly root?: string }>;
+  /** The top-level names the project's directory and its source root both hold, where nothing that is read says which of the two is installed: neither serves them. */
+  readonly unclear?: readonly string[];
 }
-
-type MovedModule = NonNullable<PythonProject['moved']>[number];
 
 /** The Python projects of a repository, and each pytest configuration's `pythonpath` directories by the configuration's own directory. */
 export interface PythonLayout {
@@ -90,19 +90,24 @@ export function makePythonResolver(
       for (const p of projects) for (const root of p.roots) moved.set(root, [...(moved.get(root) ?? []), p.moved ?? []]);
       for (const [root, lists] of moved) if (lists.some((list) => list.length === 0)) moved.delete(root);
       const unfollowed = projects.flatMap((p) => (p.unfollowed === undefined ? [] : [p.unfollowed]));
-      roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved };
+      const unclear = new Map(projects.flatMap((p) => (p.unclear === undefined ? [] : [p.dir, ...p.roots].map((dir) => [dir, new Set(p.unclear)] as const))));
+      roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved, unclear };
     }
     return roots;
   };
-  // What each project of `root` says of the package that holds the module at `modulePath`, where one puts it in a directory of its own. The longest name that covers the module decides.
-  const placed = (root: string, modulePath: string): (MovedModule | undefined)[] => {
+  // Whether `dir`, a project's directory or source root, holds the top-level name `top` in one of two copies nobody can choose between.
+  const unclearAt = (dir: string, top: string): boolean => discovered().unclear.get(dir)?.has(top) === true;
+  // Whether `root` serves the module at `modulePath`: not where its project's configuration puts the module's package under another directory. The longest name that covers the module decides.
+  const serves = (root: string, modulePath: string): boolean => {
+    if (unclearAt(root, modulePath.split('/')[0])) return false;
     const lists = discovered().moved.get(root);
-    if (lists === undefined) return [undefined];
+    if (lists === undefined) return true;
     const dotted = modulePath.split('/').join('.');
-    return lists.map((list) => list.filter((m) => dotted === m.name || dotted.startsWith(`${m.name}.`)).sort((a, b) => b.name.length - a.name.length)[0]);
+    return lists.some((list) => {
+      const own = list.filter((m) => dotted === m.name || dotted.startsWith(`${m.name}.`)).sort((a, b) => b.name.length - a.name.length)[0];
+      return own === undefined || own.root === root;
+    });
   };
-  // Whether `root` serves the module: not where its project's configuration puts the module's package under another directory.
-  const serves = (root: string, modulePath: string): boolean => placed(root, modulePath).some((own) => own === undefined || own.root === root);
   // The roots of the fixture projects whose directory holds `dir`, which serve its imports beside the usable roots.
   const fixtureRootsFor = (dir: string): string[] =>
     discovered().fixtures.flatMap((f) => (dir === f.dir || dir.startsWith(`${f.dir}/`) ? f.usable : []));
@@ -152,7 +157,7 @@ export function makePythonResolver(
       return paths;
     },
     unsearched: (dir) => discovered().unsearched.has(dir),
-    unknownAt: (dir, modulePath) => placed(dir, modulePath).every((own) => own !== undefined && own.root === undefined),
+    unclearAt,
     namedRoots: (ownDir, modulePath) => [...discovered().usable, ...fixtureRootsFor(ownDir)].filter((root) => discovered().named.has(root) && serves(root, modulePath)),
     isExcluded: isExcluded ?? ((): boolean => false),
     insideRegularPackage: insidePackage,
@@ -249,6 +254,8 @@ interface DiscoveredRoots {
   readonly unfollowed: ReadonlyArray<NonNullable<PythonProject['unfollowed']>>;
   /** What each project of a root puts in directories of their own, for the roots whose every project does so. */
   readonly moved: ReadonlyMap<string, ReadonlyArray<NonNullable<PythonProject['moved']>>>;
+  /** The unclear names of a project, by its directory and by each of its roots. */
+  readonly unclear: ReadonlyMap<string, ReadonlySet<string>>;
 }
 
 /** The strongest live match of each root, by kind (see absoluteMatches). */
@@ -273,8 +280,7 @@ interface AbsoluteContext {
   readonly toolRoot: (dir: string) => boolean;
   readonly pytestRoots: (dir: string) => readonly string[];
   readonly unsearched: (dir: string) => boolean;
-  /** Whether `dir` is a root whose every project says that the module's package lies elsewhere or in one of several places, and not where. */
-  readonly unknownAt: (dir: string, modulePath: string) => boolean;
+  readonly unclearAt: (dir: string, top: string) => boolean;
   readonly namedRoots: (ownDir: string, modulePath: string) => readonly string[];
   readonly matchesUnderDiscoveredRoots: (segments: readonly string[], modulePath: string, parentPath: string, ownDir: string) => RootMatches;
 }
@@ -334,7 +340,7 @@ function absoluteMatches(specifier: string, fromFile: string, ctx: AbsoluteConte
   const ownParent = ownPackageParent(segments[0], ownDir, ctx);
   for (const dir of ancestorDirs(ownDir)) {
     if (!ancestorIsRoot(dir, ownDir, stdlibName, ctx, runRoots) || ctx.insideRegularPackage(dir)) continue;
-    if (dir === ownParent || !ctx.unknownAt(dir, modulePath)) probeRoot(dir, modulePath, parentPath, ctx, found);
+    if (dir === ownParent || !ctx.unclearAt(dir, segments[0])) probeRoot(dir, modulePath, parentPath, ctx, found);
   }
   if (!stdlibName) {
     // A discovered root that is also an ancestor root adds the same file of the same kind again: the sets keep one.

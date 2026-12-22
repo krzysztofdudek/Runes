@@ -607,6 +607,15 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     const both = new Map([['pyproject.toml', list], ['setup.py', ''], ['tests/test_a.py', ''], ['run.py', ''], ...['pkg', 'src/pkg'].flatMap((d) => [[`${d}/__init__.py`, ''], [`${d}/m.py`, ''], [`${d}/n.py`, '']])]);
     const within = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(both.keys(), (p) => both.get(p)) });
     expect(['tests/test_a.py', 'run.py', 'pkg/n.py', 'src/pkg/n.py'].map((from) => within('pkg.m', from, 'python'))).toEqual([undefined, undefined, 'pkg/m.py', 'src/pkg/m.py']);
+    // What only the directory beside such a setup.py holds is no module of the repository's other projects, and does not compete with their own.
+    const cfg = '[options]\npackages = find:\n';
+    const services = new Map(['one', 'two'].flatMap((d) => [[`${d}/setup.cfg`, cfg], [`${d}/setup.py`, ''], [`${d}/src/${d}/m.py`, ''], [`${d}/config.py`, ''], [`${d}/tests/__init__.py`, ''], [`${d}/tests/helper.py`, ''], [`${d}/tests/test_a.py`, '']]));
+    services.set('jobs/__init__.py', '').set('jobs/run.py', '');
+    services.delete('two/config.py');
+    const among = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(services.keys(), (p) => services.get(p)) });
+    expect(among('tests.helper', 'one/tests/test_a.py', 'python')).toBe('one/tests/helper.py');
+    expect(among('config', 'jobs/run.py', 'python')).toBeUndefined();
+    expect(among('one.m', 'jobs/run.py', 'python')).toBe('one/src/one/m.py');
     // A setup.py that maps nothing into src/ changes nothing where only one of the two directories holds the name.
     expect(resolved({ 'pyproject.toml': list, 'setup.py': '', 'src/only/x.py': '' })).toBeUndefined();
   });

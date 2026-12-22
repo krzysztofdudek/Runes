@@ -28,6 +28,8 @@ export interface PythonProject {
         readonly name: string;
         readonly root?: string;
     }>;
+    /** The top-level names the project's directory and its source root both hold, where nothing that is read says which of the two is installed: neither serves them. */
+    readonly unclear?: readonly string[];
 }
 /** The Python projects of a repository, and each pytest configuration's `pythonpath` directories by the configuration's own directory. */
 export interface PythonLayout {

@@ -59,20 +59,26 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
                 if (lists.some((list) => list.length === 0))
                     moved.delete(root);
             const unfollowed = projects.flatMap((p) => (p.unfollowed === undefined ? [] : [p.unfollowed]));
-            roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved };
+            const unclear = new Map(projects.flatMap((p) => (p.unclear === undefined ? [] : [p.dir, ...p.roots].map((dir) => [dir, new Set(p.unclear)]))));
+            roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved, unclear };
         }
         return roots;
     };
-    // What each project of `root` says of the package that holds the module at `modulePath`, where one puts it in a directory of its own. The longest name that covers the module decides.
-    const placed = (root, modulePath) => {
+    // Whether `dir`, a project's directory or source root, holds the top-level name `top` in one of two copies nobody can choose between.
+    const unclearAt = (dir, top) => discovered().unclear.get(dir)?.has(top) === true;
+    // Whether `root` serves the module at `modulePath`: not where its project's configuration puts the module's package under another directory. The longest name that covers the module decides.
+    const serves = (root, modulePath) => {
+        if (unclearAt(root, modulePath.split('/')[0]))
+            return false;
         const lists = discovered().moved.get(root);
         if (lists === undefined)
-            return [undefined];
+            return true;
         const dotted = modulePath.split('/').join('.');
-        return lists.map((list) => list.filter((m) => dotted === m.name || dotted.startsWith(`${m.name}.`)).sort((a, b) => b.name.length - a.name.length)[0]);
+        return lists.some((list) => {
+            const own = list.filter((m) => dotted === m.name || dotted.startsWith(`${m.name}.`)).sort((a, b) => b.name.length - a.name.length)[0];
+            return own === undefined || own.root === root;
+        });
     };
-    // Whether `root` serves the module: not where its project's configuration puts the module's package under another directory.
-    const serves = (root, modulePath) => placed(root, modulePath).some((own) => own === undefined || own.root === root);
     // The roots of the fixture projects whose directory holds `dir`, which serve its imports beside the usable roots.
     const fixtureRootsFor = (dir) => discovered().fixtures.flatMap((f) => (dir === f.dir || dir.startsWith(`${f.dir}/`) ? f.usable : []));
     // A directory's entries, `x/` and `x.py` both as `x`, compared in NFC as the exact-case check compares names.
@@ -122,7 +128,7 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
             return paths;
         },
         unsearched: (dir) => discovered().unsearched.has(dir),
-        unknownAt: (dir, modulePath) => placed(dir, modulePath).every((own) => own !== undefined && own.root === undefined),
+        unclearAt,
         namedRoots: (ownDir, modulePath) => [...discovered().usable, ...fixtureRootsFor(ownDir)].filter((root) => discovered().named.has(root) && serves(root, modulePath)),
         isExcluded: isExcluded ?? (() => false),
         insideRegularPackage: insidePackage,
@@ -261,7 +267,7 @@ function absoluteMatches(specifier, fromFile, ctx) {
     for (const dir of ancestorDirs(ownDir)) {
         if (!ancestorIsRoot(dir, ownDir, stdlibName, ctx, runRoots) || ctx.insideRegularPackage(dir))
             continue;
-        if (dir === ownParent || !ctx.unknownAt(dir, modulePath))
+        if (dir === ownParent || !ctx.unclearAt(dir, segments[0]))
             probeRoot(dir, modulePath, parentPath, ctx, found);
     }
     if (!stdlibName) {

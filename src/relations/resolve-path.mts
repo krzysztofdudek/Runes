@@ -1719,14 +1719,14 @@ function makePythonProjectRoots(
         const guess = isDir(src) ? src : dir;
         const unfollowed = read.flatMap((m) => (m.unfollowed === undefined ? [] : [m.unfollowed]));
         const moved = read.flatMap((m) => m.moved ?? []).map((m) => ({ name: m.name, ...(m.root === undefined ? {} : { root: under(m.root) }) }));
-        // Beside a `src/`, what setuptools is told stands in place of the guess: it installs nothing from `src/`, which is then not followed. A `setup.py`, which is not read, may still map packages there with `package_dir`: both directories are searched, and a name both hold is followed in neither.
+        // Beside a `src/`, what setuptools is told stands in place of the guess: it installs nothing from `src/`, which is then not followed. A `setup.py`, which is not read, may still map packages there with `package_dir`, and many do: then the guess stays, a name both directories hold is followed in neither, and one only the project's directory holds is not followed from outside the project.
         const overSrc = configured.length === 0 && unfollowed.length === 0 && guess !== dir && setuptools.length > 0;
         if (overSrc && manifests.some((e) => e.name === 'setup.py')) {
-          const clashing = (plain.list(guess) ?? []).flatMap((e) => {
+          const unclear = (plain.list(guess) ?? []).flatMap((e) => {
             const name = e.kind === 'dir' ? e.name : e.name.endsWith('.py') ? e.name.slice(0, -3) : undefined;
-            return name !== undefined && (isDir(rel(name)) || plain.isFile(rel(`${name}.py`))) ? [{ name }] : [];
+            return name !== undefined && (isDir(rel(name)) || plain.isFile(rel(`${name}.py`))) ? [name] : [];
           });
-          found.push({ dir, roots: [dir, guess], fixture, moved: clashing });
+          found.push({ dir, roots: [guess], fixture, unclear, unfollowed: { guess, dirs: [dir], names: [] } });
         } else if (overSrc) found.push({ dir, roots: setuptools.includes('project') ? [dir] : [], fixture, named: true, unfollowed: { guess, dirs: [guess], names: [] } });
         else if (configured.length > 0) found.push({ dir, roots: configured, fixture, named: true, moved });
         else if (unfollowed.length > 0 || read.some((m) => m.exclusive)) {
