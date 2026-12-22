@@ -1277,7 +1277,9 @@ function setuptoolsInstalls(install, isFile) {
         const dirs = belowDir.split('/');
         const module = dirs.pop().replace(/\.py$/, '');
         const pkg = dirs.join('.');
-        return modules.includes(module === '__init__' ? pkg : [...dirs, module].join('.')) || (dirs.length > 0 && holds(pkg, dirs));
+        // A listed module brings the `__init__.py` of its own package.
+        const listed = (name) => name === [...dirs, module].join('.') || (module === '__init__' && name.slice(0, Math.max(name.lastIndexOf('.'), 0)) === pkg);
+        return (dirs.length > 0 && holds(pkg, dirs)) || modules.some(listed);
     };
 }
 export function readPythonManifest(name, text) {
@@ -1294,7 +1296,7 @@ export function readPythonManifest(name, text) {
             refused = true;
     }
     const dirs = read.dirs.flatMap((dir) => manifestPath(dir) ?? []);
-    return { ...(read.setuptools ? { setuptools: read.setuptools } : {}), ...(read.otherBackend ? { otherBackend: true } : {}), ...(read.ownBackend ? { ownBackend: true } : {}), roots, ...(refused ? { unfollowed: { dirs, names: read.names } } : {}), ...(read.exclusive ? { exclusive: true } : {}), ...(read.moved.length > 0 ? { moved: read.moved } : {}) };
+    return { ...(read.setuptools ? { setuptools: read.setuptools } : {}), ...(read.backend ? { backend: read.backend } : {}), roots, ...(refused ? { unfollowed: { dirs, names: read.names } } : {}), ...(read.exclusive ? { exclusive: true } : {}), ...(read.moved.length > 0 ? { moved: read.moved } : {}) };
 }
 /** Setuptools' `package-dir`: the empty name gives the root of every package the mapping does not name, which is the manifest's own directory when only named packages are mapped and `packages` lists one more. A named package whose directory ends in the package's own path has the directory above it as its root; any other directory renames the package, and cannot be followed. */
 function packageDirRoots(entries, packages, into) {
@@ -1525,8 +1527,7 @@ function pyprojectRoots(text) {
         install.packages = find;
     if (packageDir.length === 0 && !where && (install.packages !== undefined || install.modules !== undefined))
         into.setuptools = install;
-    into.ownBackend = backendPath;
-    into.otherBackend = !backendPath && backend !== undefined && !backend.startsWith('setuptools');
+    into.backend = backendPath ? 'own' : backend !== undefined && !backend.startsWith('setuptools') ? 'other' : undefined;
     const wheelPackages = 'tool.hatch.build.targets.wheel.packages';
     const packagesKey = hatchPackages.has(wheelPackages) ? wheelPackages : 'tool.hatch.build.packages';
     if (hatchPackages.has(packagesKey)) {
@@ -1625,15 +1626,17 @@ function setupCfgRoots(text) {
     const where = list(values.get('options.packages.find\0where'))[0];
     if (where !== undefined)
         into.roots.push(where);
-    if (packageDir.length === 0 && where === undefined && !into.refused) {
+    if (packageDir.length === 0 && where === undefined) {
         const install = {};
         const written = values.get('options\0packages');
-        if (written === 'find:' || written === 'find_namespace:') {
+        // The value may stand on the line below its key.
+        const directive = written?.trim();
+        if (directive === 'find:' || directive === 'find_namespace:') {
             const patterns = (option) => {
                 const items = list(values.get(`options.packages.find\0${option}`));
                 return items.length > 0 ? items : undefined;
             };
-            install.packages = { include: patterns('include'), exclude: patterns('exclude'), namespaces: written === 'find_namespace:' };
+            install.packages = { include: patterns('include'), exclude: patterns('exclude'), namespaces: directive === 'find_namespace:' };
         }
         else if (written !== undefined)
             install.packages = list(written);
@@ -1801,7 +1804,7 @@ function makePythonProjectRoots(plain, isExcluded) {
                 const named = read.flatMap((m) => m.roots);
                 const configured = [...new Set(named.map(under))].filter((root) => root === '' || isDir(root));
                 // What `pyproject.toml` sets replaces the same key of `setup.cfg`, so it comes last.
-                const told = read.some((m) => m.otherBackend) ? [] : ['setup.cfg', 'pyproject.toml'].flatMap((name) => read.find((m) => m.name === name)?.setuptools ?? []);
+                const told = read.some((m) => m.backend === 'other') ? [] : ['setup.cfg', 'pyproject.toml'].flatMap((name) => read.find((m) => m.name === name)?.setuptools ?? []);
                 const fixture = dir.split('/').some((name) => PYTHON_FIXTURE_DIRS.has(name));
                 const src = rel('src');
                 const guess = isDir(src) ? src : dir;
@@ -1809,7 +1812,7 @@ function makePythonProjectRoots(plain, isExcluded) {
                 const moved = read.flatMap((m) => m.moved ?? []).map((m) => ({ name: m.name, ...(m.root === undefined ? {} : { root: under(m.root) }) }));
                 // Beside a `src/`, what setuptools is told stands in place of the guess: it installs nothing from `src/`, which is then not followed, and what it leaves out of the project's directory serves the project's own files alone. Two things nobody reads may say otherwise. A `setup.py` may map packages into `src/` with `package_dir`, and many do: then the guess stays, a name both directories hold is followed in neither, and one only the project's directory holds is not followed from outside the project. Behind a backend of the project's own nothing is known of what is installed: the same, and the guess too serves the project's own files alone, as a fixture's roots do.
                 const overSrc = configured.length === 0 && unfollowed.length === 0 && guess !== dir && told.length > 0;
-                const ownBackend = read.some((m) => m.ownBackend);
+                const ownBackend = read.some((m) => m.backend === 'own');
                 if (overSrc && (ownBackend || manifests.some((e) => e.name === 'setup.py'))) {
                     const unclear = (plain.list(guess) ?? []).flatMap((e) => {
                         const name = e.kind === 'dir' ? e.name : e.name.endsWith('.py') ? e.name.slice(0, -3) : undefined;

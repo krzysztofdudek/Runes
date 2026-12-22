@@ -161,10 +161,8 @@ export interface PythonManifest {
     exclusive?: boolean;
     /** What setuptools is told to install, with no other directory to look in: it takes it from the manifest's own directory, never from a `src/` beside it. */
     setuptools?: SetuptoolsInstall;
-    /** `[build-system] build-backend` names a backend that is not setuptools, which reads no setting of setuptools. */
-    otherBackend?: boolean;
-    /** `[build-system] backend-path` names a backend in the project's own tree, which nobody reads: it may wrap setuptools or not. */
-    ownBackend?: boolean;
+    /** Set where `[build-system]` names a backend that is not setuptools: `other` reads no setting of setuptools; `own` lies in the project's own tree (`backend-path`), which nobody reads, and may wrap setuptools or not. */
+    backend?: 'own' | 'other';
     /** The packages a mapping puts in a directory of their own, by dotted name, each with the root that holds it, or none where the mapping renames the directory: no other root of the project serves them. */
     moved?: MovedPackage[];
 }

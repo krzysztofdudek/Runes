@@ -89,13 +89,17 @@ export function makePythonResolver(
       const unsearched = new Set(projects.flatMap((p) => (p.unfollowed === undefined || all.has(p.unfollowed.guess) ? [] : [p.unfollowed.guess])));
       // A root two projects share serves a package unless both put it elsewhere.
       const moved = new Map<string, NonNullable<PythonProject['moved']>[]>();
-      for (const p of projects) for (const root of p.roots) moved.set(root, [...(moved.get(root) ?? []), p.moved ?? []]);
+      const installs = new Map<string, PythonProject['installs'][]>();
+      for (const p of projects) {
+        for (const root of p.roots) {
+          moved.set(root, [...(moved.get(root) ?? []), p.moved ?? []]);
+          installs.set(root, [...(installs.get(root) ?? []), p.installs]);
+        }
+      }
       for (const [root, lists] of moved) if (lists.some((list) => list.length === 0)) moved.delete(root);
       const unfollowed = projects.flatMap((p) => (p.unfollowed === undefined ? [] : [p.unfollowed]));
       const unclear = new Map(projects.flatMap((p) => (p.unclear === undefined ? [] : [p.dir, ...p.roots].map((dir) => [dir, new Set(p.unclear)] as const))));
-      const installs = new Map<string, PythonProject['installs'][]>();
-      for (const p of projects) for (const root of p.roots) installs.set(root, [...(installs.get(root) ?? []), p.installs]);
-      roots = { installs, all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved, unclear };
+      roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved, installs, unclear };
     }
     return roots;
   };
@@ -112,14 +116,12 @@ export function makePythonResolver(
       return own === undefined || own.root === root;
     });
   };
-  // `probeRoot` at a discovered root, which holds nothing where its project leaves the file it finds out of what it installs.
+  // `probeRoot` at a discovered root, which holds nothing where every project of the root leaves the file it finds out of what it installs.
   const probeDiscovered = (root: string, modulePath: string, parentPath: string, into: RootMatches): void => {
     const hit = emptyMatches();
     probeRoot(root, modulePath, parentPath, ctx, hit);
-    const installs = discovered().installs.get(root);
-    for (const kind of MATCH_KINDS) {
-      for (const file of hit[kind]) if (installs === undefined || installs.some((has) => has === undefined || has(root === '' ? file : file.slice(root.length + 1)))) into[kind].add(file);
-    }
+    const installed = (file: string): boolean => discovered().installs.get(root)!.some((has) => has === undefined || has(root === '' ? file : file.slice(root.length + 1)));
+    for (const kind of MATCH_KINDS) for (const file of hit[kind]) if (installed(file)) into[kind].add(file);
   };
   // The roots of the fixture projects whose directory holds `dir`, which serve its imports beside the usable roots.
   const fixtureRootsFor = (dir: string): string[] =>

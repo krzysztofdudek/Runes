@@ -632,6 +632,10 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       [list('packages = ["shop"]\npy-modules = ["config"]'), ['shop.m', 'config'], ['shopp.m']],
       [list('packages = ["shop"]\npy-modules = []'), ['shop.m'], ['config']],
       [list('py-modules = ["shop.m"]'), ['shop.m'], ['shop.sub.m', 'config']],
+      // A listed module brings its own package's `__init__.py`, and no other; a listed name is a module, never a package of that name.
+      [list('py-modules = ["shop.sub.m"]'), ['shop.sub', 'shop.sub.m'], ['shop']],
+      [list('py-modules = ["shop.__init__"]'), ['shop'], ['shop.m']],
+      [list('py-modules = ["shop", "config"]'), ['config'], ['shop', 'shop.m']],
       [list('py-modules = []'), [], ['shop.m', 'config']],
       [find(''), ['shop.m', 'shop.sub.m', 'bare.m', 'src.shop.m'], ['config', 'ez_setup.m']],
       [find('namespaces = false'), ['shop.m', 'shop.sub.m'], ['bare.m', 'src.shop.m']],
@@ -648,6 +652,8 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       [find('exclude = "bare"\ninclude = ["shop"]'), [], ['shop.m', 'bare.m']],
       [cfg('packages = find:'), ['shop.m', 'shop.sub.m'], ['bare.m', 'config', 'src.shop.m']],
       [cfg('packages = find_namespace:'), ['shop.m', 'bare.m', 'src.shop.m'], ['config']],
+      [cfg('packages =\n    find:'), ['shop.m', 'shop.sub.m'], ['bare.m', 'config']],
+      [cfg('packages =\n    find_namespace:'), ['shop.m', 'bare.m'], ['config']],
       [cfg('packages = find:\n[options.packages.find]\ninclude = shop*, bare\nexclude =\n    shop.s*'), ['shop.m', 'shopp.m'], ['shop.sub.m', 'bare.m']],
       [cfg('packages = shop\n[options.packages.find]\ninclude = shopp'), ['shop.m'], ['shopp.m']],
       [cfg('py_modules ='), [], ['shop.m', 'config']],
@@ -659,7 +665,7 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       const contents = new Map([...Object.entries(manifests), ...tree.map((p) => [p, ''])].map(([p, body]) => [`svc/${p}`, body]));
       contents.set('app/main.py', '').set('svc/run.py', '');
       const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(contents.keys(), (p) => contents.get(p)) });
-      const file = (m) => `svc/${m.replaceAll('.', '/')}.py`;
+      const file = (m) => [`svc/${m.replaceAll('.', '/')}/__init__.py`, `svc/${m.replaceAll('.', '/')}.py`].find((f) => contents.has(f));
       for (const m of installed) expect(resolve(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBe(file(m));
       for (const m of leftOut) {
         expect(resolve(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBeUndefined();
