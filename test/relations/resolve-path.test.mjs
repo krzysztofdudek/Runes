@@ -583,6 +583,30 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     expect(makeResolvePathToFile(root)('other.m', 'tests/test_a.py', 'python')).toBe('src/other/m.py');
   });
 
+  it('what setuptools is told stands over a guessed src/ only where setuptools reads it', () => {
+    const resolved = (files) => {
+      const contents = new Map([...Object.entries(files), ['pkg/m.py', ''], ['src/pkg/m.py', ''], ['lib/pkg/m.py', '']].map(([p, body]) => [`svc/${p}`, body]));
+      contents.set('app/main.py', '');
+      return makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(contents.keys(), (p) => contents.get(p)) })('pkg.m', 'app/main.py', 'python');
+    };
+    const list = '[tool.setuptools]\npackages = ["pkg"]\n';
+    // Automatic discovery: src/ is where setuptools looks.
+    expect(resolved({ 'pyproject.toml': '[project]\nname = "x"\n' })).toBe('svc/src/pkg/m.py');
+    expect(resolved({ 'pyproject.toml': '[build-system]\nbuild-backend = "setuptools.build_meta:__legacy__"\n' + list })).toBe('svc/pkg/m.py');
+    // Another backend reads no setting of setuptools.
+    expect(resolved({ 'pyproject.toml': '[build-system]\nbuild-backend = "hatchling.build"\n' + list })).toBe('svc/src/pkg/m.py');
+    expect(resolved({ 'pyproject.toml': '[build-system]\nbuild-backend = "hatchling.build"\n', 'setup.cfg': '[options]\npackages = find:\n' })).toBe('svc/src/pkg/m.py');
+    // The empty key of package-dir names the directory, whatever stands beside it.
+    for (const beside of ['packages = ["pkg"]\n', 'packages = []\n', 'py-modules = ["m"]\n', '[tool.setuptools.packages.find]\n', '[tool.setuptools.packages.find]\ninclude = ["pkg"]\n']) {
+      expect(resolved({ 'pyproject.toml': `[tool.setuptools]\npackage-dir = { "" = "lib" }\n${beside}` }), beside).toBe('svc/lib/pkg/m.py');
+    }
+    for (const value of ['pkg', 'find:', 'find_namespace:', '']) {
+      expect(resolved({ 'setup.cfg': `[options]\npackages = ${value}\npackage_dir =\n    = lib\n` }), value).toBe('svc/lib/pkg/m.py');
+    }
+    // A setup.py that maps nothing into src/ changes nothing where only one of the two directories holds the name.
+    expect(resolved({ 'pyproject.toml': list, 'setup.py': '', 'src/only/x.py': '' })).toBeUndefined();
+  });
+
   it('the manifest reader gives each named root relative to the manifest, and nothing for setup.py or a file it cannot read', () => {
     expect(pythonManifestRoots('pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib", "./py/", "a/../b", "."]\n[tool.hatch.build.targets.wheel]\npackages = ["pkg", "src/x/"]\n')).toEqual(['lib', 'py', 'b', '.', '.', 'src']);
     expect(pythonManifestRoots('pyproject.toml', '[tool.poetry]\npackages = [{ include = "a" }, { include = "b", from = "lib" }]\n')).toEqual(['.', 'lib']);

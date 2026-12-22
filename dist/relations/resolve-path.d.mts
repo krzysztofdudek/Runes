@@ -144,6 +144,8 @@ export declare function rustFileDeclares(text: string, name: string): boolean;
  *
  * - `pyproject.toml`, from 1.3.0 also: uv's `[tool.uv.build-backend] module-root` (`""` is the manifest's directory) where `[build-system] build-backend` is `uv_build` (without a build system no tool reads it); Poetry's `[[tool.poetry.packages]]`; a key of the list above written inside an inline table (`find = { where = ["lib"] }`); and a `package-dir` that only maps named packages, each to a directory ending in the package's own path (`"pkg" = "lib/pkg"` names `lib`; the manifest's directory too, when `[tool.setuptools] packages` lists a package the mapping leaves out); and `[tool.hatch.build] packages`, which the wheel target's own replaces.
  *
+ * Beside them, `setuptools` says what `[tool.setuptools]` `packages`, `find` without `where` and `py-modules` (and `[options]` `packages` and `py_modules` of `setup.cfg`) mean for the directory: with no `package-dir` and no `where`, setuptools installs from the manifest's own.
+ *
  * Any other key gives nothing. A setting of the keys above whose form cannot be read (a value that is not a string, a `packages` element with `to`, a mapping that renames a directory, a path that is absolute, holds a backslash or climbs above the manifest's directory) names no root either, and is reported as `unfollowed`: a misread root moves every absolute import of a project, so the reader refuses rather than guesses.
  */
 export declare function pythonManifestRoots(name: string, text: string): string[];
@@ -156,6 +158,10 @@ export interface PythonManifest {
     };
     /** The roots stand in place of the guess even when none is a directory (uv's `module-root`). */
     exclusive?: boolean;
+    /** Setuptools is told what to install and no other directory to look in: it takes it from the manifest's own directory, never from a `src/` beside it (`project`), or, for an empty `packages` list, installs nothing (`nothing`). */
+    setuptools?: 'project' | 'nothing';
+    /** `[build-system] build-backend` names a backend that is not setuptools, which reads no setting of setuptools. */
+    otherBackend?: boolean;
     /** The packages a mapping puts in a directory of their own, by dotted name, each with the root that holds it, or none where the mapping renames the directory: no other root of the project serves them. */
     moved?: MovedPackage[];
 }
