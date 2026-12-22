@@ -1129,12 +1129,13 @@ describe('a language given to the parser is taken at its word', () => {
   const unknown = (file, id) => (error) => error.code === 'EUNKNOWNLANGUAGE' && error.message.includes(`'${id}'`) && error.message.includes(file);
   const hostOf = (events, languages) => createParserHost({ runtime: counting(events), runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR], languages });
 
-  for (const [id, file] of [['bahs', 'a.json'], ['bahs', 'deploy'], ['bahs', 'a.sh'], ['', 'a.json'], ['toString', 'a.json']]) {
+  for (const [id, file] of [['bahs', 'a.json'], ['bahs', 'deploy'], ['bahs', 'a.sh'], ['', 'a.json'], ['toString', 'a.json'], ['constructor', 'a.json'], ['__proto__', 'a.json'], ['JSON', 'a.json']]) {
     it(`refuses ${JSON.stringify(id)} for ${file}, before the runtime is touched`, async () => {
       const events = [];
       const h = hostOf(events);
       await assert.rejects(h.parseFile(file, '{}', id), unknown(file, id));
       await assert.rejects(h.withParsedFile(file, '{}', () => assert.fail('no tree was due'), id), unknown(file, id));
+      assert.equal(h.grammarDigestForLanguage(id), undefined);
       assert.deepEqual(events, []);
     });
   }
@@ -1155,6 +1156,15 @@ describe('a language given to the parser is taken at its word', () => {
     const h = createParserHost({ runtime: TreeSitter, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR], languages });
     assert.equal(await h.withParsedFile('deploy', 'x = 1\n', (tree) => tree.rootNode.type, 'bare'), 'module');
     assert.equal(h.grammarDigestForLanguage('bare'), createParserHost({ runtime: TreeSitter, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] }).grammarDigestForLanguage('python'));
+  });
+
+  it('reads two languages of one grammar file with one load, whichever of them owns a shared ending', async () => {
+    const languages = { one: { ...LANGUAGES.python, id: 'one', extensions: ['.x'] }, two: { ...LANGUAGES.python, id: 'two', extensions: [] }, other: { ...LANGUAGES.json, id: 'other', extensions: ['.x'] } };
+    const events = [];
+    const h = hostOf(events, languages);
+    (await h.parseFile('a.x', 'x', 'one')).delete();
+    (await h.parseFile('a.x', 'x', 'two')).delete();
+    assert.deepEqual(events.filter((e) => e !== 'init'), [`load ${LANGUAGES.python.wasmFile}`, 'new Parser']);
   });
 
   for (const language of [null, undefined]) {
