@@ -86,6 +86,8 @@ describe('the shipped manifest', () => {
     }
     assert.equal(text('css'), text('scss'));
     assert.match(text('groovy'), /hold no licence file[\s\S]*Copyright \(c\) Amaan Qureshi\n/);
+    assert.ok(text('groovy').endsWith(text('java')), 'groovy: tree-sitter-java, whose grammar it extends');
+    assert.match(text('html'), /Copyright \(c\) 2014 Max Brunsfeld[\s\S]*Copyright © WHATWG[\s\S]*BSD 3-Clause License/, 'html: the table of character references its scanner carries');
   });
 
   test('CSS and SCSS are two files of one commit: SCSS as the repository stands, CSS generated with one patch', () => {
@@ -284,6 +286,12 @@ describe('the sparse parse table', () => {
     refused('static const uint16_t ts_small_parse_table[]', 'static const uint16_t other[]', /no ts_small_parse_table/);
     refused('static const uint32_t ts_small_parse_table_map[]', 'static const uint32_t other[]', /no ts_small_parse_table_map/);
     refused('[sym_item] = STATE(3),', '[sym_item] = SHIFT(3),', /row 2 .* an entry that is neither ACTIONS nor STATE/);
+    refused('#define STATE_COUNT 6\n', '', /no STATE_COUNT/);
+    refused('  [4] = 1,', '  [0x4] = 1,', /1 rows in the small parse table, 2 in its map, and 2 states/);
+    refused('  [SMALL_STATE(5)] = 4,\n', '', /2 rows in the small parse table, 1 in its map, and 2 states/);
+    refused('[SMALL_STATE(5)] = 4,', '[SMALL_STATE(5)] = 4u,', /2 rows in the small parse table, 1 in its map, and 2 states/);
+    refused('[SMALL_STATE(5)] = 4,', '[SMALL_STATE(5)] = 0,', /state 5 .* small parse table/);
+    refused('[SMALL_STATE(4)] = 0,', '[SMALL_STATE(5)] = 0,', /state 4 .* small parse table/);
   });
 });
 

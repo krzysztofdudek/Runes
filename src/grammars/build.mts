@@ -156,6 +156,7 @@ export function sparseParseTable(parserC: string, language: string): string {
     return { start, body: parserC.indexOf('\n', start) + 1, end };
   };
   const count = /#define LARGE_STATE_COUNT (\d+)/.exec(parserC) ?? fail('no LARGE_STATE_COUNT');
+  const states = /#define STATE_COUNT (\d+)/.exec(parserC) ?? fail('no STATE_COUNT');
   const large = Number(count[1]);
   const dense = table('static const uint16_t ts_parse_table[', 'ts_parse_table');
   const small = table('static const uint16_t ts_small_parse_table[]', 'ts_small_parse_table');
@@ -166,6 +167,16 @@ export function sparseParseTable(parserC: string, language: string): string {
   if (heads.length !== large) fail(`${heads.length} rows in the parse table, and LARGE_STATE_COUNT is ${large}`);
   heads.forEach((head, i) => {
     if (Number(head[1]) !== i) fail(`row ${i} of the parse table is of state ${head[1]}`);
+  });
+  // A row or an entry the shift below does not recognise would keep its old offset, and the table would still compile.
+  const smallRows = [...parserC.slice(small.body, small.end).matchAll(/^  \[(\d+)\] = \d+,$/gm)];
+  const smallMap = [...parserC.slice(map.body, map.end).matchAll(/^  \[SMALL_STATE\((\d+)\)\] = (\d+),$/gm)];
+  const smallStates = Number(states[1]) - large;
+  if (smallRows.length !== smallStates || smallMap.length !== smallStates) {
+    fail(`${smallRows.length} rows in the small parse table, ${smallMap.length} in its map, and ${smallStates} states`);
+  }
+  smallMap.forEach((entry, i) => {
+    if (Number(entry[1]) !== large + i || entry[2] !== smallRows[i]![1]) fail(`state ${large + i} does not point at its row of the small parse table`);
   });
   if (large <= DENSE_ROWS_KEPT) return parserC;
 
