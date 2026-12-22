@@ -19,6 +19,12 @@ const PAGES = [
   ['the drawing ends where svg is closed', '<svg><g><script src=a></script></g></svg><svg/><script src=b></script><use href=c /><image href=d />', ['b']],
   ['foreignObject holds HTML again', '<svg><foreignObject><script src=a></script><svg><script src=b></script></svg></foreignObject><script src=c></script></svg>', ['a']],
   ['elements of HTML that end a drawing', '<svg><img src=a><embed src=b></svg>', ['a', 'b']],
+  ['what a drawing holds under a name of HTML loads nothing, open or closed by itself', '<svg><link rel=icon href=a><link rel=icon href=b /><video src=c poster=d /><image src=e /><section><script src=f></script></section></svg><math><use href=g /><image href=h /><object data=i></object></math>', []],
+  ['the elements of math that hold HTML', '<math><mi><script src=a></script></mi><annotation-xml encoding="Text/HTML"><script src=b></script></annotation-xml><annotation-xml encoding=x><script src=c></script></annotation-xml><annotation-xml><svg><image href=d /></svg></annotation-xml><mo><svg><script src=e></script></svg></mo></math>', ['a', 'b', 'd']],
+  ['the list of the standard ends a drawing, and nothing else does', '<svg><a><b><script src=a></script></b></a></svg><svg><font><script src=b></script></font><font color=red><script src=c></script></font></svg><svg></p><script src=d></script></svg><svg><foreignObject><p>x</p></foreignObject><script src=e></script></svg>', ['a', 'c', 'd']],
+  ['an end tag closes the drawing nobody closed inside its element', '<a><svg><g></a><script src=a></script><div><svg></section><script src=b></script></svg></div>', ['a']],
+  ['a video inside a picture keeps the src of its source', '<picture><video><source src=a></video><source src=b></picture>', ['a']],
+  ['`/>` does not close an element that holds text', '<title/><img src=a></title><img src=b><svg><title/><image href=c /></svg><TEXTAREA /><img src=d></textareas></p><svg></textarea ><script src=e></script><iframe src=f /><img src=g>', ['b', 'c', 'e', 'f']],
   ['an image button, whatever the case of its type', '<input type=IMAGE src=a><input type=" image " src=b><input src=c>', ['a']],
   ['a type of white space is a type, and language is taken as written', '<script type=" " src=a></script><script type="&#32;" src=b></script><script language="javascript " src=c></script><script type src=d></script><script language="" src=e></script>', ['d', 'e']],
   ['raw text holds no element', '<xmp><img src=a></xmp><noembed><img src=b></noembed><noframes><img src=c></noframes><plaintext><img src=d>', []],
@@ -38,6 +44,7 @@ describe('HTML: what an element loads', () => {
   const BIG = {
     '1 MB of elements': [(factor) => `${'<svg><use href=s.svg#a /></svg><picture><source srcset="a.png 1x"><img src=b.png></picture><link rel=icon href=c.ico><p>x</p>\n'.repeat(8_600 * factor)}`, 4 * 8_600],
     '3000 nested elements': [(factor) => `${'<svg><foreignObject><picture><img src=a>'.repeat(750 * factor)}${'</picture></foreignObject></svg>'.repeat(750 * factor)}`, 750],
+    'drawings that HTML ends': [(factor) => `${'<svg>'.repeat(3000 * factor)}<p>${'<svg><g></p><iframe/><img src=b></iframe><img src=a>'.repeat(3000 * factor)}`, 3000],
     'end tags that close nothing': [(factor) => `${'<svg>'.repeat(3000 * factor)}${'</picture></desc>'.repeat(3000 * factor)}<img src=a>`, 1],
   };
   for (const [name, [page, count]] of Object.entries(BIG)) {

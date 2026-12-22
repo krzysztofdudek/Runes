@@ -12,8 +12,12 @@ const NO_FILE = /^(?:data|blob|about|javascript):/i;
 const LOADS = new Set(['icon', 'apple-touch-icon', 'apple-touch-icon-precomposed', 'apple-touch-startup-image', 'mask-icon', 'manifest', 'modulepreload', 'preload', 'prefetch']);
 /** The `property` or `name` of a `meta` whose `content` names a file of the page. */
 const META = /^(?:(?:og:(?:image|video|audio))(?::url|:secure_url)?|twitter:image|msapplication-(?:tileimage|config|(?:square70x70|square150x150|wide310x150|square310x310)logo))$/;
-/** The elements inside `svg` whose content is HTML again. */
-const BACK_TO_HTML = new Set(['foreignobject', 'desc', 'title']);
+/** The elements of `svg` and `math` whose content is HTML again. */
+const HOLDS_HTML = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext']) };
+/** The start tags that end every open `svg` and `math` (HTML 13.2.6.5). */
+const BREAKS_OUT = new Set('b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' '));
+/** The elements of HTML that hold text and no elements, but for `script` and `style`, whose text the reader finds by itself. */
+const HOLDS_TEXT = new Set(['title', 'textarea', 'iframe', 'xmp', 'noembed', 'noframes', 'plaintext']);
 const SPACE_AT_AN_END = /^["']?[\t\n\f\r ]|[\t\n\f\r ]["']?$/;
 /** The value of an attribute in lower case, white space at its ends taken off. */
 const word = (attributes, name) => {
@@ -43,12 +47,14 @@ function loads(element, attributes, context) {
         return attribute === undefined ? [] : srcsetAddresses(attribute);
     };
     const page = (addresses) => ({ addresses, callForm: 'page' });
+    if (context.language !== 'html') {
+        const drawn = context.language === 'svg' && (element === 'use' || element === 'image' || element === 'feimage');
+        return page(drawn ? at(attributes.has('href') ? 'href' : 'xlink:href') : []);
+    }
     switch (element) {
         case 'img':
             return page([...at('src'), ...all('srcset')]);
         case 'script': {
-            if (context.svg)
-                return page([]);
             const type = scriptType(attributes);
             return { addresses: RUNS.has(type) ? at('src') : [], callForm: type === 'module' ? 'page-module' : 'page' };
         }
@@ -67,10 +73,6 @@ function loads(element, attributes, context) {
             return page(at('data'));
         case 'input':
             return page(keyword(attributes, 'type') === 'image' ? at('src') : []);
-        case 'use':
-        case 'image':
-        case 'feimage':
-            return page(context.svg ? at(attributes.has('href') ? 'href' : 'xlink:href') : []);
         case 'link': {
             const rel = word(attributes, 'rel').split(/[\t\n\f\r ]+/);
             const type = word(attributes, 'type').split(';')[0].trim();
@@ -88,39 +90,44 @@ function loads(element, attributes, context) {
             return page([]);
     }
 }
-/** Follows `svg` and `picture` through the tags in the order of the text, because under an error of the tree no element holds another. */
+/** Follows the open elements through the tags in the order of the text, because under an error of the tree no element holds another. */
 function surroundings() {
     const open = [];
-    const count = new Map();
-    const add = (name, by) => void count.set(name, (count.get(name) ?? 0) + by);
-    let foreign = 0;
-    let html = 0;
-    const context = () => ({ svg: foreign > html, picture: (count.get('picture') ?? 0) > 0 });
-    const change = (name, by) => {
-        add(name, by);
-        if (name === 'svg')
-            foreign += by;
-        else if (BACK_TO_HTML.has(name))
-            html += by;
-    };
+    const places = new Map();
+    const pop = () => void places.get(open.pop().name).pop();
     return {
-        context,
-        start(name, closed) {
-            const counts = name === 'picture' || (name === 'svg' && !closed) || (BACK_TO_HTML.has(name) && !closed && context().svg);
-            if (!counts)
-                return;
-            open.push(name);
-            change(name, 1);
+        /** Opens an element and says where it stands. */
+        start(name, attributes, tag) {
+            const breaksOut = BREAKS_OUT.has(name) || (name === 'font' && ['color', 'face', 'size'].some((each) => attributes.has(each)));
+            if (breaksOut)
+                while (open.length > 0 && open[open.length - 1].holds !== 'html')
+                    pop();
+            const parent = open[open.length - 1];
+            const around = parent?.holds ?? 'html';
+            const starts = name === 'svg' || name === 'math';
+            const language = starts && (around === 'html' || (name === 'svg' && parent.name === 'annotation-xml')) ? name : around;
+            const context = { language, picture: parent?.picture ?? false };
+            if (tag === 'void_element' || (tag === 'self_closing_tag' && language !== 'html'))
+                return context;
+            const encoded = name === 'annotation-xml' && ['text/html', 'application/xhtml+xml'].includes(keyword(attributes, 'encoding'));
+            const holds = language !== 'html' && (HOLDS_HTML[language].has(name) || (language === 'math' && encoded)) ? 'html' : language;
+            const walled = language === 'html' && parent !== undefined && parent.language !== 'html';
+            const picture = name === 'picture' || (context.picture && name !== 'video' && name !== 'audio');
+            if (!places.has(name))
+                places.set(name, []);
+            places.get(name).push(open.length);
+            open.push({ name, language, holds, picture, reach: walled ? open.length : (parent?.reach ?? 0) });
+            return context;
         },
         end(name) {
-            if (!count.get(name))
+            if (name === 'p' || name === 'br')
+                while (open.length > 0 && open[open.length - 1].holds !== 'html')
+                    pop();
+            const place = places.get(name)?.at(-1);
+            if (place === undefined || place < open[open.length - 1].reach)
                 return;
-            for (;;) {
-                const last = open.pop();
-                change(last, -1);
-                if (last === name)
-                    return;
-            }
+            while (open.length > place)
+                pop();
         },
     };
 }
@@ -129,10 +136,12 @@ function elementUses(file) {
     const uses = [];
     const lineOf = lineReader(file.content);
     const around = surroundings();
+    // Up to here a browser reads text where the reader reads tags.
+    let textEnd = 0;
     // The reader takes `<` before white space and a name for a tag, a browser for text.
     const isText = (tag, at) => !/[A-Za-z]/.test(file.content.charAt(tag.startIndex + at));
     const read = (tag) => {
-        if (isText(tag, 1))
+        if (tag.startIndex < textEnd || isText(tag, 1))
             return;
         let element = '';
         const attributes = new Map();
@@ -145,8 +154,14 @@ function elementUses(file) {
             if (name !== undefined && !attributes.has(name))
                 attributes.set(name, child);
         }
-        around.start(element, tag.type === 'self_closing_tag');
-        const { addresses, callForm } = loads(element, attributes, around.context());
+        const context = around.start(element, attributes, tag.type);
+        // HTML closes no element with `/>`, so the text of `<iframe />` lasts to an end tag or the end of the page.
+        if (tag.type === 'self_closing_tag' && context.language === 'html' && HOLDS_TEXT.has(element)) {
+            const end = new RegExp(`</${element}[\\t\\n\\f\\r />]`, 'gi');
+            end.lastIndex = tag.endIndex;
+            textEnd = end.exec(file.content)?.index ?? file.content.length;
+        }
+        const { addresses, callForm } = loads(element, attributes, context);
         for (const address of addresses) {
             const written = address.specifier.replace(/[\t\n\r]/g, '');
             if (NO_FILE.test(written))
@@ -166,7 +181,7 @@ function elementUses(file) {
             else if (type === 'end_tag' || type === 'erroneous_end_tag') {
                 const tag = cursor.currentNode;
                 const name = tag.firstNamedChild?.text.toLowerCase();
-                if (name !== undefined && !isText(tag, 2))
+                if (name !== undefined && tag.startIndex >= textEnd && !isText(tag, 2))
                     around.end(name);
             }
             if (cursor.gotoFirstChild())

@@ -57,7 +57,7 @@ The line of a use is the line its address starts on, so each address of a `srcse
 
 | Element | Attribute | Counts when |
 |---|---|---|
-| `script` outside `svg` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`. A `type` of white space alone is a type and no JavaScript one. Without a `type`, an old `language` decides, taken as written: `JavaScript1.5` runs, `vbscript` does not |
+| `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`. A `type` of white space alone is a type and no JavaScript one. Without a `type`, an old `language` decides, taken as written: `JavaScript1.5` runs, `vbscript` does not |
 | `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count; what follows a `;` in the type does not matter. `imagesrcset` counts with `preload` alone |
 | `img` | `src`, `srcset` | always |
 | `source` | `srcset`; `src` | always; `src` not inside `picture` |
@@ -67,7 +67,9 @@ The line of a use is the line its address starts on, so each address of a `srcse
 | `use`, `image`, `feImage` inside `svg` | `href`, else `xlink:href` | always |
 | `meta` | `content` | `property` or `name` is `og:image`, `og:video` or `og:audio`, each also with `:url` or `:secure_url`; `twitter:image`; `msapplication-TileImage`, `msapplication-config` or one of the `msapplication-…logo` names. `msapplication-config` with `none` names no file |
 
-Content of `<noscript>` and `<template>` counts: the page needs those files to work. Inside `svg` means between its tags, but not inside `foreignObject`, `desc` or `title`, which hold HTML again.
+Content of `<noscript>` and `<template>` counts: the page needs those files to work. `<script nomodule src>` counts too: a browser of today does not load it, but the page names a file of the project for older ones.
+
+**Inside `svg` and `math`** only `use`, `image` and `feImage` of `svg` count. Out of `video`, `audio`, `source`, `track`, `link`, `iframe`, `object`, `input` and `script` a browser makes elements of that other language there, and they load nothing. `foreignObject`, `desc` and `title` of `svg`, `mi`, `mo`, `mn`, `ms` and `mtext` of `math`, and an `annotation-xml` with the `encoding` `text/html` or `application/xhtml+xml` hold HTML again. `img`, `embed`, `div`, `p` and the other elements of the list in HTML 13.2.6.5 end the `svg` or `math` they stand in, so they and what follows count as in HTML.
 
 The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`. `specifier` is the address with its character references read (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` and the numeric ones) and the white space at its ends taken off. As in a browser, `&amp`, `&lt`, `&gt`, `&quot` and `&nbsp` count without their `;` too, unless `=`, a letter or a digit follows, so `?a=1&lt=2` keeps its `&lt`; `&AMP`, `&LT`, `&GT` and `&QUOT` in capitals read the same. Any other named reference stays as written, and the address that holds one before its `?` or `#` (`a&copy;b.png`, `b&num;/../x.png`) is `unfollowed`: a browser reads another name, so the written one could lead to a wrong file. Without its `;` it is a part of the name, as in `R&D.png`. **Known limit:** `a&copy.png`, which a browser reads as `a©.png`. None of these stands in an address of the 24 projects.
 
@@ -85,8 +87,7 @@ The scripts and styles written inside a page give their uses through `embeddedVi
 - **Links to click and other places a page leads to:** `<a href>`, `<area href>`, `<form action>`, `formaction`, `ping`, `cite`, `<meta http-equiv="refresh">`, speculation rules, and `link` with `canonical`, `next`, `prev`, `alternate`, `author`, `help`, `license` or `search`. The page works without them.
 - `link` with `preconnect` or `dns-prefetch`, with an unknown `rel`, or with none: nothing is loaded.
 - An empty address, `#x` and `?x` alone, which mean the page itself; `data:`, `blob:`, `about:` and `javascript:`, which name no file.
-- The `src` of a `<script>` inside `svg`: a browser loads nothing there.
-- Text, comments (conditional ones too), the content of `<textarea>`, `<title>` and `<iframe>`, and scripts that do not run (`text/template`, `text/babel`, `application/json`).
+- Text, comments (conditional ones too), the content of `<textarea>`, `<title>` and `<iframe>`, also after `<iframe />`, because `/>` closes no element of HTML, and scripts that do not run (`text/template`, `text/babel`, `application/json`).
 - `data-src`, `on…` attributes, attributes of custom elements: a script gives them their meaning.
 - Names: a class, an `id`, a custom element. The page does not say which file they come from.
 

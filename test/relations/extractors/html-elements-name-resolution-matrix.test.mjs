@@ -58,6 +58,10 @@ describe('HTML: what a page loads', () => {
   it('html-class-in-stylesheet-silence', () => runCase('html-class-in-stylesheet-silence'));
   it('html-custom-element-usage-silence', () => runCase('html-custom-element-usage-silence'));
   it('html-svg-script-src-silence', () => runCase('html-svg-script-src-silence'));
+  it('html-svg-elements-of-html-silence', () => runCase('html-svg-elements-of-html-silence'));
+  it('html-svg-ended-by-html-element-edge', () => runCase('html-svg-ended-by-html-element-edge'));
+  it('html-script-nomodule-edge', () => runCase('html-script-nomodule-edge'));
+  it('html-self-closed-iframe-silence', () => runCase('html-self-closed-iframe-silence'));
   it('html-unread-named-reference-silence', () => runCase('html-unread-named-reference-silence'));
   it('html-less-than-before-space-silence', () => runCase('html-less-than-before-space-silence'));
 });
