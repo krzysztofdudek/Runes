@@ -42,9 +42,9 @@ describe('the shipped manifest', () => {
     assert.equal(manifest.runtime.wasmSha256, sha(readFileSync(require.resolve('web-tree-sitter/web-tree-sitter.wasm'))));
   });
 
-  test('pins the union of the two family grammar sets: 16 shared languages and 7 more', () => {
+  test('pins the union of the two family grammar sets: 16 shared languages, 7 more and the two stylesheet ones', () => {
     const shared = ['typescript', 'tsx', 'javascript', 'python', 'go', 'rust', 'java', 'csharp', 'c', 'cpp', 'php', 'ruby', 'json', 'kotlin', 'yaml', 'toml'];
-    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties'];
+    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css'];
     assert.deepEqual(manifest.grammars.map((g) => g.language), [...shared, ...more]);
   });
 
@@ -69,7 +69,22 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 6);
+    assert.equal(named.size, 7);
+  });
+
+  test('CSS and SCSS are two files of one commit: SCSS as the repository stands, CSS generated with one patch', () => {
+    const scss = byLanguage.get('scss');
+    const css = byLanguage.get('css');
+    for (const pin of [scss, css]) {
+      assert.equal(pin.repo, 'https://github.com/P233/tree-sitter-scss');
+      assert.equal(pin.commit, '5b999b4ae9279d668d74eae9780a4c02625b9cdc');
+      assert.equal(pin.cli, '0.27.2');
+      assert.equal(pin.wasmFile, `tree-sitter-${pin.language}.wasm`);
+    }
+    assert.deepEqual(scss.source, { kind: 'source', dir: '.', generate: false });
+    assert.deepEqual(css.source, { kind: 'source', dir: 'css', generate: true, patches: ['patches/tree-sitter-scss-css-entry.patch'] });
+    assert.equal(css.sha256.nodeTypes, scss.sha256.nodeTypes, 'the two grammars have the same node names');
+    assert.equal(typeof css.note, 'string');
   });
 
   test('the npm grammar packages Runes installs are the pinned versions', () => {
@@ -392,6 +407,20 @@ describe('the language table', () => {
     for (const p of ['app/cargo.lock', 'app/pipfile', 'app/Gemfile.lock', '.cargo/config']) assert.equal(languageOfPath(p), null, p);
     assert.equal(languageOfPath('app/Pipfile.lock'), 'json');
     assert.equal(getLanguageForExtension('.lock'), null);
+  });
+
+  test('.css is CSS and .scss is SCSS; .sass, .less and .pcss have no language', () => {
+    assert.equal(getLanguageForExtension('.css'), 'css');
+    assert.equal(getLanguageForExtension('.scss'), 'scss');
+    assert.equal(getLanguageForExtension('.SCSS'), 'scss');
+    assert.equal(languageOfPath('a/b.module.css'), 'css');
+    for (const name of ['a.sass', 'a.less', 'a.pcss', 'a.postcss']) assert.equal(languageOfPath(name), null, name);
+    assert.equal(getLanguageDisplayName('css'), 'CSS');
+    assert.equal(getLanguageDisplayName('scss'), 'SCSS');
+    assert.deepEqual(LANGUAGES.css.commentTypes, ['block_comment']);
+    assert.deepEqual(LANGUAGES.css.commentDelimiters, ['/*']);
+    assert.deepEqual(LANGUAGES.scss.commentTypes, ['block_comment', 'inline_comment']);
+    assert.deepEqual(LANGUAGES.scss.commentDelimiters, ['/*', '//']);
   });
 
   test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {

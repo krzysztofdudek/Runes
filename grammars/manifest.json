@@ -448,6 +448,46 @@
         "wasm": "817743f1f33c15e315f10a59595127813806bbf7104dc1974feaabb9e38da908",
         "nodeTypes": "9c95590fe10ff394a4c5fdb1f6633ff2598e5a408051a76ec640f00c9de7b40c"
       }
+    },
+    {
+      "language": "scss",
+      "wasmFile": "tree-sitter-scss.wasm",
+      "repo": "https://github.com/P233/tree-sitter-scss",
+      "commit": "5b999b4ae9279d668d74eae9780a4c02625b9cdc",
+      "version": "1.1.0",
+      "cli": "0.27.2",
+      "abi": 14,
+      "source": {
+        "kind": "source",
+        "dir": ".",
+        "generate": false
+      },
+      "sha256": {
+        "wasm": "8cb30d204ff423044d1e96180f9d83f9b148b8b949a25e599fc681339fb884a3",
+        "nodeTypes": "862555b7cbbce508900a15107d8147841c6d74da1f0c05921acaa28f2fd0e382"
+      }
+    },
+    {
+      "language": "css",
+      "wasmFile": "tree-sitter-css.wasm",
+      "repo": "https://github.com/P233/tree-sitter-scss",
+      "commit": "5b999b4ae9279d668d74eae9780a4c02625b9cdc",
+      "version": "1.1.0 + the CSS entry, regenerated",
+      "cli": "0.27.2",
+      "abi": 15,
+      "note": "The same repository and commit as scss, which holds one table and two entries, SCSS first. The runtime takes the first entry of a file, so CSS is a file of its own. The patch adds the folder css/ with the second entry and one line of grammar.js, so that .b&, && and b:hover& are read. The entry also accepts Sass syntax: a tree without errors does not prove a file is CSS.",
+      "source": {
+        "kind": "source",
+        "dir": "css",
+        "generate": true,
+        "patches": [
+          "patches/tree-sitter-scss-css-entry.patch"
+        ]
+      },
+      "sha256": {
+        "wasm": "51508b4db0ee041ed16f450323333e54168364a097a27d0c817cff88b27c7c71",
+        "nodeTypes": "862555b7cbbce508900a15107d8147841c6d74da1f0c05921acaa28f2fd0e382"
+      }
     }
   ]
 }

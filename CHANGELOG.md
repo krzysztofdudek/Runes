@@ -12,11 +12,14 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **TOML 1.1 is no longer an error.** Inline tables over several lines or with a trailing comma, times without seconds, `\e` and `\xHH` read cleanly, also in a file for a tool that knows 1.0 alone. A check that relied on the error asks that tool.
 - **More files are TOML.** `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` had no language. A check that runs on every TOML file now gets them too.
 - **A damaged TOML file may lose more.** A `{` nobody closed no longer ends with its line, so the tree can lose the tables after it. A check that looks for something missing asks for an error first.
+- **`.css` and `.scss` have a language.** `getLanguageForExtension('.css')` answered `null` and answers `'css'`. A check that skipped stylesheets because they had no grammar now gets their trees, and comment scanning reads comments only: a marker behind `//` in a `.css` file is no comment and stops counting.
+- **Add two grammars if you name yours one by one.** A tool that ships its own list of grammars and parses every file that has a language fails on the first stylesheet until `css` and `scss` are on the list. `buildGrammars` without `only` takes them by itself.
 
 ### Added
 
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+- `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language. Runes reads no edge from a stylesheet.
 
 ### Fixed
 

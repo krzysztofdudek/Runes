@@ -28,6 +28,9 @@ describe('every grammar of the language table', () => {
     { ext: '.kt', lang: 'kotlin', src: '// line\n/* block */\nfun main() {}\n', comments: 2 },
     { ext: '.yaml', lang: 'yaml', src: '# a comment\nkey: value\n', comments: 1 },
     { ext: '.toml', lang: 'toml', src: '# a comment\nkey = "value"\n', comments: 1 },
+    { ext: '.scss', lang: 'scss', src: '// line\n/* block */\n@use "a";\na { b: c; }\n', comments: 2 },
+    // A `//` in a .css file is no comment: the browser reads the start of a rule.
+    { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
   ];
 
   it('the cases cover the whole table', () => {
@@ -137,6 +140,35 @@ describe('what the TOML grammar accepts (docs/languages/toml.md)', () => {
       assert.deepEqual(table.children.map((n) => n.type), ['{', 'pair', ',', 'comment', 'pair', ',', '}']);
     });
   });
+});
+
+describe('what the stylesheet grammars read (docs/languages/stylesheets.md)', () => {
+  const read = (ext, src, fn) => host.withParsedFile(`a${ext}`, src, (tree) => fn(tree.rootNode));
+
+  for (const [src, rules] of [['.a { .b& { c: d; } }', 2], ['.a { && { c: d; } }', 2], ['.a { b& { c: d; } }', 2], ['.a { b:hover& { c: d; } }', 2], ['.a { [x]& { c: d; } }', 2]]) {
+    it(`CSS reads ${src} as a nested rule, without an error`, async () => {
+      await read('.css', src, (root) => {
+        assert.equal(root.hasError, false);
+        assert.equal(root.descendantsOfType('rule_set').length, rules);
+        assert.ok(root.descendantsOfType('parent_selector').length > 0);
+      });
+    });
+  }
+
+  for (const src of ['/* #{a "b} */\n', '.a { content: "#{x}"; }\n']) {
+    it(`CSS reads ${JSON.stringify(src)} without an error: #{ is no interpolation there`, async () => {
+      await read('.css', src, (root) => {
+        assert.equal(root.hasError, false);
+        assert.deepEqual(root.descendantsOfType('interpolation'), []);
+      });
+    });
+  }
+
+  for (const [ext, rule] of [['.css', '/* c */\n@import "a.css";\n.a { b: url(a.png); .c& { d: e; } }\n'], ['.scss', '// c\n@use "a";\n.a { b: url(a.png); .c-#{$d} { e: f; } }\n']]) {
+    it(`${ext}: a long repeated text parses without an error`, async () => {
+      await read(ext, rule.repeat(5000), (root) => assert.equal(root.hasError, false));
+    });
+  }
 });
 
 describe('failure isolation', () => {

@@ -1,0 +1,44 @@
+Runes' own patch to P233/tree-sitter-scss at 5b999b4ae9279d668d74eae9780a4c02625b9cdc: the folder css/ with the grammar's second entry, its CSS mode, as the only entry of a file of its own (the runtime takes the first entry of a file), and one line in grammar.js so that .b&, && and b:hover& are read.
+
+diff --git a/css/grammar.js b/css/grammar.js
+new file mode 100644
+index 0000000..7909547
+--- /dev/null
++++ b/css/grammar.js
+@@ -0,0 +1 @@
++module.exports = grammar(require("../grammar.js"), { name: "css", rules: {} });
+diff --git a/css/src/scanner.c b/css/src/scanner.c
+new file mode 100644
+index 0000000..0399fd0
+--- /dev/null
++++ b/css/src/scanner.c
+@@ -0,0 +1,10 @@
++// The SCSS scanner in its CSS mode, as the only entry of this file.
++#define tree_sitter_scss tree_sitter_css
++#define tree_sitter_stylesheet_css scss_second_entry
++#define tree_sitter_scss_external_scanner_create scss_scanner_create
++#define tree_sitter_scss_external_scanner_destroy tree_sitter_css_external_scanner_destroy
++#define tree_sitter_scss_external_scanner_serialize tree_sitter_css_external_scanner_serialize
++#define tree_sitter_scss_external_scanner_deserialize tree_sitter_css_external_scanner_deserialize
++#define tree_sitter_scss_external_scanner_scan tree_sitter_css_external_scanner_scan
++#include "../../src/scanner.c"
++void *tree_sitter_css_external_scanner_create(void) { return css_scanner_create(); }
+diff --git a/css/tree-sitter.json b/css/tree-sitter.json
+new file mode 100644
+index 0000000..0ce904c
+--- /dev/null
++++ b/css/tree-sitter.json
+@@ -0,0 +1 @@
++{"grammars":[{"name":"css","path":".","scope":"source.css","file-types":["css"]}],"metadata":{"version":"1.1.0","license":"MIT","description":"CSS entry","links":{"repository":"https://github.com/P233/tree-sitter-scss"}}}
+diff --git a/grammar.js b/grammar.js
+index d5c0ba9..87aac12 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -246,6 +246,7 @@ module.exports = grammar({
+     _compound_tail: $ =>
+       choice(
+         $._subclass_selector,
++        $.parent_selector,
+         prec.right(alias($._identifier_tail, $.tag_selector)),
+         alias($._adjacent_pseudo_selector, $.pseudo_selector)
+       ),

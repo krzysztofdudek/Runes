@@ -216,3 +216,9 @@ describe('MATRIX — JavaScript (no type syntax): the same path forms resolve, n
 describe('MATRIX — a file whose lines end with a lone CR reports the line an editor shows', () => {
   it('typescript-lone-cr-line-ends-edge', () => runCase('typescript-lone-cr-line-ends-edge'));
 });
+
+describe('MATRIX — a stylesheet TypeScript code imports is a dependency', () => {
+  it('typescript-css-side-effect-import-edge', () => runCase('typescript-css-side-effect-import-edge'));
+  it('typescript-css-module-import-edge', () => runCase('typescript-css-module-import-edge'));
+  it('typescript-css-inline-query-edge', () => runCase('typescript-css-inline-query-edge'));
+});
