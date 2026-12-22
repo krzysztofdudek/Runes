@@ -8,11 +8,11 @@ cites: "WHATWG URL Standard (relative reference against a file: base); Node `url
 
 ## Rule
 
-The address of `new URL('<literal>', import.meta.url)` is read as a URL reads it from the file that writes it: a query and a fragment do not count, `%20` is a space.
+The address of `new URL('<literal>', import.meta.url)` is read as a URL reads it from the file that writes it: a query and a fragment do not count, `%7E` is `~`.
 
 ## Files
 
-```ts path=r/b/a b.js
+```ts path=r/b/a~b.js
 
 ```
 
@@ -25,7 +25,7 @@ The address of `new URL('<literal>', import.meta.url)` is read as a URL reads it
 ```
 
 ```ts path=r/app/use.ts
-new URL('../b/a%20b.js', import.meta.url);
+new URL('../b/a%7Eb.js', import.meta.url);
 new Worker(new URL('../c/worker.js?v=1#x', import.meta.url), { type: 'module' });
 ```
 
