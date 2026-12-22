@@ -80,6 +80,9 @@ describe('MATRIX — dynamic references (string literal resolves, a mock registr
   it('typescript-import-meta-resolve-silence', () => runCase('typescript-import-meta-resolve-silence'));
   it('typescript-template-no-substitution-dynamic-import-edge', () => runCase('typescript-template-no-substitution-dynamic-import-edge'));
   it('typescript-new-url-import-meta-edge', () => runCase('typescript-new-url-import-meta-edge'));
+  it('typescript-new-url-exact-file-edge', () => runCase('typescript-new-url-exact-file-edge'));
+  it('typescript-new-url-no-probing-silence', () => runCase('typescript-new-url-no-probing-silence'));
+  it('typescript-scheme-specifier-silence', () => runCase('typescript-scheme-specifier-silence'));
   it('typescript-vi-and-jest-mock-literal-edge', () => runCase('typescript-vi-and-jest-mock-literal-edge'));
   it('typescript-test-mock-companion-forms-edge', () => runCase('typescript-test-mock-companion-forms-edge'));
 });

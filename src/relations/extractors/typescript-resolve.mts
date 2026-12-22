@@ -7,7 +7,7 @@ import { typeScriptSatisfies } from './typescript-version-range.mjs';
 import { BUNDLER_CONFIG_FILES, makeAliasTable, readBundlerAliases, type AliasAnswer, type AliasEntry, type AliasTable } from './bundler-alias.mjs';
 
 /** How a specifier was written when its form decides the condition: `require('x')` and `import x = require('x')` read the `require` condition, a dynamic `import('x')` the `import` condition, whatever the format of the file that holds them. A type-only import or an import type whose `resolution-mode` attribute names `require` reads as a `require` does; one that names `import` is `'esm'`, the `import` condition wherever it stands, which a dynamic `import()` is not (the compiler may emit that as a `require`). */
-export type TsCallForm = 'require' | 'import' | 'esm';
+export type TsCallForm = 'require' | 'import' | 'esm' | 'new-url';
 
 /**
  * Resolve a TS/JS module specifier to a repo-relative POSIX source file, or undefined.
@@ -56,9 +56,14 @@ export function resolveTsPath(
   const spec = stripQuery(specifier);
   if (spec === '') return undefined;
   const from = toPosix(fromFile);
+  if (DRIVE.test(spec)) return undefined;
   // A file the caller excludes (git-ignored build output, a generated file) acts as though it does not exist, for every probe below: the answer is the one a clean checkout gives.
   const excluded = deps?.isExcluded;
   const exists = excluded === undefined ? existsAny : (p: string): boolean => existsAny(p) && !excluded(p);
+  if (callForm === 'new-url') {
+    const named = addressedPath(specifier, from);
+    return named !== undefined && !named.folder && exists(named.path) ? named.path : undefined;
+  }
   const nodeRequire = callForm === 'require' && /\.(?:[cm]?js|jsx)$/i.test(from);
   // A bundler's conventions read no tsconfig; everything TypeScript resolves reads the importing file's.
   const plain = lookupOf(exists, undefined, nodeRequire);
@@ -91,10 +96,15 @@ export function resolveTsPath(
 /**
  * Why a specifier `resolveTsPath` bound no file came to nothing: `outside` when it names what lies outside the repository (a Node built-in, a package no workspace of the repository holds, which resolution takes from `node_modules`); `unfollowed` when it names a place of the repository (a relative or root-absolute path, a `#` import of the package, a `paths` alias the tsconfig sets, a path under `baseUrl` whose first name the repository holds, a package of the repository, a bundler alias to a path) or may name one (a bare specifier that names no declared dependency and no built-in, under a bundler configuration whose alias for it cannot be read); undefined when the project configuration cannot be read or no `deps` are given. A `#` import whose target is a bare specifier is told by that target.
  */
-export function explainTsMiss(specifier: string, fromFile: string, deps?: TsResolveDeps): 'outside' | 'unfollowed' | undefined {
+export function explainTsMiss(specifier: string, fromFile: string, deps?: TsResolveDeps, callForm?: TsCallForm): 'outside' | 'unfollowed' | undefined {
+  if (callForm === 'new-url') {
+    const named = addressedPath(specifier, toPosix(fromFile));
+    // A folder is no use and nothing to follow.
+    return named !== undefined && deps?.isDirectory?.(named.path) === true ? undefined : 'unfollowed';
+  }
   const spec = stripQuery(specifier);
   if (spec === '') return undefined;
-  if (spec.startsWith('.') || spec.startsWith('/')) return 'unfollowed';
+  if (spec.startsWith('.') || spec.startsWith('/') || DRIVE.test(spec)) return 'unfollowed';
   if (deps === undefined) return undefined;
   const from = toPosix(fromFile);
   if (spec.startsWith('#')) {
@@ -108,7 +118,7 @@ export function explainTsMiss(specifier: string, fromFile: string, deps?: TsReso
 }
 
 function explainBare(spec: string, from: string, deps: TsResolveDeps, aliases: boolean): 'outside' | 'unfollowed' | undefined {
-  if (spec.startsWith('node:')) return 'outside';
+  if (RUNTIME_SCHEME.test(spec)) return 'outside';
   const config = deps.tsconfigFor(from);
   if (config === 'unknown') return undefined;
   const split = splitPackageSpecifier(spec);
@@ -127,7 +137,31 @@ function explainBare(spec: string, from: string, deps: TsResolveDeps, aliases: b
   }
   // An alias the reader cannot follow may map the specifier into the repository; a declared dependency or a built-in is taken to be what it names.
   if (aliased?.kind === 'unknown') return isBuiltin(spec) || (split !== undefined && deps.declaresDependency?.(split[0], from) === true) ? 'outside' : 'unfollowed';
+  if (SCHEME.test(spec) && deps.declaresModule?.(spec) === true) return 'unfollowed';
   return 'outside';
+}
+
+// A scheme a runtime or a loader reads itself: a specifier with one that no `paths` entry or alias gave a file leaves the repository.
+const RUNTIME_SCHEME = /^(?:node|bun|npm|jsr|https?|data|file):/i;
+// Any scheme; two characters at least, so a Windows drive is none.
+const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
+const DRIVE = /^[a-z]:/i;
+
+/** The path of the repository an address of `new URL(address, import.meta.url)` names from the file `from`, read as a URL reads it; undefined when it names none. */
+function addressedPath(address: string, from: string): { path: string; folder: boolean } | undefined {
+  const root = '/__repository__/';
+  let url: URL;
+  let segments: string[];
+  try {
+    url = new URL(address, `file://${root}${from.split('/').map(encodeURIComponent).join('/')}`);
+    if (url.protocol !== 'file:' || url.host !== '' || !url.pathname.startsWith(root)) return undefined;
+    segments = url.pathname.slice(root.length).split('/').map(decodeURIComponent);
+  } catch {
+    return undefined;
+  }
+  // An encoded slash is no part of a file's name, and Node refuses it.
+  if (segments.some((segment) => segment.includes('/') || segment.includes('\0'))) return undefined;
+  return { path: segments.filter((segment) => segment !== '').join('/'), folder: segments.at(-1) === '' };
 }
 
 /** Project configuration the non-relative rules read. Built from disk by {@link makeTsResolveDeps}. */
@@ -150,6 +184,8 @@ export interface TsResolveDeps {
   isExcluded?(repoRelPosix: string): boolean;
   /** Whether a repo-rel POSIX directory, or a file that is not excluded, is there: what {@link explainTsMiss} reads of the paths under `baseUrl`. */
   isDirectory?(repoRelPosix: string): boolean;
+  /** Whether a declaration file of the repository declares the module `specifier` (`declare module 'virtual:x'`, or a pattern such as `'virtual:*'`). */
+  declaresModule?(specifier: string): boolean;
   isFile?(repoRelPosix: string): boolean;
   /** What the bundler configurations of the nearest directory at or above a file that holds any (`vite.config.*`, `webpack.config.*`, `babel.config.*`, `.babelrc`, `.babelrc.json`) make of a bare specifier imported from it: undefined when there is none or no alias of theirs matches; `{ kind: 'unknown' }` when an alias that may match cannot be read, or two of them disagree. */
   bundlerAlias?(spec: string, fromFile: string): AliasAnswer | undefined;
@@ -236,6 +272,8 @@ function resolveBare(
     const aliased = aliases ? deps.bundlerAlias?.(spec, from) : undefined;
     if (aliased?.kind === 'path') return probe(aliased.path, plain, deps);
     if (aliased?.kind === 'request') return resolveWorkspacePackage(aliased.request, from, lookup, deps, callForm);
+    // No package name and no path under `baseUrl` holds a scheme: only an alias or `paths` gives one a file.
+    if (SCHEME.test(spec)) return undefined;
     return resolveWorkspacePackage(spec, from, lookup, deps, callForm);
   };
   const config = deps.tsconfigFor(from);
@@ -257,7 +295,7 @@ function resolveBare(
       return packages();
     }
   }
-  if (config?.baseUrl !== undefined) {
+  if (config?.baseUrl !== undefined && !SCHEME.test(spec)) {
     const hit = probe(joinUnder(config.baseUrl, spec), lookup, deps);
     if (hit !== undefined) return hit;
   }
@@ -371,7 +409,7 @@ function exportConditions(from: string, deps: TsResolveDeps, callForm?: TsCallFo
   const type = (): unknown => deps.nearestPackage(from)?.manifest.type;
   if (config === undefined) {
     const format = esm ? 'import' : cjs ? 'require' : type() === 'module' ? 'import' : 'require';
-    return { readings: [{ form: callForm === 'esm' ? 'import' : (callForm ?? format), node: true }], entered: new Set(['default', 'types']), maybeCustom: false };
+    return { readings: [{ form: callForm === 'esm' ? 'import' : callForm === 'require' || callForm === 'import' ? callForm : format, node: true }], entered: new Set(['default', 'types']), maybeCustom: false };
   }
   // The kinds `module` may be: one, or both defaults where the `target` that chooses between them is unread. undefined: set by a base that cannot be read.
   const modules = config.module === UNREAD_SETTING ? undefined
@@ -1095,6 +1133,26 @@ export function makeTsResolveDeps(
     }
     return inRepo;
   };
+  // The module names the declaration files of the repository declare, from one walk of it, asked only about a specifier with a scheme.
+  let declared: string[] | undefined;
+  const declaresModule = (specifier: string): boolean => {
+    if (declared === undefined) {
+      declared = [];
+      const stack: string[] = [''];
+      while (stack.length > 0) {
+        const dir = stack.pop()!;
+        for (const e of files.list(dir) ?? []) {
+          const rel = dir === '' ? e.name : `${dir}/${e.name}`;
+          if (e.kind === 'dir') {
+            if (!e.name.startsWith('.') && !SKIPPED_DIRS.has(e.name) && !isExcluded?.(rel)) stack.push(rel);
+          } else if (e.kind === 'file' && /\.d\.[cm]?ts$/.test(e.name) && !isExcluded?.(rel)) {
+            for (const match of (files.read(rel) ?? '').matchAll(/^[ \t]*declare[ \t]+module[ \t]+(['"])([^'"\r\n]+)\1/gm)) declared.push(match[2]!);
+          }
+        }
+      }
+    }
+    return declared.some((name) => name !== '*' && matchPattern({ [name]: [] }, specifier) !== undefined);
+  };
   const indexByName = (pkgs: TsPackage[]): Map<string, TsPackage | 'ambiguous'> => {
     const byName = new Map<string, TsPackage | 'ambiguous'>();
     for (const pkg of pkgs) {
@@ -1707,6 +1765,7 @@ export function makeTsResolveDeps(
     bundlerAlias,
     declaresDependency,
     isDirectory: (repoRel: string): boolean => files.isDirectory(repoRel),
+    declaresModule,
     isFile,
     ...(isExcluded !== undefined ? { isExcluded } : {}),
   };
