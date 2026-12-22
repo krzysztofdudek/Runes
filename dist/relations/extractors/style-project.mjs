@@ -65,7 +65,7 @@ export function makeStyleProject(files, packages, _report) {
             texts.push(JSON.stringify(manifest.postcss));
         return texts.length === 0 ? undefined : texts.some((text) => /postcss-?import/i.test(text) && GIVES_PATH.test(text));
     });
-    /** The `paths` of the tsconfig of a file, as an alias: the one substitution that is there. */
+    /** The `paths` of the tsconfig of a file, as an alias: the first substitution that is there. */
     const tsPaths = (specifier, fromFile) => {
         const config = packages.tsconfigFor(fromFile);
         if (config === 'unknown')
@@ -77,11 +77,10 @@ export function makeStyleProject(files, packages, _report) {
             const joined = sub.startsWith('/') ? joinUnder('', sub.slice(1)) : joinUnder(base, sub);
             return joined === undefined ? [] : [joined];
         });
-        const there = [...new Set(targets.filter((target) => files.exists(target)))];
-        if (there.length > 1)
-            return { kind: 'unknown' };
-        if (there.length === 1)
-            return { kind: 'path', path: there[0] };
+        // The first that is there, as TypeScript, esbuild and webpack take it.
+        const there = targets.find((target) => files.exists(target) || files.isFile(`${target}.css`));
+        if (there !== undefined)
+            return { kind: 'path', path: there };
         // A catch-all `*` hands what it does not find to the packages.
         const own = Object.keys(map).some((key) => key !== '*' && matchPattern({ [key]: [] }, specifier) !== undefined);
         return own && targets.length > 0 ? { kind: 'path', path: targets[0] } : undefined;

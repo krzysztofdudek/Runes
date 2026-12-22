@@ -1,7 +1,7 @@
 import path from 'node:path';
 import { joinRel, type FileSource } from '../file-view.mjs';
 import { joinUnder, matchSubpathKey, splitPackageSpecifier, type TsResolveDeps } from './typescript-resolve.mjs';
-import { pickStyleTarget, resolveStylePackage, type StyleFound, type StylePackageAsk } from './style-package.mjs';
+import { matchedTarget, resolveStylePackage, stylesheetOfFolder, targetFile, type StyleFound, type StylePackageAsk } from './style-package.mjs';
 import type { StyleProject, StyleSettings } from './style-project.mjs';
 import type { StyleAnswer, StyleUse } from './types.mjs';
 
@@ -34,156 +34,235 @@ function fileName(address: string): string | undefined {
 
 /** The endings of the files a `style` or `main` field may name as a stylesheet. */
 const STYLESHEETS = ['.css', '.scss', '.sass', '.less', '.styl', '.pcss', '.postcss', '.sss'];
-const CONDITIONS = ['style', 'default'];
+
+/** What one kind of address takes at a place of the repository. A stylesheet is found without its ending and by its folder, a file of any other kind by its exact name alone. */
+export interface CssLookup {
+  /** The file at a repository path. `folder`: the address ends as one, `a/`. `bundlers`: only Vite and webpack read an address this way, so no other tool has a say. undefined: nothing is there. */
+  at(place: string, folder: boolean, bundlers: boolean): StyleAnswer;
+  /** What is asked of a package. */
+  package: StylePackageAsk;
+  /** Whether a bare name that nothing in the repository holds is taken for a package, declared or not. */
+  bareIsPackage: boolean;
+}
 
 /** What one address is resolved against. */
 interface Asked {
   use: StyleUse;
   deps: StyleResolveDeps;
   settings: StyleSettings;
+  lookup: CssLookup;
 }
 
-function cssAsk(files: FileSource): StylePackageAsk {
-  return {
-    conditions: CONDITIONS,
+const answerOf = (found: StyleFound): StyleAnswer => ('file' in found ? found : found.miss === 'nothing' ? undefined : { miss: found.miss });
+
+/** The fields of a folder's `package.json` that the tools read, in their order: Vite, webpack and postcss-import, then esbuild, then Tailwind. */
+const FIELD_ORDERS = [['style', 'main'], ['main'], ['style']];
+
+/** How a stylesheet is looked up: the file, the file with `.css`, the folder. */
+export function stylesheetLookup(files: FileSource, packages: TsResolveDeps): CssLookup {
+  const ask: StylePackageAsk = {
+    conditions: ['style', 'default'],
+    // Vite alone takes these too.
+    disputedConditions: ['import', 'production', 'development'],
     spellings: (subpath) => [[subpath]],
     fields: ['style', 'main'],
     endings: STYLESHEETS,
+    adds: '.css',
     disputedField: 'css',
     index: 'index.css',
     lookup: (place) => {
-      const file = [place, `${place}.css`, joinRel(place, 'index.css')].find((candidate) => files.isFile(candidate));
-      return file === undefined ? undefined : { file };
+      const answer = at(place, false, false);
+      return answer === undefined || 'file' in answer ? answer : answer.miss === 'outside' ? undefined : { miss: answer.miss };
     },
   };
-}
-
-const packageOf = (specifier: string, { use, deps }: Asked): StyleFound | undefined => resolveStylePackage(specifier, use.fromFile, cssAsk(deps.files), deps.files, deps.packages);
-
-type Taken = Exclude<NonNullable<ReturnType<StyleSettings['alias']>>, { kind: 'unknown' }>;
-
-/** An alias that says where an address leads. One that cannot be read says nothing, and stops nothing. */
-function taken(specifier: string, { settings }: Asked): Taken | undefined {
-  const answer = settings.alias(specifier);
-  return answer === undefined || answer.kind === 'unknown' ? undefined : answer;
-}
-
-function followed(alias: Taken, asked: Asked): StyleFound | { miss: 'outside' } {
-  if (alias.kind === 'path') return asked.deps.files.isFile(alias.path) ? { file: alias.path } : UNFOLLOWED;
-  return packageOf(alias.request, asked) ?? OUTSIDE;
-}
-
-/** The answer when a second reading of the address may lead elsewhere than `file`. */
-function against(file: string, other: StyleFound | { miss: 'outside' }): StyleAnswer {
-  if ('file' in other) return other.file === file ? { file } : { miss: { split: [file, other.file].sort() } };
-  if (other.miss === 'outside' || other.miss === 'unfollowed') return UNFOLLOWED;
-  return { miss: { split: [...new Set([file, ...other.miss.split])].sort() } };
-}
-
-/** The stylesheet of a folder beside the sheet. */
-function folder(dir: string, { deps }: Asked): StyleAnswer {
-  if (!deps.files.isDirectory(dir)) return undefined;
-  const index = joinRel(dir, 'index.css');
-  const manifest = deps.packages.packageAt?.(dir)?.manifest as Record<string, unknown> | undefined;
-  const named = (field: string): string | undefined => {
-    const value = manifest?.[field];
-    return typeof value === 'string' && STYLESHEETS.some((ending) => value.endsWith(ending)) ? joinUnder(dir, value) : undefined;
-  };
-  if (deps.files.isFile(index)) {
-    const others = [named('style'), named('main')].filter((file): file is string => file !== undefined && file !== index);
-    if (others.length === 0) return { file: index };
-    return others.every((file) => deps.files.isFile(file)) ? { miss: { split: [...new Set([index, ...others])].sort() } } : UNFOLLOWED;
+  function at(place: string, folder: boolean, bundlers: boolean): StyleAnswer {
+    const file = folder || place === '' ? undefined : [place, `${place}.css`].find((candidate) => files.isFile(candidate));
+    if (file !== undefined) return { file };
+    if (!files.isDirectory(place)) return undefined;
+    const manifest = packages.packageAt?.(place)?.manifest as Record<string, unknown> | undefined;
+    if (manifest === undefined) {
+      const index = joinRel(place, 'index.css');
+      return files.isFile(index) ? { file: index } : undefined;
+    }
+    return answerOf(stylesheetOfFolder(manifest, place, bundlers ? [ask.fields] : FIELD_ORDERS, ask, files));
   }
-  const style = named('style');
-  if (style === undefined) return undefined;
-  return deps.files.isFile(style) ? { file: style } : UNFOLLOWED;
+  return { at, package: ask, bareIsPackage: true };
+}
+
+/** How an image, a font or any other file is looked up: under its exact name, a folder never. */
+export function fileLookup(files: FileSource): CssLookup {
+  const there = (place: string): { file: string } | undefined => (files.isFile(place) ? { file: place } : undefined);
+  return {
+    at: (place, folder) => (folder ? undefined : there(place)),
+    package: { conditions: ['style', 'default'], spellings: (subpath) => [[subpath]], fields: [], endings: [''], lookup: there },
+    bareIsPackage: false,
+  };
+}
+
+/** One answer from every reading that finds something: the file they agree on, or all their files. A reading that leaves the repository, or finds a file Runes cannot see, may lead anywhere. */
+function agreed(readings: StyleAnswer[]): StyleAnswer {
+  const found = readings.filter((reading) => reading !== undefined);
+  if (found.length > 0 && found.every((reading) => 'miss' in reading && reading.miss === 'outside')) return OUTSIDE;
+  const files = new Set<string>();
+  for (const reading of found) {
+    if ('file' in reading) files.add(reading.file);
+    else if (typeof reading.miss === 'string') return UNFOLLOWED;
+    else for (const file of reading.miss.split) files.add(file);
+  }
+  if (files.size > 1) return { miss: { split: [...files].sort() } };
+  for (const file of files) return { file };
+  return undefined;
+}
+
+const isOutside = (answer: StyleAnswer): boolean => answer !== undefined && 'miss' in answer && answer.miss === 'outside';
+
+const endsAsFolder = (name: string): boolean => /(?:^|\/)\.{0,2}$/.test(name);
+
+/** The file at an address under a folder of the repository. */
+function under(base: string, rest: string, bundlers: boolean, { lookup }: Asked): StyleAnswer {
+  const place = joinUnder(base, rest)?.replace(/\/$/, '');
+  return place === undefined ? undefined : lookup.at(place, endsAsFolder(rest), bundlers);
+}
+
+/** Whether the address stands in `composes`, `@value` or another `from`. Vite and css-loader ask an alias for the address as written before all else there, and never `public/`. */
+const isComposed = ({ use }: Asked): boolean => use.callForm === 'style-from';
+
+const folderOf = ({ use }: Asked): string => path.posix.dirname(use.fromFile).replace(/^\.$/, '');
+
+/** What a package of the repository gives. `outside`: the repository holds no package of that name. */
+function packaged(specifier: string, { use, deps, lookup }: Asked): StyleAnswer {
+  const found = resolveStylePackage(specifier, use.fromFile, lookup.package, deps.files, deps.packages);
+  return found === undefined ? OUTSIDE : answerOf(found);
+}
+
+/** What an alias makes of an address. `taken`: one takes it, whether or not a file is there. One that cannot be read says nothing, and stops nothing. */
+function aliased(name: string, asked: Asked): { taken: boolean; answer: StyleAnswer } {
+  const alias = asked.settings.alias(name);
+  if (alias === undefined || alias.kind === 'unknown') return { taken: false, answer: undefined };
+  if (alias.kind === 'path') return { taken: true, answer: asked.lookup.at(alias.path, endsAsFolder(name), asked.settings.bundler !== undefined) };
+  // Another request is read as if it had been written: beside the sheet, then among the packages.
+  return { taken: true, answer: under(folderOf(asked), alias.request, true, asked) ?? packaged(alias.request, asked) };
 }
 
 /** A relative or a bare address: beside the sheet, then an alias, then a package. */
 function besideOrNamed(name: string, asked: Asked): StyleAnswer {
-  const { use, deps, settings } = asked;
-  const joined = path.posix.join(path.posix.dirname(use.fromFile), name).replace(/\/$/, '');
+  const { use, deps, settings, lookup } = asked;
+  const joined = path.posix.join(folderOf(asked), name);
   if (joined === '..' || joined.startsWith('../')) return OUTSIDE;
   const bare = !/^\.{1,2}(?:\/|$)/.test(name);
   const first = bare ? splitPackageSpecifier(name)?.[0] : undefined;
   // Tailwind takes an `@import` of a bare name from the packages, and `tailwindcss` is always one.
   const mayBePackage = use.callForm === 'style-import' ? first : undefined;
+  const alias = bare || settings.bundler !== undefined ? aliased(name, asked) : { taken: false, answer: undefined };
 
-  if (mayBePackage !== 'tailwindcss') {
-    const place = joined === '.' ? '' : joined;
-    // A name that ends as a folder names no file beside the sheet.
-    const file = /(?:^|\/)\.{0,2}$/.test(name) ? undefined : [place, `${place}.css`].find((candidate) => deps.files.isFile(candidate));
-    const beside = file !== undefined ? { file } : folder(place, asked);
-    if (beside !== undefined) {
-      if (!bare || !('file' in beside)) return beside;
-      if (mayBePackage !== undefined) {
-        const found = packageOf(name, asked);
-        if (found !== undefined) return against(beside.file, found);
-        if (deps.packages.declaresDependency?.(mayBePackage, use.fromFile) === true) return UNFOLLOWED;
-      }
-      const alias = taken(name, asked);
-      if (alias === undefined) return beside;
-      const elsewhere = followed(alias, asked);
-      // An alias to a place of the repository that holds no file leads to no other file.
-      return alias.kind === 'path' && !('file' in elsewhere) ? beside : against(beside.file, elsewhere);
+  const beside = mayBePackage === 'tailwindcss' ? undefined : under(folderOf(asked), name, false, asked);
+  if (beside !== undefined) {
+    if (!('file' in beside)) return beside;
+    const readings = [beside, alias.answer];
+    if (mayBePackage !== undefined) {
+      const found = packaged(name, asked);
+      if (!isOutside(found)) readings.push(found);
+      else if (deps.packages.declaresDependency?.(mayBePackage, use.fromFile) === true) return UNFOLLOWED;
     }
+    return agreed(readings);
   }
 
-  if (!bare) return UNFOLLOWED;
-  const alias = taken(name, asked);
-  if (alias !== undefined) return followed(alias, asked);
-  const found = packageOf(name, asked);
-  if (found !== undefined) return found;
-  if (settings.alias(name) !== undefined || settings.postcssPaths) return UNFOLLOWED;
-  return !name.includes('/') && name.endsWith('.css') ? UNFOLLOWED : OUTSIDE;
+  if (!bare) return alias.answer;
+  if (alias.taken && settings.bundler !== undefined) return alias.answer;
+  const found = packaged(name, asked);
+  // The `paths` of a tsconfig: some tools ask them first, and the others know the package alone.
+  if (alias.taken) return agreed([alias.answer, isOutside(found) ? undefined : found]);
+  return isOutside(found) ? named(name, [name], asked) : found;
 }
 
-/** `/a` from the folder of the build tool's configuration, or else of the package, and from its `public/`. undefined: neither holds the file. */
-function fromSiteRoot(rest: string, { use, deps, settings }: Asked): StyleAnswer {
+/** Why a bare name that nothing in the repository holds is not followed. `asWritten`: the spellings an alias that cannot be read may take. */
+function named(name: string, asWritten: string[], { use, deps, settings, lookup }: Asked): StyleAnswer {
+  if (settings.postcssPaths || asWritten.some((spelling) => settings.alias(spelling) !== undefined)) return UNFOLLOWED;
+  if (lookup.bareIsPackage) return !name.includes('/') && name.endsWith('.css') ? UNFOLLOWED : OUTSIDE;
+  const first = splitPackageSpecifier(name)?.[0];
+  return first !== undefined && deps.packages.declaresDependency?.(first, use.fromFile) === true ? OUTSIDE : UNFOLLOWED;
+}
+
+/** The file at an address from the root of the site: the folder of the build tool's configuration, or else of the package. */
+function atRoot(rest: string, asked: Asked): StyleAnswer {
+  const base = asked.settings.bundler?.dir ?? asked.deps.packages.nearestPackage(asked.use.fromFile)?.dir;
+  return base === undefined || rest === '' ? undefined : under(base, rest, true, asked);
+}
+
+/** What each tool of the folder makes of an address that only build tools read, put together. */
+function byTool({ settings }: Asked, readings: { vite: () => StyleAnswer; webpack: () => StyleAnswer; neither: () => StyleAnswer }): StyleAnswer {
+  return settings.bundler === undefined ? readings.neither() : agreed(settings.bundler.tools.map((tool) => readings[tool]()));
+}
+
+/** `/a`. Vite asks `public/`, an alias and its root, in that order. webpack asks its root and then an alias for an `@import`, and the alias first for anything else. */
+function fromRoot(name: string, asked: Asked): StyleAnswer {
+  const { use, deps, settings } = asked;
   if (settings.bundler?.movesRoot === true) return UNFOLLOWED;
+  const own = atRoot(name.slice(1), asked);
+  const alias = aliased(name, asked);
   const base = settings.bundler?.dir ?? deps.packages.nearestPackage(use.fromFile)?.dir;
-  if (base === undefined) return UNFOLLOWED;
-  const file = joinUnder(base, rest);
-  const served = joinUnder(joinRel(base, 'public'), rest);
-  if (file === undefined || served === undefined) return UNFOLLOWED;
-  const there = deps.files.isFile(file);
-  if (!deps.files.isFile(served)) return there ? { file } : undefined;
-  if (there) return { miss: { split: [file, served].sort() } };
-  // Only Vite serves `public/` to a stylesheet.
-  return settings.bundler?.tools.join() === 'vite' ? { file: served } : UNFOLLOWED;
+  const place = isComposed(asked) || base === undefined ? undefined : joinUnder(joinRel(base, 'public'), name.slice(1));
+  const served = place !== undefined && deps.files.isFile(place) ? { file: place } : undefined;
+  return byTool(asked, {
+    vite: () => served ?? (alias.taken ? alias.answer : own),
+    webpack: () => (use.callForm === 'style-import' ? (own ?? alias.answer) : (alias.answer ?? own)),
+    // Whether the project is Vite's, which alone serves `public/`, nobody says.
+    neither: () => (served !== undefined && own === undefined ? UNFOLLOWED : agreed([own, served, alias.answer])),
+  });
 }
 
-/** `#a`, by the `imports` of the nearest package. */
-function importsMap(name: string, { use, deps }: Asked): StyleAnswer {
-  const pkg = deps.packages.nearestPackage(use.fromFile);
-  const match = pkg === undefined ? undefined : matchSubpathKey(pkg.manifest.imports, name);
-  if (pkg === undefined || match === undefined) return UNFOLLOWED;
-  let target = pickStyleTarget(match.value, CONDITIONS);
-  if (match.captured !== undefined) target = target?.split('*').join(match.captured);
-  if (target === undefined) return UNFOLLOWED;
-  if (target.startsWith('./')) {
-    const file = joinUnder(pkg.dir, target);
-    return file !== undefined && deps.files.isFile(file) ? { file } : UNFOLLOWED;
-  }
-  const found = packageOf(target, { use, deps, settings: deps.project.settingsFor(use.fromFile) });
-  return found ?? UNFOLLOWED;
+/** `~/a`: webpack and Parcel read it as `/a`. To Vite it means what an alias makes of it, and nothing without one. */
+function fromHome(name: string, asked: Asked): StyleAnswer {
+  const own = atRoot(name.slice(2), asked);
+  const alias = aliased(name, asked).answer;
+  return byTool(asked, {
+    vite: () => alias,
+    webpack: () => (isComposed(asked) ? alias : undefined) ?? own ?? aliased(name.slice(1), asked).answer ?? alias,
+    neither: () => agreed([own, alias]),
+  });
 }
 
-/** `~a`, webpack's way of naming a package. */
+/** `~a`: webpack takes the `~` off and asks an alias, the folder of the sheet and the packages, then an alias for the address as written. To Vite it means what an alias makes of it. */
 function tilde(name: string, asked: Asked): StyleAnswer {
-  const alias = taken(name, asked);
-  if (alias !== undefined) return followed(alias, asked);
   const rest = name.slice(1);
-  const found = packageOf(rest, asked);
-  // webpack takes the `~` off before it asks its aliases.
-  const stripped = taken(rest, asked);
-  if (stripped !== undefined) return found !== undefined && 'file' in found ? against(found.file, followed(stripped, asked)) : UNFOLLOWED;
-  if (found !== undefined) return found;
-  return asked.settings.alias(name) !== undefined || asked.settings.postcssPaths ? UNFOLLOWED : OUTSIDE;
+  const written = aliased(name, asked);
+  const stripped = aliased(rest, asked);
+  const own = (): StyleAnswer => under(folderOf(asked), rest, true, asked) ?? packaged(rest, asked);
+  const webpack = (): StyleAnswer => {
+    if (isComposed(asked) && written.answer !== undefined) return written.answer;
+    const found = stripped.taken ? stripped.answer : own();
+    return found === undefined || isOutside(found) ? (written.answer ?? found) : found;
+  };
+  const answer = byTool(asked, {
+    // Without an alias for it, a project of Vite's that writes `~` has another tool that reads it.
+    vite: () => (written.taken ? written.answer : webpack()),
+    webpack,
+    neither: () => {
+      const found = own();
+      const aliases = agreed([written.answer, stripped.answer]);
+      return aliases !== undefined && isOutside(found) ? aliases : agreed([aliases, found]);
+    },
+  });
+  return isOutside(answer) && !written.taken && !stripped.taken ? named(rest, [name, rest], asked) : answer;
 }
 
-/** The file a stylesheet address names (`style-import`, `style-from`). */
-export function resolveCssPath(use: StyleUse, deps: StyleResolveDeps): StyleAnswer {
+/** `#a`, by an alias and then by the `imports` of the nearest package. */
+function importsMap(name: string, asked: Asked): StyleAnswer {
+  const alias = aliased(name, asked);
+  if (alias.taken) return alias.answer;
+  const pkg = asked.deps.packages.nearestPackage(asked.use.fromFile);
+  const match = pkg === undefined ? undefined : matchSubpathKey(pkg.manifest.imports, name);
+  if (pkg === undefined || match === undefined) return undefined;
+  const { lookup, deps, use } = asked;
+  return answerOf(
+    matchedTarget(match, lookup.package, (target) =>
+      target.startsWith('./') ? targetFile(target, pkg.dir, lookup.package, deps.files) : (resolveStylePackage(target, use.fromFile, lookup.package, deps.files, deps.packages) ?? { miss: 'nothing' }),
+    ),
+  );
+}
+
+/** The file an address names, looked up as `lookup` says: the steps a stylesheet and an asset address share. */
+export function resolveCssAddress(use: StyleUse, deps: StyleResolveDeps, lookup: CssLookup): StyleAnswer {
   const address = use.specifier;
   if (address.startsWith('//')) return OUTSIDE;
   const scheme = /^([a-z][a-z0-9+.-]*):/i.exec(address);
@@ -199,25 +278,12 @@ export function resolveCssPath(use: StyleUse, deps: StyleResolveDeps): StyleAnsw
   const read = fileName(npm ? address.slice(scheme![0].length) : address.slice(hash.length));
   if (read === undefined || read === '' || read.includes('*') || !deps.project.readFromOwnFolder(use)) return UNFOLLOWED;
   const name = hash + read;
-  const asked: Asked = { use, deps, settings: deps.project.settingsFor(use.fromFile) };
+  const asked: Asked = { use, deps, settings: deps.project.settingsFor(use.fromFile), lookup };
+  const search = npm ? packaged : hash !== '' ? importsMap : name.startsWith('~/') ? fromHome : name.startsWith('~') ? tilde : name.startsWith('/') ? fromRoot : besideOrNamed;
+  return search(name, asked) ?? UNFOLLOWED;
+}
 
-  if (npm) return packageOf(name, asked) ?? OUTSIDE;
-  if (hash !== '') {
-    const alias = taken(name, asked);
-    return alias === undefined ? importsMap(name, asked) : followed(alias, asked);
-  }
-  if (name.startsWith('~/')) {
-    const alias = taken(name, asked);
-    return alias === undefined ? (fromSiteRoot(name.slice(2), asked) ?? UNFOLLOWED) : followed(alias, asked);
-  }
-  if (name.startsWith('~')) return tilde(name, asked);
-  if (name.startsWith('/')) {
-    const served = fromSiteRoot(name.slice(1), asked);
-    const alias = taken(name, asked);
-    if (alias === undefined) return served ?? UNFOLLOWED;
-    if (served === undefined) return followed(alias, asked);
-    // Which of the two a tool asks first is not the same for all of them.
-    return 'file' in served ? against(served.file, followed(alias, asked)) : served;
-  }
-  return besideOrNamed(name, asked);
+/** The file a stylesheet address names (`style-import`, `style-from`). */
+export function resolveCssPath(use: StyleUse, deps: StyleResolveDeps): StyleAnswer {
+  return resolveCssAddress(use, deps, stylesheetLookup(deps.files, deps.packages));
 }

@@ -54,7 +54,8 @@ describe('the settings of the build tools', () => {
     expect(settings.alias('@a/none.css')).toEqual({ kind: 'path', path: 'x/none.css' });
     // The catch-all takes only what is there.
     expect(settings.alias('bootstrap/a.css')).toBe(undefined);
-    expect(project([], { ...texts, 'x/a.css': '' }).settingsFor('m.css').alias('@a/a.css')).toEqual({ kind: 'unknown' });
+    expect(project([], { ...texts, 'x/a.css': '' }).settingsFor('m.css').alias('@a/a.css')).toEqual({ kind: 'path', path: 'x/a.css' });
+    expect(settings.alias('@a/a')).toEqual({ kind: 'path', path: 'y/a' });
     expect(project([], { ...texts, 'webpack.config.js': 'module.exports = {};' }).settingsFor('m.css').alias('@a/a.css')).toBe(undefined);
   });
   it('say whether postcss-import is given a path', () => {
