@@ -1,5 +1,5 @@
 import { declarationCount, nestedTailFiles, type SymbolTable } from './symbol-table.mjs';
-import type { CsharpCondition, DetectedDep, TargetHint } from './extractors/types.mjs';
+import type { CsharpCondition, DetectedDep, PathCallForm, TargetHint } from './extractors/types.mjs';
 import { isRubyCoreConstant, isRubyExternalConstant, isRubyFrameworkConstant, rubyUnderscore } from './extractors/ruby-resolve.mjs';
 import type { Reachability } from './extractors/csharp-reach.mjs';
 import { IMPLICIT_PROGRAM_KEY, internalKey, referencedTypeKey, shapeTakes } from './extractors/csharp.mjs';
@@ -15,11 +15,11 @@ export interface ResolvedTarget { owner: string; resolvedFile: string }
 export interface ResolverDeps {
   ownerIndex: OwnerLookup;
   symbolTable: SymbolTable;
-  /** language-specific path → repo-rel file (or undefined). Injected per language. The resolver passes `symbolTable` as the fifth argument, which `makeResolvePathToFile`'s function reads for Rust crate-root items, and the hint's `callForm` as the sixth, which it reads for the conditions of a TypeScript or JavaScript `require()` or `import()` and of an import whose `resolution-mode` attribute names its mode; a function that takes four ignores both.
+  /** language-specific path → repo-rel file (or undefined). Injected per language. The resolver passes `symbolTable` as the fifth argument, which `makeResolvePathToFile`'s function reads for Rust crate-root items, and the hint's `callForm` as the sixth, which it reads for the conditions of a TypeScript or JavaScript `require()` or `import()` and of an import whose `resolution-mode` attribute names its mode, and which decides who resolves an address of a stylesheet; a function that takes four ignores both.
    *
    * The function may carry `explainMiss` (added in 1.1.0), which `makeResolvePathToFile`'s function does: asked with the same arguments about a path that bound no file, it says why, for `classifyUse` (see `TargetResolver`). `{ split }` means the path names several files and binds none, those files sorted (a Go package whose files two owners hold, a Python module two source roots hold, a PHP class two autoload directories map); undefined means it cannot say. `classify`, `resolve` and `resolveFile` never ask it. */
-  resolvePathToFile: ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm' | 'new-url') => string | undefined) & {
-    explainMiss?: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm' | 'new-url') => 'outside' | 'unfollowed' | { split: string[] } | undefined;
+  resolvePathToFile: ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => string | undefined) & {
+    explainMiss?: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
   };
   /**
    * C# only, optional: which of the repository's C# projects the caller's project can see (`buildCsharpReachability`). Absent, every in-repository declaration of a name is a candidate, as before. Given, a symbol hint's definers in a project the calling file's project cannot reach are dropped before the owners are counted, and when a definer lies in the calling file's own project only the definers of that project stay (a type of the compilation wins over one of a referenced assembly of the same name). A definer that declares the name only as internal to its assembly (the C# extractor's `internal:<key>` marker) is dropped too for a caller in another project its project does not name as a friend, when the `Reachability` answers `internalsVisible`. Both `resolve`, `classify` and `resolveFile` apply it.

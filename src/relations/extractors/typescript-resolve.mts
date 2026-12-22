@@ -303,7 +303,7 @@ function resolveBare(
 }
 
 /** `@scope/name/sub/path` → ['@scope/name', './sub/path']; `name` → ['name', '.']. */
-function splitPackageSpecifier(spec: string): [string, string] | undefined {
+export function splitPackageSpecifier(spec: string): [string, string] | undefined {
   const segs = spec.split('/');
   const nameLen = spec.startsWith('@') ? 2 : 1;
   if (segs.length < nameLen || segs.slice(0, nameLen).some((s) => s === '')) return undefined;
@@ -368,7 +368,7 @@ interface MissingEntry {
 }
 
 /** `exports` shorthand forms (a string, an array, a conditions object) mean the root subpath. */
-function normalizeExports(exportsField: unknown): unknown {
+export function normalizeExports(exportsField: unknown): unknown {
   if (typeof exportsField === 'string' || Array.isArray(exportsField)) return { '.': exportsField };
   if (isRecord(exportsField)) {
     const keys = Object.keys(exportsField);
@@ -524,7 +524,7 @@ function pickTarget(
 }
 
 /** The entry of a subpath map `key` selects: the exact key, else the `*` pattern with the longest prefix, with what its `*` captured. */
-function matchSubpathKey(map: unknown, key: string): { value: unknown; captured: string | undefined } | undefined {
+export function matchSubpathKey(map: unknown, key: string): { value: unknown; captured: string | undefined } | undefined {
   if (!isRecord(map)) return undefined;
   if (Object.hasOwn(map, key)) return { value: map[key], captured: undefined };
   let best: { prefix: string; suffix: string; value: unknown } | undefined;
@@ -584,7 +584,7 @@ function collectTargets(value: unknown, captured: string | undefined): string[] 
 }
 
 /** tsconfig `paths` lookup: the exact key, else the `*` pattern with the longest prefix. */
-function matchPattern(map: Record<string, string[]>, spec: string): string[] | undefined {
+export function matchPattern(map: Record<string, string[]>, spec: string): string[] | undefined {
   if (Object.hasOwn(map, spec) && !spec.includes('*')) return map[spec];
   let best: { prefix: string; suffix: string; subs: string[] } | undefined;
   for (const [pattern, subs] of Object.entries(map)) {
@@ -748,7 +748,7 @@ function withJson(extensions: string[], addsJson: boolean): string[] {
 }
 
 /** Join a repo-rel base dir and a relative path; undefined when the result escapes the repo. */
-function joinUnder(baseDir: string, rel: string): string | undefined {
+export function joinUnder(baseDir: string, rel: string): string | undefined {
   const joined = path.posix.normalize(path.posix.join(baseDir === '' ? '.' : baseDir, rel));
   if (joined === '..' || joined.startsWith('../') || path.posix.isAbsolute(joined)) return undefined;
   return joined === '.' ? '' : joined;
@@ -756,7 +756,7 @@ function joinUnder(baseDir: string, rel: string): string | undefined {
 
 /** Join a tsconfig path value onto its base directory. A leading '/' marks a value already
  *  anchored at the repository root (a rewritten `${configDir}`). */
-function joinConfigPath(baseDir: string, value: string): string | undefined {
+export function joinConfigPath(baseDir: string, value: string): string | undefined {
   return value.startsWith('/') ? joinUnder('', value.slice(1)) : joinUnder(baseDir, value);
 }
 

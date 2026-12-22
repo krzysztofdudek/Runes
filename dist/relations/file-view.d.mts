@@ -46,3 +46,5 @@ export declare function listedFileView(paths: Iterable<string>, read: (path: str
 export declare function diskFileView(projectRoot: string, caseExact: boolean): FileSource;
 /** A repository-relative path of the entry `name` inside the directory `dir` (`''` is the root). */
 export declare function joinRel(dir: string, name: string): string;
+/** `source` without the paths `isExcluded` names: a reader that is handed it has nothing to ask about exclusion. Paths are written as `joinRel` writes them. */
+export declare function withoutExcluded(source: FileSource, isExcluded: ((repoRelPosix: string) => boolean) | undefined): FileSource;

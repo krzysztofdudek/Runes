@@ -9,6 +9,8 @@ import { cExtractor } from './c.mjs';
 import { cppExtractor } from './cpp.mjs';
 import { csharpExtractor } from './csharp.mjs';
 import { rubyExtractor } from './ruby.mjs';
+import { cssExtractor } from './css.mjs';
+import { scssExtractor } from './scss.mjs';
 const EXTRACTORS = [
     typescriptExtractor, // TS / TSX / JS (Phase 1)
     pythonExtractor, // Python (Phase 2)
@@ -21,6 +23,8 @@ const EXTRACTORS = [
     cppExtractor, // C++ (.cpp/.hpp/.cc/.cxx/.hh/.hxx) — same quoted-#include resolver as C
     csharpExtractor, // C# (.cs) — namespace-spanning SymbolTable: using-scope + qualified/bare symbol use → FQN
     rubyExtractor, // Ruby (.rb) — require_relative PATH + constant SymbolTable; mostly silent (reopening → ambiguous)
+    cssExtractor, // CSS (.css)
+    scssExtractor, // SCSS (.scss)
 ];
 const byLanguage = new Map();
 for (const e of EXTRACTORS)
