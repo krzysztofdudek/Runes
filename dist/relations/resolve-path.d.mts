@@ -159,12 +159,26 @@ export interface PythonManifest {
     };
     /** The roots stand in place of the guess even when none is a directory (uv's `module-root`). */
     exclusive?: boolean;
-    /** Setuptools is told what to install and no other directory to look in: it takes it from the manifest's own directory, never from a `src/` beside it (`project`), or, for an empty `packages` list, installs nothing (`nothing`). */
-    setuptools?: 'project' | 'nothing';
+    /** What setuptools is told to install, with no other directory to look in: it takes it from the manifest's own directory, never from a `src/` beside it. */
+    setuptools?: SetuptoolsInstall;
     /** `[build-system] build-backend` names a backend that is not setuptools, which reads no setting of setuptools. */
     otherBackend?: boolean;
+    /** `[build-system] backend-path` names a backend in the project's own tree, which nobody reads: it may wrap setuptools or not. */
+    ownBackend?: boolean;
     /** The packages a mapping puts in a directory of their own, by dotted name, each with the root that holds it, or none where the mapping renames the directory: no other root of the project serves them. */
     moved?: MovedPackage[];
+}
+/** What setuptools installs, as `packages` (a list, or what `find` finds) and `py_modules` say; empty lists install nothing. */
+interface SetuptoolsInstall {
+    packages?: readonly string[] | SetuptoolsFind;
+    modules?: readonly string[];
+}
+/** The options of `find`. An option in a form nobody reads makes `include` the empty list, which finds nothing. */
+interface SetuptoolsFind {
+    include?: readonly string[];
+    exclude?: readonly string[];
+    /** Whether a directory without an `__init__.py` is a package too. */
+    namespaces: boolean;
 }
 interface MovedPackage {
     name: string;

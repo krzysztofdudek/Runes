@@ -620,6 +620,55 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     expect(resolved({ 'pyproject.toml': list, 'setup.py': '', 'src/only/x.py': '' })).toBeUndefined();
   });
 
+  it('beside a src/, another project gets the files setuptools puts in the wheel, and the project itself all of its directory', () => {
+    // Each row: the settings, then the modules setuptools 84.2.1 installed from this tree and the ones it left out.
+    const tree = ['shop/__init__.py', 'shop/m.py', 'shop/sub/__init__.py', 'shop/sub/m.py', 'shopp/__init__.py', 'shopp/m.py', 'bare/m.py', 'ez_setup/__init__.py', 'ez_setup/m.py', 'config.py', 'src/shop/__init__.py', 'src/shop/m.py', 'src/shop/sub/__init__.py', 'src/shop/sub/m.py'];
+    const list = (text) => ({ 'pyproject.toml': `[tool.setuptools]\n${text}\n` });
+    const find = (text) => ({ 'pyproject.toml': `[tool.setuptools.packages.find]\n${text}\n` });
+    const cfg = (text) => ({ 'setup.cfg': `[options]\n${text}\n` });
+    const rows = [
+      [list('packages = ["shop"]'), ['shop.m'], ['shop.sub.m', 'shopp.m', 'bare.m', 'config', 'src.shop.m']],
+      [list('packages = ["shop.sub"]'), ['shop.sub.m'], ['shop.m']],
+      [list('packages = ["shop"]\npy-modules = ["config"]'), ['shop.m', 'config'], ['shopp.m']],
+      [list('packages = ["shop"]\npy-modules = []'), ['shop.m'], ['config']],
+      [list('py-modules = ["shop.m"]'), ['shop.m'], ['shop.sub.m', 'config']],
+      [list('py-modules = []'), [], ['shop.m', 'config']],
+      [find(''), ['shop.m', 'shop.sub.m', 'bare.m', 'src.shop.m'], ['config', 'ez_setup.m']],
+      [find('namespaces = false'), ['shop.m', 'shop.sub.m'], ['bare.m', 'src.shop.m']],
+      [find('include = ["shop"]'), ['shop.m'], ['shop.sub.m', 'shopp.m']],
+      [find('include = ["shop*"]'), ['shop.m', 'shop.sub.m', 'shopp.m'], ['bare.m', 'src.shop.m']],
+      [find('include = ["sho?"]'), ['shop.m'], ['shopp.m', 'shop.sub.m']],
+      [find('include = ["*.sub"]'), ['shop.sub.m'], ['shop.m']],
+      [find('include = ["SHOP*"]'), [], ['shop.m']],
+      [find('exclude = ["shop"]'), ['shop.sub.m', 'shopp.m'], ['shop.m']],
+      [find('exclude = ["shop.*"]'), ['shop.m', 'shopp.m'], ['shop.sub.m']],
+      // Read in part or not at all: a set in a pattern, an option that is no array of strings.
+      [find('include = ["[st]hop", "bare"]'), ['bare.m'], ['shop.m']],
+      [find('exclude = ["[ab]are"]'), [], ['shop.m', 'bare.m']],
+      [find('exclude = "bare"\ninclude = ["shop"]'), [], ['shop.m', 'bare.m']],
+      [cfg('packages = find:'), ['shop.m', 'shop.sub.m'], ['bare.m', 'config', 'src.shop.m']],
+      [cfg('packages = find_namespace:'), ['shop.m', 'bare.m', 'src.shop.m'], ['config']],
+      [cfg('packages = find:\n[options.packages.find]\ninclude = shop*, bare\nexclude =\n    shop.s*'), ['shop.m', 'shopp.m'], ['shop.sub.m', 'bare.m']],
+      [cfg('packages = shop\n[options.packages.find]\ninclude = shopp'), ['shop.m'], ['shopp.m']],
+      [cfg('py_modules ='), [], ['shop.m', 'config']],
+      // pyproject.toml replaces the same key of setup.cfg, and only that one.
+      [{ ...cfg('packages = shopp'), ...list('packages = ["shop"]') }, ['shop.m'], ['shopp.m']],
+      [{ ...cfg('packages = find:'), ...list('py-modules = []') }, ['shop.m'], ['bare.m']],
+    ];
+    for (const [manifests, installed, leftOut] of rows) {
+      const contents = new Map([...Object.entries(manifests), ...tree.map((p) => [p, ''])].map(([p, body]) => [`svc/${p}`, body]));
+      contents.set('app/main.py', '').set('svc/run.py', '');
+      const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(contents.keys(), (p) => contents.get(p)) });
+      const file = (m) => `svc/${m.replaceAll('.', '/')}.py`;
+      for (const m of installed) expect(resolve(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBe(file(m));
+      for (const m of leftOut) {
+        expect(resolve(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBeUndefined();
+        expect(resolve.explainMiss(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBe('unfollowed');
+        expect(resolve(m, 'svc/run.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBe(file(m));
+      }
+    }
+  });
+
   it('the manifest reader gives each named root relative to the manifest, and nothing for setup.py or a file it cannot read', () => {
     expect(pythonManifestRoots('pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib", "./py/", "a/../b", "."]\n[tool.hatch.build.targets.wheel]\npackages = ["pkg", "src/x/"]\n')).toEqual(['lib', 'py', 'b', '.', '.', 'src']);
     expect(pythonManifestRoots('pyproject.toml', '[tool.poetry]\npackages = [{ include = "a" }, { include = "b", from = "lib" }]\n')).toEqual(['.', 'lib']);

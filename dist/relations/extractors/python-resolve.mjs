@@ -60,7 +60,11 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
                     moved.delete(root);
             const unfollowed = projects.flatMap((p) => (p.unfollowed === undefined ? [] : [p.unfollowed]));
             const unclear = new Map(projects.flatMap((p) => (p.unclear === undefined ? [] : [p.dir, ...p.roots].map((dir) => [dir, new Set(p.unclear)]))));
-            roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved, unclear };
+            const installs = new Map();
+            for (const p of projects)
+                for (const root of p.roots)
+                    installs.set(root, [...(installs.get(root) ?? []), p.installs]);
+            roots = { installs, all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed, moved, unclear };
         }
         return roots;
     };
@@ -78,6 +82,17 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
             const own = list.filter((m) => dotted === m.name || dotted.startsWith(`${m.name}.`)).sort((a, b) => b.name.length - a.name.length)[0];
             return own === undefined || own.root === root;
         });
+    };
+    // `probeRoot` at a discovered root, which holds nothing where its project leaves the file it finds out of what it installs.
+    const probeDiscovered = (root, modulePath, parentPath, into) => {
+        const hit = emptyMatches();
+        probeRoot(root, modulePath, parentPath, ctx, hit);
+        const installs = discovered().installs.get(root);
+        for (const kind of MATCH_KINDS) {
+            for (const file of hit[kind])
+                if (installs === undefined || installs.some((has) => has === undefined || has(root === '' ? file : file.slice(root.length + 1))))
+                    into[kind].add(file);
+        }
     };
     // The roots of the fixture projects whose directory holds `dir`, which serve its imports beside the usable roots.
     const fixtureRootsFor = (dir) => discovered().fixtures.flatMap((f) => (dir === f.dir || dir.startsWith(`${f.dir}/`) ? f.usable : []));
@@ -129,6 +144,7 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
         },
         unsearched: (dir) => discovered().unsearched.has(dir),
         unclearAt,
+        probeDiscovered,
         namedRoots: (ownDir, modulePath) => [...discovered().usable, ...fixtureRootsFor(ownDir)].filter((root) => discovered().named.has(root) && serves(root, modulePath)),
         isExcluded: isExcluded ?? (() => false),
         insideRegularPackage: insidePackage,
@@ -175,7 +191,7 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
                 // Every candidate (a/b/c/__init__.py, a/b/c.py, a/b/__init__.py, a/b.py) lies on the path a/b; for a one-segment module, on a.
                 for (const root of holders(segments.length > 1 ? segments.slice(0, -1) : segments))
                     if (serves(root, modulePath))
-                        probeRoot(root, modulePath, parentPath, ctx, matches);
+                        probeDiscovered(root, modulePath, parentPath, matches);
                 underDiscovered.set(modulePath, matches);
             }
             const fixtureRoots = fixtureRootsFor(ownDir);
@@ -184,7 +200,7 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
             const scoped = { exact: new Set(matches.exact), parentPackages: new Set(matches.parentPackages), parentModules: new Set(matches.parentModules) };
             for (const root of fixtureRoots)
                 if (serves(root, modulePath))
-                    probeRoot(root, modulePath, parentPath, ctx, scoped);
+                    probeDiscovered(root, modulePath, parentPath, scoped);
             return scoped;
         },
     };
@@ -214,6 +230,7 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
     };
     return Object.assign(resolve, { explain });
 }
+const MATCH_KINDS = ['exact', 'parentPackages', 'parentModules'];
 function emptyMatches() {
     return { exact: new Set(), parentPackages: new Set(), parentModules: new Set() };
 }
@@ -273,7 +290,7 @@ function absoluteMatches(specifier, fromFile, ctx) {
     if (!stdlibName) {
         // A discovered root that is also an ancestor root adds the same file of the same kind again: the sets keep one.
         const under = ctx.matchesUnderDiscoveredRoots(segments, modulePath, parentPath, ownDir);
-        for (const kind of ['exact', 'parentPackages', 'parentModules'])
+        for (const kind of MATCH_KINDS)
             for (const file of under[kind])
                 found[kind].add(file);
     }
@@ -291,8 +308,10 @@ function absoluteMatches(specifier, fromFile, ctx) {
             if (kept.exact.size > 0 || kept.parentModules.size > 0) {
                 // What stands beside it: the directories running the file puts on `sys.path`, and the roots a project's configuration names.
                 const certain = ancestorDirs(ownDir).filter((dir) => (dir === ownDir && !ctx.insideRegularPackage(dir)) || dir === runRoots.basedir || dir === runRoots.selfParent || ctx.toolRoot(dir));
-                for (const dir of [...certain, ...ctx.namedRoots(ownDir, modulePath)])
+                for (const dir of certain)
                     probeRoot(dir, modulePath, parentPath, ctx, kept);
+                for (const root of ctx.namedRoots(ownDir, modulePath))
+                    ctx.probeDiscovered(root, modulePath, parentPath, kept);
                 return strongest(kept);
             }
         }
@@ -307,7 +326,7 @@ function absoluteMatches(specifier, fromFile, ctx) {
     });
     const hit = hits.find((h) => h.exact.size > 0 || h.parentModules.size > 0) ?? hits.find((h) => h.parentPackages.size > 0);
     if (hit !== undefined)
-        for (const kind of ['exact', 'parentPackages', 'parentModules'])
+        for (const kind of MATCH_KINDS)
             for (const file of hit[kind])
                 found[kind].add(file);
     return strongest(found);
