@@ -27,7 +27,7 @@ The patch, `patches/tree-sitter-swift-forms-and-versions.patch`, does three thin
 2. It reads a number with a small `e` (`1e-6`) in the head of an `if`, `while`, `guard`, `switch` or `for`.
 3. It reads `#if swift(…)` and `#if compiler(…)` as any other condition. The grammar decides these two by itself, as Swift 6.4.4 would, and gives a branch it turns down as one node of text, `inactive_code`, with no error. A rule would find nothing there, and a project in Swift 5 mode would be shown the wrong branch.
 
-What this costs: a branch written for a Swift this grammar does not know shows an `ERROR`. That is the truth about it, and it is seen.
+What this costs: a branch written for a Swift this grammar does not know shows an `ERROR`. That is the truth about it, and it is seen. In 22 projects it is three files more, against 300 hidden branches that now read, 209 of them in swift-collections with 16,523 lines. And `@available(iOS, *)`, which the compiler refuses, reads without an error, because a name of one's own may stand there. The other 292 of the author's 294 cases pass; the two that do not are these two.
 
 **What the tree does not say.** Swift lets a project define operators and their precedence, so an expression with several operators is a flat list of operands and operators. `yield` alone in `mutate { &b }` and `nonisolated(nonsending) @escaping` still give an error.
 
@@ -35,7 +35,7 @@ What this costs: a branch written for a Swift this grammar does not know shows a
 
 ### A smaller table
 
-As generated, the grammar takes 21.4 MB, because 94 cells of 100 in its parse table are empty. tree-sitter has a second, sparse form of the same table and uses it for the smaller states. `sparseTable: true` in a pin's `source` moves every row but the first two there, in `parser.c`, after `generate` and before the build. The trees are the same, node by node, on 1,971 files; the file takes 4.9 MB; parsing takes a fifth longer.
+As generated, the grammar takes 21.4 MB (0.95 MB packed), because 94 cells of 100 in its parse table are empty. tree-sitter has a second, sparse form of the same table and uses it for the smaller states. `sparseTable: true` in a pin's `source` moves every row but the first two there, in `parser.c`, after `generate` and before the build. The trees are the same, node by node, on 1,971 files; the file takes 4.9 MB (0.68 MB packed); parsing takes a fifth longer.
 
 The step is text in and text out, in the build recipe itself. It gives the same bytes on Linux and macOS. On Windows the recipe refuses every source build, this one too. A consumer that installs Runes from npm gets the built file. One that vendors Runes gets the step with `dist/grammars`, and needs what it needs today: the pinned `tree-sitter-cli`, or a filled cache.
 
@@ -112,7 +112,7 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 
 `M::T` is a dotted name whose first part can only be a module.
 
-**A member an extension adds to a type of a library** counts as well: `Color.ink` leads to the file with `extension Color { static let ink }`. The type itself is `outside`.
+**A `let` or a `var` an extension adds to a type of a library** counts as well: `Color.ink` leads to the file with `extension Color { static let ink }`. The type itself is `outside`. A function an extension adds does not count: the library may have one of that name, and the compiler picks by the types of the arguments. In swift-nio 12 of 17 such edges were wrong, all for `FileDescriptor.open`.
 
 The body and the arguments of a macro are ordinary code: `#Preview { OrderView() }` uses `OrderView`.
 
