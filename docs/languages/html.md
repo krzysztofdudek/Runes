@@ -32,6 +32,7 @@ The official grammar makes up elements from the text of a `<textarea>` on 380 of
 - Names of elements and attributes come as they are written, `<IMG SRC=…>` too. Compare them in lower case.
 - `&amp;` in a value is an `entity` node. Nothing is decoded.
 - `<textarea>`, `<title>` and `<iframe>` hold text and no elements.
+- A `<` followed by white space and a name is read as the start of a tag, where the browser reads text: `<p>a < img src=x.png></p>` holds an image, and the tree has no error.
 - Which element stands in which can differ from the browser without an error, most often for a script after `</body>`. Elements and attributes were the same on all but ten of 5315 pages compared.
 
 ## Pages, templates and files read in part
