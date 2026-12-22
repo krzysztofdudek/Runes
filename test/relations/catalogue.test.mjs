@@ -16,7 +16,7 @@ const PER_LANGUAGE = {
   css: 42,
   csharp: 320,
   go: 25,
-  html: 0,
+  html: 21,
   java: 76,
   javascript: 10,
   kotlin: 77,
