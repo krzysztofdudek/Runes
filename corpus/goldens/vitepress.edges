@@ -33,7 +33,6 @@ __tests__/unit/client/theme-default/composables/langs.test.ts:2	src/client/index
 __tests__/unit/client/theme-default/composables/langs.test.ts:3	theme.d.ts
 __tests__/unit/client/theme-default/composables/nav-overflow.test.ts:1	src/client/theme-default/composables/nav-overflow.ts
 __tests__/unit/client/theme-default/composables/outline.test.ts:1	src/client/theme-default/composables/outline.ts
-__tests__/unit/client/theme-default/logical-properties.test.ts:9	src/client/theme-default/index.ts
 __tests__/unit/client/theme-default/support/docsearch.test.ts:1	src/client/theme-default/support/docsearch.ts
 __tests__/unit/client/theme-default/support/sidebar.test.ts:1	src/client/theme-default/support/sidebar.ts
 __tests__/unit/client/theme-default/support/utils.test.ts:1	src/client/theme-default/support/utils.ts

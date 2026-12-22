@@ -14,6 +14,7 @@ import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
+import { resolvePageAddress } from './extractors/html-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded } from './file-view.mjs';
 import { makeDiagnosticSink, reportUnreadable, strictJsonFailure } from './diagnostics.mjs';
 /** Production resolvePathToFile: dispatches by language to the per-language path resolver.
@@ -165,12 +166,18 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
                 return { miss: 'unfollowed' };
         }
     };
+    const pageDeps = { files: withoutExcluded(probe, isExcluded) };
+    const pageAnswer = (specifier, fromFile, callForm) => callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
     const resolvePathToFile = (specifier, fromFile, language, isPackage = false, symbolTable = undefined, callForm = undefined) => {
         if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
             return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm);
         }
         if (language === 'css' || language === 'scss') {
             const answer = styleAnswer(specifier, fromFile, language, callForm);
+            return answer !== undefined && 'file' in answer ? answer.file : undefined;
+        }
+        if (language === 'html') {
+            const answer = pageAnswer(specifier, fromFile, callForm);
             return answer !== undefined && 'file' in answer ? answer.file : undefined;
         }
         if (language === 'python') {
@@ -244,9 +251,13 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     // Why a path bound no file, for the resolver's `classifyUse`: asked only after the function above answered undefined for the same arguments.
     const explainMiss = (specifier, fromFile, language, _isPackage, symbolTable, callForm) => {
         if (language === 'typescript' || language === 'tsx' || language === 'javascript')
-            return explainTsMiss(specifier, fromFile, tsDeps);
+            return explainTsMiss(specifier, fromFile, tsDeps, callForm);
         if (language === 'css' || language === 'scss') {
             const answer = styleAnswer(specifier, fromFile, language, callForm);
+            return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
+        }
+        if (language === 'html') {
+            const answer = pageAnswer(specifier, fromFile, callForm);
             return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
         }
         if (language === 'python')
