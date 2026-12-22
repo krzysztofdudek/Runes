@@ -13,7 +13,7 @@ const LAW = '.lawcheck/law.yaml';
 const USE = 'forbidden-use';
 
 // Files the design names and nobody has built yet. A copy gets an empty one, so that a mistake can point at it.
-const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'scss-package', 'style-project'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
+const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'style-package', 'style-project'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
 
 const load = (path) => `import '${path}';`;
 const mistake = (file, code, caught) => ({ file, code, caught });
@@ -43,7 +43,9 @@ const LISTS = [
   mistake(`${X}csharp-resolve.mts`, load('../resolver.mjs'), USE), correct(`${X}csharp-resolve.mts`, load('../symbol-table.mjs')),
   mistake(`${X}csharp-reach.mts`, load('../symbol-table.mjs'), USE), correct(`${X}csharp-reach.mts`, load('./csharp-msbuild.mjs')),
   mistake(`${X}css-resolve.mts`, load('./css-text.mjs'), USE), correct(`${X}css-resolve.mts`, load('./style-project.mjs')),
-  mistake(`${X}css-url-resolve.mts`, load('./bundler-alias.mjs'), USE), correct(`${X}css-url-resolve.mts`, load('../symbol-table.mjs')),
+  mistake(`${X}css-url-resolve.mts`, load('./bundler-alias.mjs'), USE), correct(`${X}css-url-resolve.mts`, load('./style-package.mjs')),
+  mistake(`${X}css-tool-module.mts`, load('../symbol-table.mjs'), USE), correct(`${X}css-tool-module.mts`, load('./typescript-resolve.mjs')),
+  mistake(`${X}style-package.mts`, load('./style-project.mjs'), USE), correct(`${X}style-package.mts`, load('./typescript-resolve.mjs')),
   mistake(`${X}style-project.mts`, load('../symbol-table.mjs'), USE), correct(`${X}style-project.mts`, load('./bundler-alias.mjs')),
   mistake('src/cli/new.mts', load('../fs/root.mjs'), USE), correct('src/cli/new.mts', load('./table.mjs')),
   mistake('src/mcp/new.mts', load('../testkit/client.mjs'), USE), correct('src/mcp/new.mts', load('../cli/table.mjs')),
@@ -91,7 +93,7 @@ const RULES = [
   mistake(`${X}rust-resolve.mts`, "import type { Node } from 'web-tree-sitter';", 'no-tree'),
   mistake(`${X}scss-resolve.mts`, "import type { Tree } from 'web-tree-sitter';", 'no-tree'),
   correct(`${X}rust.mts`, "import type { Tree } from 'web-tree-sitter';"),
-  correct(`${X}scss-resolve.mts`, load('./scss-package.mjs')),
+  correct(`${X}scss-resolve.mts`, load('./style-package.mjs')),
 
   mistake(`${X}kotlin.mts`, load('./java.mjs'), 'languages-apart'),
   mistake(`${X}ruby.mts`, load('./rust-resolve.mjs'), 'languages-apart'),
@@ -99,10 +101,10 @@ const RULES = [
   mistake(`${X}css.mts`, load('./scss-loads.mjs'), 'languages-apart'),
   mistake(`${X}css-resolve.mts`, load('./scss-resolve.mjs'), 'languages-apart'),
   mistake(`${X}style-project.mts`, load('./csharp-project.mjs'), 'languages-apart'),
-  mistake(`${X}scss-package.mts`, load('./go-resolve.mjs'), 'languages-apart'),
+  mistake(`${X}style-package.mts`, load('./go-resolve.mjs'), 'languages-apart'),
   correct(`${X}kotlin.mts`, `${load('./kotlin-recover.mjs')}\n${load('./jvm-same-package.mjs')}`),
   correct(`${X}scss.mts`, load('./css-urls.mjs')),
-  correct(`${X}scss-package.mts`, load('./typescript-resolve.mjs')),
+  correct(`${X}scss-resolve.mts`, load('./css-resolve.mjs')),
   correct(`${X}typescript-resolve.mts`, load('./bundler-alias.mjs')),
 
   mistake(`${R}resolver.mts`, load('./extractors/go-resolve.mjs'), 'resolver-languages'),
