@@ -1,7 +1,7 @@
 lawcheck: 0.1.0
 
 # docs/architecture.md, section "The law", says why each type and rule of this file is there.
-# `node .lawcheck/faults.mjs` plants the mistakes they must catch.
+# `npm run law` checks it and plants the mistakes they must catch.
 
 required: ["src/**/*.mts", "{test,scripts,tools}/**/*.mjs"]
 

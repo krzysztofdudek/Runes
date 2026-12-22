@@ -105,7 +105,7 @@ Three older files cross the line between reader and resolver. `ruby.mts` uses `r
 
 ## The law
 
-[Lawcheck](https://github.com/krzysztofdudek/Lawcheck) holds the boundaries. `.lawcheck/law.yaml` gives each file a type, and each type a list of the types it may use. `lawcheck explain <path>` prints both, also for a file that does not exist yet. `lawcheck check` judges a change, and `node .lawcheck/faults.mjs` plants the mistakes that the law must catch.
+[Lawcheck](https://github.com/krzysztofdudek/Lawcheck) holds the boundaries. `.lawcheck/law.yaml` gives each file a type, and each type a list of the types it may use. `lawcheck explain <path>` prints both, also for a file that does not exist yet. `lawcheck check` judges a change. `npm run law` judges every file and plants the mistakes that the law must catch (`.lawcheck/faults.mjs`); CI runs it in a job of its own.
 
 ### The types
 
