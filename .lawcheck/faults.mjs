@@ -70,6 +70,19 @@ const RULES = [
   correct('src/grammars/manifest.mts', "const kind = 'fetch';\nconst fetched = (view: { fetch(): string }) => view.fetch();"),
   correct('src/grammars/build.mts', "const answer = await fetch('https://example.com');"),
 
+  mistake('src/grammars/installed.mts', "import ts from 'typescript6';", 'built-ins-only'),
+  mistake(`${X}lines.mts`, "import { type Node } from 'web-tree-sitter';", 'built-ins-only'),
+  mistake('src/cli/usage.mts', "export { z } from 'zod';", 'built-ins-only'),
+  mistake('src/grammars/build.mts', "const yaml = await import('yaml');", 'built-ins-only'),
+  correct('src/grammars/installed.mts', "import { gunzipSync } from 'node:zlib';"),
+  correct(`${X}lines.mts`, "import type { Tree } from 'web-tree-sitter';"),
+  correct('src/cli/usage.mts', "// import ts from 'typescript6'\nconst curry = (a: string) => (b: string) => a + b;\nexport const c = curry('a')('yaml');"),
+
+  mistake('src/new.mts', 'export const x = 1;', 'known-part'),
+  mistake('src/new/thing.mts', 'export const x = 1;', 'known-part'),
+  mistake(`${R}new.mts`, 'export const x = 1;', 'known-part'),
+  correct('src/fs/more.mts', 'export const x = 1;'),
+
   mistake('src/ast/parser.mts', "import { spawn } from 'node:child_process';", 'no-program'),
   mistake('src/cli/output.mts', "const { execFile } = await import('node:child_process');", 'no-program'),
   correct('src/ast/parser.mts', "const found = /x/.exec('x');"),
@@ -82,6 +95,7 @@ const RULES = [
 
   mistake(`${X}kotlin.mts`, load('./java.mjs'), 'languages-apart'),
   mistake(`${X}ruby.mts`, load('./rust-resolve.mjs'), 'languages-apart'),
+  mistake(`${X}php.mts`, load('./ruby.mjs'), 'languages-apart'),
   mistake(`${X}css.mts`, load('./scss-loads.mjs'), 'languages-apart'),
   mistake(`${X}css-resolve.mts`, load('./scss-resolve.mjs'), 'languages-apart'),
   mistake(`${X}style-project.mts`, load('./csharp-project.mjs'), 'languages-apart'),
@@ -126,6 +140,7 @@ function plant(dir, { files }) {
   for (const [path, { code, change }] of files) {
     const at = join(dir, path);
     const before = existsSync(at) ? readFileSync(at, 'utf8') : '';
+    mkdirSync(dirname(at), { recursive: true });
     writeFileSync(at, change ? change(before) : `${before}\n${code}\n`);
   }
   execFileSync('git', ['init', '-q'], { cwd: dir });

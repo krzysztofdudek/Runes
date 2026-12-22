@@ -23,7 +23,7 @@ export async function loadedModules(file) {
     if (node.type === 'call_expression') {
       const callee = field(node, 'function');
       const first = field(node, 'arguments')?.children.find((child) => child.named);
-      const loads = callee && (callee.type === 'call_expression' || /^(import|require|(.*\.)?getBuiltinModule)$/.test(text(callee)));
+      const loads = callee && (/^(import|require|(.*\.)?getBuiltinModule)$/.test(text(callee)) || (callee.type === 'call_expression' && /(^|\.)createRequire$/.test(text(field(callee, 'function')))));
       if (loads && first?.type === 'string') found.push({ name: text(first).slice(1, -1), line: node.line, typeOnly: false });
     }
   }

@@ -86,6 +86,7 @@ What must not reach what, and what breaks when it does. The law in `.lawcheck/` 
 | Under `src/relations/`, `node:fs` is imported by `file-view.mts` and `exact-case.mts` alone. | A resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine. |
 | A network call stands in `src/grammars/build.mts` alone. A child process starts there and in `src/mcp/`, `src/testkit/` and `src/fs/`. | Runes promises no network and no program at run time of its readers. |
 | No file imports `web-tree-sitter` as a value. | Trees and parsers would come from two copies of the runtime. |
+| A file of `src/` imports no other package. | A consumer installs nothing beside Runes. The import would work here, where the development dependencies are, and fail there. |
 | A file in `extractors/` does not use `resolver`, `resolve-path`, `repo-layout` or `index` of `src/relations/`. | One language could change how all of them are resolved. |
 | A language's files do not use another language's. What two share has a file of its own: `lines`, `scope-walk`, `types`, `<a>-<b>-shared`, `jvm-same-package`. | A fix in one language would move the edges of another. |
 | `extractors/registry.mts` and `resolve-path.mts` are the only places that know every language. `resolver.mts` still knows C#, Ruby and Java by name, and takes no new one. `repo-layout.mts` knows C, C++, PHP and Ruby, whose resolvers need facts about the whole repository. | A new language would be spread over the resolver. |
@@ -110,13 +111,17 @@ Three older files cross the line between reader and resolver. `ruby.mts` uses `r
 
 A list holds what the code uses today, and what this page and [languages/stylesheets.md](languages/stylesheets.md) give to the files that are not built yet. A type without a list holds files whose uses Lawcheck does not read, or `dist/`, which the compiler writes.
 
+Two types gather others and pass their rules on to them: `source` holds everything in `src/` but the recipe, and `relations`, inside it, holds `src/relations/` but the two files that read the disk. No file stops at either; `known-part` refuses one that does. A file of `test/`, `scripts/` or `tools/` without a type is refused by Lawcheck itself (`required`).
+
 | Type | Files | Why it stands apart |
 |---|---|---|
+| `source` | `src/` without the recipe | gathers the types that share its rules |
 | `version` | `src/version.mts` | every subpath takes it, and it takes nothing |
 | `grammars` | `src/grammars/` without the recipe | a consumer that vendors `dist/grammars` takes nothing else with it but the version |
 | `grammar-build` | `src/grammars/build.mts` | the one file that downloads. `src/ast/` may not use it, or a parser would bring the network along |
 | `ast` | `src/ast/` | a tree without the relations |
-| `relations-index` | `src/relations/index.mts` | the public names. It may use every part of the relations a name comes from, and nothing of `cli`, `mcp`, `testkit` or `fs` |
+| `relations` | `src/relations/` without `file-view.mts` and `exact-case.mts` | gathers the types that never touch the disk |
+| `relations-index` | `src/relations/index.mts` | the public names. It may use every part of the relations, and nothing of `cli`, `mcp`, `testkit` or `fs` |
 | `path-dispatch` | `src/relations/resolve-path.mts` | one of the two places that know every language. It uses resolvers and no reader |
 | `resolver` | `src/relations/resolver.mts` | the languages it knows by name are a closed list, held by `resolver-languages` |
 | `repo-layout` | `src/relations/repo-layout.mts` | facts about the whole repository, for resolvers |
@@ -126,7 +131,7 @@ A list holds what the code uses today, and what this page and [languages/stylesh
 | `embedded-views` | `src/relations/embedded-views.mts` (not built yet) | it uses nothing of the repository, so HTML can take it as it is |
 | `registry` | `extractors/registry.mts` | the other place that knows every language. It uses readers and no resolver |
 | `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
-| `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception: they take the names of keys from their resolver. A file leaves this type and none joins it |
+| `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |
 | `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what readers of several languages have in common. It uses no language |
 | `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
@@ -134,7 +139,7 @@ A list holds what the code uses today, and what this page and [languages/stylesh
 | `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-package` in `extractors/` (not built yet) | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
 | `style-project` | `extractors/style-project.mts` (not built yet) | the one reader of a build tool's configuration for stylesheets |
 | `cli`, `mcp`, `testkit`, `fs` | the folder of that name in `src/` | subpaths that a consumer vendors one by one. `mcp` uses `cli`; `testkit` uses both |
-| `runtime-pins` | `src/testkit/runtime/` | the one part of the test kit that reads the grammar manifest |
+| `runtime-pins` | `src/testkit/runtime/` | the one part of `testkit` that reads the grammar manifest |
 | `built` | `dist/` | the compiler writes it. `src/` may not use it |
 | `test` | `test/` | tests run against `dist/`, which is what a consumer gets, and may not use `src/` |
 | `script` | `scripts/` | commands of this repository. They use `dist/` and not `src/`, as the tests do |
@@ -151,19 +156,22 @@ A list of types says which part uses which. These rules hold what a list cannot 
 
 | Rule | Holds | On | What breaks without it |
 |---|---|---|---|
-| `no-disk` | no file loads `node:fs`, in any form of loading | every type under `src/relations/` but `file-source` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
-| `no-network` | no file loads a network module or calls `fetch` or `WebSocket` | every type under `src/` but `grammar-build` | the promise in the README, no network at run time |
-| `no-program` | no file loads `node:child_process` | every type under `src/` but `grammar-build`, `mcp`, `testkit`, `runtime-pins` and `fs` | reading code would start a program on the consumer's machine |
+| `known-part` | a file belongs to a type of its own, and not only to one that gathers others | `source`, `relations` | a file of no known kind has no list, so it may use anything |
+| `built-ins-only` | a file loads Node's own modules and files of the repository, and `web-tree-sitter` only by `import type` | `source`, `grammar-build` | a consumer installs nothing beside Runes, so another package is missing there |
+| `no-disk` | no file loads `node:fs`, in any form of loading | `relations` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
+| `no-network` | no file loads a network module or calls `fetch` or `WebSocket` | `source` | the promise in the README, no network at run time |
+| `no-program` | no file loads `node:child_process` | `version`, `grammars`, `ast`, `file-source`, `relations`, `cli` | reading code would start a program on the consumer's machine |
 | `no-tree` | no import of `web-tree-sitter`, a type included | `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-project` | an answer about a path could not be tested without a parser |
-| `languages-apart` | in `extractors/`, a file uses only files of its own language, by the first word of its name, and what several share | `reader`, `old-reader`, `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-project` | a fix in one language would move the edges of another |
+| `languages-apart` | in `extractors/`, a file uses only files of its own language, by the first word of its name, and what several share | `reader`, `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-project` | a fix in one language would move the edges of another |
 | `resolver-languages` | the resolver takes `csharp`, `csharp-reach`, `csharp-resolve`, `java-resolve` and `ruby-resolve` from `extractors/`, and no other language | `resolver` | a new language would be spread over the resolver |
 | `law-in-document` | this page names each type and each rule | `architecture` | nobody dares to change what nobody explained |
 
 `languages-apart` lets a file named `scss-` use one named `css-`, and not the other way round. It lets stylesheets use `typescript-resolve.mts`, because the settings of a package have one reader. `bundler-alias.mts` and `semver-range.mts` belong to no language.
 
+`built-ins-only` and `test/ast.test.mjs` both refuse `web-tree-sitter` as a value. The test reads `dist/`, which is what a consumer gets. The rule answers in the source, and for every other package too.
+
 What the law does not hold:
 
-- That no file imports `web-tree-sitter` as a value. `test/ast.test.mjs` holds it for everything in `dist/`.
 - That an extractor takes only the type of `symbol-table.mts`. A list does not tell a type from a value.
 - A module or a file named by a variable, and `fetch` under another name. Both are seen in review.
 - That a stylesheet's resolver leaves a build tool's configuration to `style-project.mts`. The law keeps `settings` from it, and cannot see it read the file through its `FileSource`.
