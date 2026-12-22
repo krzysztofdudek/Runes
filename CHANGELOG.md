@@ -14,13 +14,16 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **TOML 1.1 is no longer an error.** Inline tables over several lines or with a trailing comma, times without seconds, `\e` and `\xHH` read cleanly, also in a file for a tool that knows 1.0 alone. A check that relied on the error asks that tool.
 - **More files are TOML.** `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` had no language. A check that runs on every TOML file now gets them too.
 - **A damaged TOML file may lose more.** A `{` nobody closed no longer ends with its line, so the tree can lose the tables after it. A check that looks for something missing asks for an error first.
-- **New edges.** TypeScript and JavaScript imports that 1.2.0 left unbound can now give an edge, so a graph that passed may show new refusals: through the `paths`, `baseUrl` or `outDir` of a base that `"extends": ".."` or `"."` names at the repository root, of a tsconfig that writes `compilerOptions` twice, or of one holding a hexadecimal number, `.5` or a tab inside a string; through `moduleSuffixes` or `rootDirs`; and from `require()` in JavaScript to a `.json` file named without its extension, or to a file that has none. Declare the dependency, or change the code.
-- **Edges that go away or move.** Some edges of 1.2.0 named a file the import does not reach: the plain file where `moduleSuffixes` puts another first; `d/index.js`, `d.mjs` or `lib/index.js` where `require()` takes `d.json` or `lib.json`; a `paths` alias of a base where a repeated `compilerOptions` sets its own; and aliases of a base reached through `"extends": "../"`, `"../.."` or a directory such as `"../base"`, which the compiler reports as not found (TS6053). Files under a config with such an `extends` also lose their imports of workspace packages by name, until it names the file: `"../tsconfig.json"`. A relation you declared only for such an edge has no code behind it.
+- **`.css` and `.scss` have a language.** `getLanguageForExtension('.css')` answered `null` and answers `'css'`. A check that skipped stylesheets because they had no grammar now gets their trees, and comment scanning reads comments only: a marker behind `//` in a `.css` file is no comment and stops counting.
+- **Add two grammars if you name yours one by one.** A tool that ships its own list of grammars fails on the first stylesheet until `css` and `scss` are on the list, when it parses every file that has a language, or every file `extractorForLanguage` has an extractor for. `buildGrammars` without `only` takes them by itself.
+- **New edges.** TypeScript and JavaScript imports that 1.2.0 left unbound can now give an edge, so a graph that passed may show new refusals: through the `paths`, `baseUrl` or `outDir` of a base that `"extends": ".."` or `"."` names at the repository root, of a tsconfig that writes `compilerOptions` twice, or of one holding a hexadecimal number, `.5` or a tab inside a string; through `moduleSuffixes` or `rootDirs`, or under a config that writes `null` for an option, for `compilerOptions` or for `extends`; and from `require()` in JavaScript to a `.json` file named without its extension, or to a file that has none. Declare the dependency, or change the code.
+- **Edges that go away or move.** Some edges of 1.2.0 named a file the import does not reach: the plain file where `moduleSuffixes` puts another first; `d/index.js`, `d.mjs` or `lib/index.js` where `require()` takes `d.json` or `lib.json`; a `paths` alias of a base where a repeated `compilerOptions` sets its own; a file reached through an option of a base that the config sets to `null`; and aliases of a base reached through `"extends": "../"`, `"../.."` or a directory such as `"../base"`, which the compiler reports as not found (TS6053). Files under a config with such an `extends` also lose their imports of workspace packages by name, until it names the file: `"../tsconfig.json"`. A relation you declared only for such an edge has no code behind it.
 
 ### Added
 
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+- `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language. Runes reads no edge from a stylesheet.
 
 ### Changed
 
@@ -34,6 +37,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Fixed
 
+- `null` for an option in a `tsconfig.json` or `jsconfig.json` drops the value its base sets, as in TypeScript. 1.2.0 kept the base's value, for `baseUrl`, `module` or `outDir` for example. With `null` for `paths`, `compilerOptions` or `extends`, it resolved nothing through the config.
 - A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
 - Spaces or tabs after a line-ending `\` in a `"""` TOML string are valid and no longer give an error.
 - `"extends": ".."` and `"."` find the base at the repository root, where 1.2.0 lost its `paths`, `baseUrl` and `outDir` without a message, and read the `tsconfig` field of that directory's `package.json` before its `tsconfig.json`.
@@ -43,6 +47,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - `moduleSuffixes` is read: `./b` names `b.ios.ts` under `[".ios", ""]`, also through `paths`, `baseUrl`, a directory index and a package's `main`, `exports` and `imports`. For an `exports`, `imports`, `main` or `types` entry that names a TypeScript or declaration file, TypeScript 6 reports the plain file; Runes follows TypeScript 7, which reports the one with the suffix.
 - `rootDirs` is read: a relative import that names nothing where it points is looked up at the same place under the other directories.
 - `require()` in a JavaScript file (`.js`, `.cjs`, `.mjs`, `.jsx`) takes a file named without an extension as it stands, and tries `.json` after `.js`, for the file and for a directory's index, as Node does. The TypeScript compiler picks a `d/index.js` beside `d.json` here; Runes follows Node, which runs the file. A `d.ts`, `d.tsx` or `d.d.ts` beside `d.json` still comes first, as in 1.2.0.
+- The test kit's `stop()` no longer keeps a test process alive until the end of its grace period after the server has exited. With `stop(120_000)`, a test file stayed open for two minutes after its last test.
 
 ## [1.2.0] - 2026-11-17
 

@@ -26,3 +26,14 @@ describe('extractor registry', () => {
     expect(extractorForLanguage('ruby')).toBeDefined();
   });
 });
+
+describe('the extractors of stylesheets', () => {
+  it('are two, and declare no key', () => {
+    for (const language of ['css', 'scss']) {
+      const extractor = extractorForLanguage(language);
+      expect([...extractor.languages]).toEqual([language]);
+      expect(extractor.rev).toBe(1);
+      expect(extractor.declarations({ path: `a.${language}`, content: '', tree: undefined, language })).toEqual([]);
+    }
+  });
+});

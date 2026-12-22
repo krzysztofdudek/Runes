@@ -1,4 +1,4 @@
-// The relation reference catalogue (reference/relations/<language>/<id>.md, 1100 cases) and the matrix suites that run it (extractors/*-name-resolution-matrix.test.mjs, one runCase('<id>') per case) correspond one to one: every case is run by exactly one test and every runCase names a case of its own language. Each case is well formed: its frontmatter, its files and its expectation parse, and its id is its file name.
+// The relation reference catalogue (reference/relations/<language>/<id>.md) and the matrix suites that run it (extractors/*-name-resolution-matrix.test.mjs, one runCase('<id>') per case) correspond one to one: every case is run by exactly one test and every runCase names a case of its own language. Each case is well formed: its frontmatter, its files and its expectation parse, and its id is its file name.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -9,9 +9,26 @@ import { listCases, loadCaseDoc } from './reference-case-runner.mjs';
 const here = path.dirname(fileURLToPath(import.meta.url));
 const cases = listCases();
 
-test('the catalogue holds 1100 cases over 12 languages', () => {
-  assert.equal(cases.length, 1100);
-  assert.equal(new Set(cases.map((c) => c.language)).size, 12);
+// One line per language: a piece of work changes the line of its language alone.
+const PER_LANGUAGE = {
+  c: 8,
+  cpp: 32,
+  csharp: 320,
+  go: 25,
+  java: 76,
+  javascript: 10,
+  kotlin: 77,
+  php: 68,
+  python: 88,
+  ruby: 38,
+  rust: 207,
+  typescript: 183,
+};
+
+test('the catalogue holds these cases of each language', () => {
+  const found = {};
+  for (const c of cases) found[c.language] = (found[c.language] ?? 0) + 1;
+  assert.deepEqual(found, PER_LANGUAGE);
 });
 
 test('every case parses, and its id and language match its path', () => {

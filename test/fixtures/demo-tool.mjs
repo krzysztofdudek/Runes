@@ -1,5 +1,5 @@
 // A small tool for the MCP and parity tests: its command table, its usage text, and its dispatch, which both the CLI (demo-cli.mjs) and the in-process server run.
-import { writeFileSync } from 'node:fs';
+import { existsSync, writeFileSync } from 'node:fs';
 import { spawn } from 'node:child_process';
 import { defineTable } from '@chrisdudek/runes/cli';
 import { CliError } from '../helpers/internal/cli.mjs';
@@ -38,8 +38,14 @@ options:
   --json    answer in JSON
 `;
 
+// `ms` is a number, or `until:<path>`: a wait the test ends by creating that file, and whose start it sees in `<path>.started`.
 const wait = (ms, signal, stubborn) => new Promise((res) => {
-  const t = setTimeout(res, ms);
+  let t;
+  if (ms.startsWith('until:')) {
+    const gate = ms.slice('until:'.length);
+    writeFileSync(`${gate}.started`, '');
+    t = setInterval(() => { if (existsSync(gate)) { clearInterval(t); res(); } }, 10);
+  } else t = setTimeout(res, Number(ms));
   if (!stubborn) signal?.addEventListener('abort', () => { clearTimeout(t); res(); }, { once: true });
 });
 
@@ -62,7 +68,7 @@ export function dispatch(command, args, flags, { signal, pidFile } = {}) {
       if (flags.out) { writeFileSync(flags.out, JSON.stringify(doc)); return { value: { out: flags.out }, text: `wrote ${flags.out}` }; }
       return { value: doc, text: JSON.stringify(doc, null, 2) };
     }
-    case 'sleep': return wait(Number(args.ms), signal, flags.stubborn).then(() => ({ value: { slept: Number(args.ms) }, text: `slept ${args.ms}` }));
+    case 'sleep': return wait(String(args.ms), signal, flags.stubborn).then(() => ({ value: { slept: Number(args.ms) }, text: `slept ${args.ms}` }));
     case 'tree': {
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'ignore' });
       if (pidFile) writeFileSync(pidFile, `${process.pid} ${child.pid}`);

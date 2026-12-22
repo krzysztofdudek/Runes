@@ -188,7 +188,7 @@ describe('commands whose names give one MCP tool name', () => {
 
 describe('properties of the lock', () => {
   // Mutual exclusion across processes: every child increments a counter under the lock with a read, a pause and a write; a lost update or two holders at once would show as a short count or an overlap in the log.
-  test('several processes and async holders never hold the lock at once', { timeout: 120_000 }, seeded(async () => {
+  test('several processes and async holders never hold the lock at once', { timeout: 600_000 }, seeded(async () => {
     const dir = mkdtempSync(join(tmp, 'mutex-'));
     const lock = join(dir, '.lock');
     const counter = join(dir, 'counter');

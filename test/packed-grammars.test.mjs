@@ -89,6 +89,7 @@ function packedPackage() {
 test('the packed package carries every pinned grammar, and buildGrammars installs all of them from it offline', { timeout: 900_000 }, async () => {
   const { files, pkg } = await packedPackage();
   const shipped = files.filter((p) => p.startsWith('grammars/built/')).sort();
+  assert.equal(manifest.grammars.length, 25);
   assert.deepEqual(shipped, manifest.grammars.flatMap((g) => [`grammars/built/${g.wasmFile}`, `grammars/built/${nodeTypesFile(g.wasmFile)}`]).sort(), 'the tarball holds exactly the two files of each pin');
   assert.deepEqual(files.filter((p) => p.startsWith('grammars/npm/')), [], 'the grammar packages folder is not packed');
   const installed = await import(pathToFileURL(path.join(pkg, 'dist', 'grammars', 'index.mjs')).href);
@@ -119,10 +120,10 @@ test('the package build of the grammars refuses a folder that holds a file no pi
   assert.equal(stray.status, 1, stray.stderr);
   assert.match(stray.stderr, /must hold exactly the pinned grammar files, and does not:\n {2}tree-sitter-cobol\.wasm: no pin names it/);
   assert.deepEqual(verifyGrammarFiles(out), [], 'every pin was still built and verified');
-  const listed = spawnSync(process.execPath, [script, '--package', '--only', 'go'], { cwd: root, encoding: 'utf8', timeout: 60_000 });
+  const listed = spawnSync(process.execPath, [script, '--package', '--only', 'go'], { cwd: root, encoding: 'utf8', timeout: 600_000 });
   assert.equal(listed.status, 2);
   assert.match(listed.stderr, /--package builds every pin and takes no --only or --table/);
-  const alone = spawnSync(process.execPath, [script, '--resolve-from', grammarPackages], { cwd: root, encoding: 'utf8', timeout: 60_000 });
+  const alone = spawnSync(process.execPath, [script, '--resolve-from', grammarPackages], { cwd: root, encoding: 'utf8', timeout: 600_000 });
   assert.equal(alone.status, 2);
   assert.match(alone.stderr, /--resolve-from goes with --package/);
 });

@@ -1,6 +1,7 @@
 // Moved from Yggdrasil source/cli/tests/unit/relations/extractors/typescript.test.ts (vitest) to node:test; the assertions are unchanged.
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
+import { assertLinear, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 import { sfcScriptView } from '@chrisdudek/runes/relations';
 import { typescriptExtractor } from '../../helpers/internal/relations.mjs';
 
@@ -555,89 +556,79 @@ describe('typescript extractor — declarations()', () => {
   });
 });
 
-// Issue 168: on a file the grammar reads as a long flat run of ERROR nodes (a binary video segment named .ts, unterminated strings), the walk asked `node.child(i)` for each child, which counts from the first child on every call, and the declarations asked every candidate for its parent, which tree-sitter answers by searching down from the root; both grew with the square of the file. The bound is generous: a 1 MB input takes well under a second here, and the quadratic walk took over four seconds on 128 KB of the same text.
+// Issue 168: on a file the grammar reads as a long flat run of ERROR nodes (a binary video segment named .ts, unterminated strings), the walk asked `node.child(i)` for each child, which counts from the first child on every call, and the declarations asked every candidate for its parent, which tree-sitter answers by searching down from the root; both grew with the square of the file. Held without a clock: the steps the tree's accessors take over about 1 MB stay within a multiple of its length, and its processor time within a multiple of that of an eighth of it.
 describe('typescript extractor — about 1 MB of source is read in linear time (issue 168)', () => {
   const MB = 1024 * 1024;
-  const BOUND_MS = 15_000;
   const timed = async (code) => {
-    let elapsed = 0;
-    const result = await withParsedFile('big.ts', code, (tree) => {
+    let out;
+    await withParsedFile('big.ts', code, (tree) => {
       const file = parsedFile('big.ts', code, tree, 'typescript');
-      const start = performance.now();
-      const uses = typescriptExtractor.uses(file);
-      const declarations = typescriptExtractor.declarations(file);
-      elapsed = performance.now() - start;
-      return { uses, declarations };
+      const { value, ms } = cpu(() => withinTreeSteps(tree.rootNode, 100 * code.length, () => ({ uses: typescriptExtractor.uses(file), declarations: typescriptExtractor.declarations(file) })));
+      out = { ...value.value, ms };
     });
-    return { ...result, elapsed };
+    return out;
+  };
+  // `make(size)` builds about `size` characters; the result is that of the full read.
+  const readsLinearly = async (make) => {
+    const [small, built] = [make(MB * SMALL), make(MB)];
+    const full = await assertLinear(() => timed(small.code), () => timed(built.code));
+    return { ...built, ...full };
   };
 
   it('a generated API client of about 1 MB', async () => {
-    let code = "import { http } from './http';\n";
-    let n = 0;
-    while (code.length < MB) {
-      code += `export interface Model${n} { id: string; items: Array<Item${n}>; }\nexport async function getModel${n}(id: string): Promise<Model${n}> {\n  return (await import('./models/m${n % 50}')).parse(await http.get(id)) as Model${n};\n}\n`;
-      n++;
-    }
-    const { uses, declarations, elapsed } = await timed(code);
+    const { uses, declarations, n } = await readsLinearly((size) => {
+      let code = "import { http } from './http';\n";
+      let n = 0;
+      while (code.length < size) {
+        code += `export interface Model${n} { id: string; items: Array<Item${n}>; }\nexport async function getModel${n}(id: string): Promise<Model${n}> {\n  return (await import('./models/m${n % 50}')).parse(await http.get(id)) as Model${n};\n}\n`;
+        n++;
+      }
+      return { code, n };
+    });
     expect(declarations.length).toBe(2 * n);
     expect(declarations[2 * n - 1]).toEqual({ symbolKey: `getModel${n - 1}`, line: 4 * n - 1 });
     expect(uses.length).toBe(1 + n);
-    expect(elapsed).toBeLessThan(BOUND_MS);
   });
 
   it('about 1 MB that parses into a flat run of ERROR nodes, with the edges of its swallowed imports still recovered', async () => {
-    const code = `${'"a(\n'.repeat(MB / 4)}import { x } from './kept';\n`;
-    const { uses, declarations, elapsed } = await timed(code);
+    const { uses, declarations } = await readsLinearly((size) => ({ code: `${'"a(\n'.repeat(size / 4)}import { x } from './kept';\n` }));
     expect(declarations).toEqual([]);
     expect(uses.map((u) => u.candidates[0].specifier)).toEqual(['./kept']);
-    expect(elapsed).toBeLessThan(BOUND_MS);
   });
 
   it('a chain of Jest module calls of about 1 MB, each link read once', async () => {
     const link = ".mock('./m')";
-    const n = Math.floor(MB / link.length);
-    const { uses, elapsed } = await timed(`jest${link.repeat(n)};\n`);
+    const { uses } = await readsLinearly((size) => ({ code: `jest${link.repeat(Math.floor(size / link.length))};\n` }));
     expect(uses.length).toBe(1);
     expect(uses[0].candidates[0].specifier).toBe('./m');
-    expect(elapsed).toBeLessThan(BOUND_MS);
   });
 });
 
 describe('sfcScriptView — a component of about 1 MB is read in linear time', () => {
   const MB = 1024 * 1024;
-  const BOUND_MS = 15_000;
-  const timedView = (file, code) => {
-    const start = performance.now();
-    const view = sfcScriptView(file, code);
-    return { view, elapsed: performance.now() - start };
+  // The reader works on the text alone, so nothing of it can be counted: the processor time of about 1 MB is held to a multiple of that of an eighth of it. The result is that of the full read.
+  const readsLinearly = async (file, make) => {
+    const timed = (code) => () => cpu(() => sfcScriptView(file, code));
+    return (await assertLinear(timed(make(MB * SMALL)), timed(make(MB)))).value;
   };
 
-  it('a comment that never closes, repeated, leaves the script after them read', () => {
+  it('a comment that never closes, repeated, leaves the script after them read', async () => {
     const unclosed = `<!--${'x'.repeat(10)}`;
-    const code = `<template>${unclosed.repeat(Math.floor(MB / unclosed.length))}</template>\n<script>import a from "./a"</script>\n`;
-    const { view, elapsed } = timedView('c/big.vue', code);
+    const view = await readsLinearly('c/big.vue', (size) => `<template>${unclosed.repeat(Math.floor(size / unclosed.length))}</template>\n<script>import a from "./a"</script>\n`);
     expect(view.content).toContain('import a from "./a"');
-    expect(elapsed).toBeLessThan(BOUND_MS);
   });
 
-  it('a run of script tags with no closing angle bracket is read in linear time', () => {
-    const { view, elapsed } = timedView('c/tags.vue', '<script'.repeat(Math.floor(MB / 7)));
-    expect(view).toBeNull();
-    expect(elapsed).toBeLessThan(BOUND_MS);
+  it('a run of script tags with no closing angle bracket is read in linear time', async () => {
+    expect(await readsLinearly('c/tags.vue', (size) => '<script'.repeat(Math.floor(size / 7)))).toBeNull();
   });
 
-  it('a run of script openings with attributes and no closing angle bracket is read in linear time', () => {
+  it('a run of script openings with attributes and no closing angle bracket is read in linear time', async () => {
     // Each opening tries the tag to the end of the component; once one finds no `>`, none after it can.
     for (const [file, opening] of [['c/spaced.vue', '<script '], ['c/quoted.svelte', '<script a="'], ['c/quoted.vue', '<script a="'], ['c/spaced.svelte', '<script ']]) {
-      const { view, elapsed } = timedView(file, opening.repeat(Math.floor(MB / opening.length)));
-      expect(view).toBeNull();
-      expect(elapsed).toBeLessThan(BOUND_MS);
+      expect(await readsLinearly(file, (size) => opening.repeat(Math.floor(size / opening.length)))).toBeNull();
     }
     // A `>` after the run closes the first opening, whose body never ends: nothing is read, at once.
-    const closed = timedView('c/closed.vue', `${'<script a="'.repeat(Math.floor(MB / 11))}>\nimport a from "./a"`);
-    expect(closed.view).toBeNull();
-    expect(closed.elapsed).toBeLessThan(BOUND_MS);
+    expect(await readsLinearly('c/closed.vue', (size) => `${'<script a="'.repeat(Math.floor(size / 11))}>\nimport a from "./a"`)).toBeNull();
   });
 });
 
