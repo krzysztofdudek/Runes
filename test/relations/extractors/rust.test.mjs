@@ -1,6 +1,7 @@
 // Moved from Yggdrasil source/cli/tests/unit/relations/extractors/rust.test.ts (vitest) to node:test; the assertions are unchanged.
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
+import { assertLinear, cpu, SMALL } from '../../helpers/work.mjs';
 import { rustExtractor } from '../../helpers/internal/relations.mjs';
 
 const run = (code) => runExtractor(rustExtractor, 'rust', '.rs', code);
@@ -577,7 +578,7 @@ describe('rust extractor — mod declarations inside cfg_if!', () => {
   });
 });
 
-// A file of deeply nested blocks, each with a `use` or a path written outside one. What a name stands for is looked up in the scopes around the node, outward to its module; the lookup must not walk every block around each node, or the file reads in time that grows with the square of its depth (16 000 blocks took 47 s with a `use` each and 6 s with a path each). Each input is read at a quarter of its depth and at its full depth, and the full read may take at most eight times as long as the quarter read: linear time gives about four, the square sixteen. A ratio, not a number of seconds, as in the test of very wide nodes, because coverage instrumentation and a loaded machine slow every read alike.
+// A file of deeply nested blocks, each with a `use` or a path written outside one. What a name stands for is looked up in the scopes around the node, outward to its module; the lookup must not walk every block around each node, or the file reads in time that grows with the square of its depth (16 000 blocks took 47 s with a `use` each and 6 s with a path each). The lookup walks scopes the extractor keeps of its own, so there is nothing to count without changing it: the processor time of the full depth is held to a multiple of the time of an eighth of it, which gives about eight for linear work and sixty-four for the square.
 describe('rust extractor — a file of 16 000 nested blocks is read in time linear in their depth', () => {
   const DEPTH = 16_000;
   const nested = (depth, line) => `fn f() {\n${Array.from({ length: depth }, (_, i) => line(i)).join('')}${'}\n'.repeat(depth)}}\n`;
@@ -585,23 +586,14 @@ describe('rust extractor — a file of 16 000 nested blocks is read in time line
     let out;
     await withParsedFile('a.rs', code, (tree) => {
       const file = parsedFile('a.rs', code, tree, 'rust');
-      const start = performance.now();
-      const uses = rustExtractor.uses(file);
-      out = { uses, elapsed: performance.now() - start };
+      const { value: uses, ms } = cpu(() => rustExtractor.uses(file));
+      out = { uses, ms };
     });
     return out;
   };
-  const best = async (code) => {
-    const first = await timed(code);
-    const second = await timed(code);
-    return second.elapsed < first.elapsed ? second : first;
-  };
   const readsLinearly = async (line) => {
-    const quarter = await best(nested(DEPTH / 4, line));
-    const full = await best(nested(DEPTH, line));
-    const allowed = 8 * Math.max(quarter.elapsed, 50);
-    expect(full.elapsed < allowed, `a quarter of the depth took ${Math.round(quarter.elapsed)} ms, the whole of it ${Math.round(full.elapsed)} ms: over 8 times`).toBe(true);
-    return full.uses;
+    const [small, full] = [nested(DEPTH * SMALL, line), nested(DEPTH, line)];
+    return (await assertLinear(() => timed(small), () => timed(full))).uses;
   };
 
   it('with a use declaration in each block', async () => {

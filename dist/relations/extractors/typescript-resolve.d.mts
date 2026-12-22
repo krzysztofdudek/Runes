@@ -117,6 +117,22 @@ export interface PackageManifest {
     optionalDependencies?: unknown;
     peerDependencies?: unknown;
 }
+/** `@scope/name/sub/path` → ['@scope/name', './sub/path']; `name` → ['name', '.']. */
+export declare function splitPackageSpecifier(spec: string): [string, string] | undefined;
+/** `exports` shorthand forms (a string, an array, a conditions object) mean the root subpath. */
+export declare function normalizeExports(exportsField: unknown): unknown;
+/** The entry of a subpath map `key` selects: the exact key, else the `*` pattern with the longest prefix, with what its `*` captured. */
+export declare function matchSubpathKey(map: unknown, key: string): {
+    value: unknown;
+    captured: string | undefined;
+} | undefined;
+/** tsconfig `paths` lookup: the exact key, else the `*` pattern with the longest prefix. */
+export declare function matchPattern(map: Record<string, string[]>, spec: string): string[] | undefined;
+/** Join a repo-rel base dir and a relative path; undefined when the result escapes the repo. */
+export declare function joinUnder(baseDir: string, rel: string): string | undefined;
+/** Join a tsconfig path value onto its base directory. A leading '/' marks a value already
+ *  anchored at the repository root (a rewritten `${configDir}`). */
+export declare function joinConfigPath(baseDir: string, value: string): string | undefined;
 /**
  * Parse JSON with comments and trailing commas (the tsconfig dialect). A leading UTF-8 byte order mark (Visual Studio saves one) is skipped, as tsc, Node and npm skip it. Returns undefined for anything that is still not JSON afterwards.
  */

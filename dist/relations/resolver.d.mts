@@ -1,5 +1,5 @@
 import { type SymbolTable } from './symbol-table.mjs';
-import type { DetectedDep, TargetHint } from './extractors/types.mjs';
+import type { DetectedDep, PathCallForm, TargetHint } from './extractors/types.mjs';
 import type { Reachability } from './extractors/csharp-reach.mjs';
 /**
  * Who owns a repository file: the unit a resolved reference is attributed to (a module, a package, a directory, whatever the caller groups files by). `undefined` means the file is not owned by any unit, which the resolver treats as the non-event of an unmapped target.
@@ -14,11 +14,11 @@ export interface ResolvedTarget {
 export interface ResolverDeps {
     ownerIndex: OwnerLookup;
     symbolTable: SymbolTable;
-    /** language-specific path → repo-rel file (or undefined). Injected per language. The resolver passes `symbolTable` as the fifth argument, which `makeResolvePathToFile`'s function reads for Rust crate-root items, and the hint's `callForm` as the sixth, which it reads for the conditions of a TypeScript or JavaScript `require()` or `import()` and of an import whose `resolution-mode` attribute names its mode; a function that takes four ignores both.
+    /** language-specific path → repo-rel file (or undefined). Injected per language. The resolver passes `symbolTable` as the fifth argument, which `makeResolvePathToFile`'s function reads for Rust crate-root items, and the hint's `callForm` as the sixth, which it reads for the conditions of a TypeScript or JavaScript `require()` or `import()` and of an import whose `resolution-mode` attribute names its mode, and which decides who resolves an address of a stylesheet; a function that takes four ignores both.
      *
      * The function may carry `explainMiss` (added in 1.1.0), which `makeResolvePathToFile`'s function does: asked with the same arguments about a path that bound no file, it says why, for `classifyUse` (see `TargetResolver`). `{ split }` means the path names several files and binds none, those files sorted (a Go package whose files two owners hold, a Python module two source roots hold, a PHP class two autoload directories map); undefined means it cannot say. `classify`, `resolve` and `resolveFile` never ask it. */
-    resolvePathToFile: ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm') => string | undefined) & {
-        explainMiss?: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm') => 'outside' | 'unfollowed' | {
+    resolvePathToFile: ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => string | undefined) & {
+        explainMiss?: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => 'outside' | 'unfollowed' | {
             split: string[];
         } | undefined;
     };
