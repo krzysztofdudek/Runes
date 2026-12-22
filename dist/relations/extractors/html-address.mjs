@@ -10,10 +10,10 @@ function numbered(code) {
         return '\ufffd';
     return code >= 0x80 && code <= 0x9f ? C1[code - 0x80] : String.fromCodePoint(code);
 }
-/** The value of an attribute; undefined when it has none, or an opening quote and no closing one. */
+/** The value of an attribute; undefined when it has none, an opening quote and no closing one, or a second `=`, which a browser takes into the value and the reader leaves out. */
 function valueOf(attribute) {
     const node = attribute.namedChildren.find((child) => child.type !== 'attribute_name' && child.type.endsWith('attribute_value'));
-    if (node === undefined)
+    if (node === undefined || attribute.namedChildren[1].type === 'ERROR')
         return undefined;
     const written = node.text;
     const quote = node.type === 'unquoted_attribute_value' ? '' : written[0];

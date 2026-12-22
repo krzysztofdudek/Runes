@@ -33,6 +33,7 @@ The official grammar makes up elements from the text of a `<textarea>` on 380 of
 - `&amp;` in a value is an `entity` node. Nothing is decoded.
 - `<textarea>`, `<title>` and `<iframe>` hold text and no elements.
 - A `<` followed by white space and a name is read as the start of a tag, where the browser reads text: `<p>a < img src=x.png></p>` holds an image, and the tree has no error. Runes asks the text and gives no use for such an element. A rule asks it too: only a letter after `<` makes an element. `< script` is read as a script, so what follows it may be lost to the reader.
+- A tag written inside another one that has no `>` yet (`<p <img src=x.png>`), and a tag inside `<!x …>`, `</ …>` or `<![CDATA[…]]>`, is an element to the reader and none to a browser. The tree has an error there, and Runes gives the uses all the same: **a known limit**, met on none of 1096 pages compared.
 - Which element stands in which can differ from the browser without an error, most often for a script after `</body>`. Elements and attributes were the same on all but ten of 5315 pages compared.
 
 ## Pages, templates and files read in part
@@ -57,7 +58,7 @@ The line of a use is the line its address starts on, so each address of a `srcse
 
 | Element | Attribute | Counts when |
 |---|---|---|
-| `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`. A `type` of white space alone is a type and no JavaScript one. Without a `type`, an old `language` decides, taken as written: `JavaScript1.5` runs, `vbscript` does not |
+| `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`, the last without white space at its ends. A `type` of white space alone is a type and no JavaScript one. Without a `type`, an old `language` decides, taken as written: `JavaScript1.5` runs, `vbscript` does not |
 | `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count; what follows a `;` in the type does not matter. `imagesrcset` counts with `preload` alone |
 | `img` | `src`, `srcset` | always |
 | `source` | `srcset`; `src` | always; `src` not inside `picture` |

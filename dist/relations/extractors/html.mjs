@@ -18,7 +18,6 @@ const HOLDS_HTML = { svg: new Set(['foreignobject', 'desc', 'title']), math: new
 const BREAKS_OUT = new Set('b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' '));
 /** The elements of HTML that hold text and no elements, but for `script` and `style`, whose text the reader finds by itself. */
 const HOLDS_TEXT = new Set(['title', 'textarea', 'iframe', 'xmp', 'noembed', 'noframes', 'plaintext']);
-const SPACE_AT_AN_END = /^["']?[\t\n\f\r ]|[\t\n\f\r ]["']?$/;
 /** The value of an attribute in lower case, white space at its ends taken off. */
 const word = (attributes, name) => {
     const attribute = attributes.get(name);
@@ -26,13 +25,17 @@ const word = (attributes, name) => {
 };
 /** The text of a written value, quotes and all; undefined when the attribute has none. */
 const written = (attributes, name) => attributes.get(name)?.namedChildren[1]?.text;
-/** A keyword a browser compares without taking white space off. */
-const keyword = (attributes, name) => (SPACE_AT_AN_END.test(written(attributes, name) ?? '') ? '' : word(attributes, name));
-/** Whether a script of the page runs, and as what. Only a missing or empty `type` counts as none, and `language` is taken as written. */
+/** A keyword a browser compares without taking white space off; one written with a character reference is not read. */
+const keyword = (attributes, name) => (/&|^["']?[\t\n\f\r ]|[\t\n\f\r ]["']?$/.test(written(attributes, name) ?? '') ? '' : word(attributes, name));
+/** Whether a script of the page runs, and as what. Only a missing or empty `type` counts as none; `language` and `module` are taken as written, a JavaScript type without the white space at its ends. */
 function scriptType(attributes) {
     const empty = (name) => ['', '""', "''"].includes(written(attributes, name) ?? '');
-    if (attributes.has('type'))
-        return empty('type') ? 'text/javascript' : word(attributes, 'type');
+    if (attributes.has('type')) {
+        if (empty('type'))
+            return 'text/javascript';
+        const type = word(attributes, 'type');
+        return type === 'module' ? keyword(attributes, 'type') : type;
+    }
     return empty('language') ? 'text/javascript' : `text/${keyword(attributes, 'language')}`;
 }
 /** The addresses an element loads, and the form each is read in. */
@@ -120,6 +123,9 @@ function surroundings() {
             return context;
         },
         end(name) {
+            // What follows `</body>` is still read into the element that was open.
+            if (name === 'body' || name === 'html')
+                return;
             if (name === 'p' || name === 'br')
                 while (open.length > 0 && open[open.length - 1].holds !== 'html')
                     pop();
@@ -136,12 +142,14 @@ function elementUses(file) {
     const uses = [];
     const lineOf = lineReader(file.content);
     const around = surroundings();
+    // A browser drops a tag that the file ends in.
+    const lastClosed = file.content.lastIndexOf('>');
     // Up to here a browser reads text where the reader reads tags.
     let textEnd = 0;
     // The reader takes `<` before white space and a name for a tag, a browser for text.
     const isText = (tag, at) => !/[A-Za-z]/.test(file.content.charAt(tag.startIndex + at));
     const read = (tag) => {
-        if (tag.startIndex < textEnd || isText(tag, 1))
+        if (tag.startIndex < textEnd || tag.startIndex > lastClosed || isText(tag, 1))
             return;
         let element = '';
         const attributes = new Map();
