@@ -40,13 +40,13 @@ The official grammar makes up elements from the text of a `<textarea>` on 380 of
 
 | Written in the file | Answer |
 |---|---|
-| an address with a sign of another tool in it | one use, `unfollowed`. The signs: `{{`, `{%`, `<%`, `<?`, `${`, `@{`, `#{`, `~{`, `[[`, `%NAME%`, and `@` at the start |
+| an address with a sign of another tool in it | one use, `unfollowed`. The signs: `{{`, `{%`, `<%`, `<?`, `${`, `@{`, `#{`, `~{`, `[[`, `%NAME%` with three capital letters or more (`%CE%` is a piece of an encoded Greek letter), and `@` at the start |
 | `{% extends … %}`, `{% include … %}`, `{% import … %}`, `{% from … %}` in the text | one use, `unfollowed`, with the tag as its `specifier` |
-| `{{ template … }}`, `{{ partial … }}`, `{{ partialCached … }}`, `{{ block … }}` in the text | the same |
+| `{{ template "…" }}`, `{{ partial "…" }}`, `{{ partialCached "…" }}`, `{{ block "…" }}` in the text, with `-` inside the braces or without | the same, when a quote, a backquote, `$` or `(` follows the word. Django's `{{ block.super }}` and Angular's `{{ template.title }}` are values and no use |
 | `th:replace`, `th:insert`, `th:include` | the same, with the value as its `specifier` |
 | any other address, `src="../b/x.png"` | read as in a page |
 
-The last line is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance.
+The last line is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. The review of this design read 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl): of 2183 addresses 284 reach a file, 283 of them right. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance. The one wrong edge is of this kind: PaperMod, a Hugo theme, writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file.
 
 **How a consumer learns that a file was read in part:** the tree has an error (`rootNode.hasError`), or the file gives uses that answer `unfollowed`. A page with an error still gives the uses the tree shows. The reader reports an error in 24 of the 12 088 pages and in 147 of the 1801 other files.
 
@@ -57,10 +57,10 @@ The line of a use is the line its address starts on, so each address of a `srcse
 | Element | Attribute | Counts when |
 |---|---|---|
 | `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`. Without a `type`, an old `language` decides: `JavaScript1.5` runs, `vbscript` does not |
-| `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count |
+| `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count; what follows a `;` in the type does not matter. `imagesrcset` counts with `preload` alone |
 | `img` | `src`, `srcset` | always |
 | `source` | `srcset`; `src` | always; `src` not inside `picture` |
-| `video`, `audio`, `track`, `embed`, `iframe`, `frame` | `src`; `poster` of `video` | always |
+| `video`, `audio`, `track`, `embed`, `iframe`, `frame` | `src`; `poster` of `video` | always, but `src` of an `iframe` that has a `srcdoc`: the browser does not load it |
 | `object` | `data` | always |
 | `input` | `src` | `type="image"` |
 | `use`, `image`, `feImage` inside `svg` | `href`, else `xlink:href` | always |
@@ -95,14 +95,16 @@ The scripts and styles written inside a page give their uses through `embeddedVi
 The first step that answers ends the search. A file is found only under the exact case of its name, no ending is added, and a folder is never a target. The target needs no grammar: any file the `FileView` lists can be one.
 
 1. **Outside.** A scheme (`https:`, `C:`) or `//` at the start.
-2. **The name.** Tabs and line ends go away, `\` reads as `/`, `#` and `?` end the name, `%20` is a space.
+2. **The name.** Tabs and line ends go away, `\` reads as `/`, `#` and `?` end the name. After that `%XX` is decoded as UTF-8: `%20` is a space, `%23` a `#` of the name. A `%` that starts no valid code stays as written.
 3. **From the page,** for `'page'` and `'page-module'`: `x.png`, `./x.png` and `../x.png` alike, joined to the folder of the page. A path that climbs out of the repository is `outside`, and so is one through `node_modules/` that the repository does not hold.
-4. **From the start of the site,** `/x.png`. In a Vite project the public folder, then the root of the project. Anywhere else `unfollowed`: only the server knows.
-5. **After `<base href>`,** for `'page-base'`. The first `<base>` with an `href` counts, one inside `<template>` does not. An outside base makes the address `outside`. A base that starts with `/` sends it to step 4. A relative base is joined to the folder of the page, and the address to that. Bundlers pass over `<base>`: when step 3 finds another file, the answer is `ambiguous` with both.
+4. **From the start of the site,** `/x.png`. In a Vite project the public folder, then the root of the project; `/node_modules/…` that the repository does not hold is `outside`. Anywhere else `unfollowed`: only the server knows.
+5. **After `<base href>`,** for `'page-base'`. The first `<base>` with an `href` counts, one inside `<template>` or `<noscript>` does not. A base with a sign of another tool leaves the address `unfollowed`. An outside base makes the address `outside`. A base that starts with `/` sends it to step 4. A relative base is joined to the folder of the page, and the address to that. Bundlers pass over `<base>`: when step 3 finds another file than the base does, the answer is `ambiguous` with both. When only step 3 finds one, it is `unfollowed`. That is what the `<base href="/">` of an Angular application gives without Vite.
 6. **A module script in a Vite project,** for `'page-module'` that steps 3 and 4 did not find: the rules of an `import` in TypeScript, asked for `./<name>` from the page, or from the root of the project for `/<name>`. So `/src/main` finds `src/main.ts`.
 7. **Nothing found:** `unfollowed`.
 
-**A Vite project** is the nearest folder at or above the page that holds a `vite.config.*`, or a `package.json` that names `vite` among its dependencies. The second is what `npm create vite` makes without a framework. The root is that folder and the public folder its `public/`, or what `root` and `publicDir` of the configuration say as plain strings. When either is written another way, step 4 answers `unfollowed`.
+**A Vite project** is the nearest folder at or above the page that holds a `vite.config.*`, or a `package.json` that names `vite` among its dependencies. The second is what `npm create vite` makes without a framework. The root is that folder and the public folder its `public/`, or what `root` and `publicDir` of the configuration say as plain strings. Both count only as keys of the configuration object itself: `root` under `test` belongs to Vitest, and one handed to a plugin or to a `build()` in the same file is another build. When either is written another way, step 4 answers `unfollowed`.
+
+**Known limits under Vite.** For a module script and a stylesheet Vite asks its aliases before the folder of the page. Runes asks the folder, so `src="part/a.js"` is a wrong edge when a folder `part` stands beside the page and an alias `part` leads elsewhere; `src="@/a.js"` is `unfollowed`. Apart from Vite's own tests, no page of the Vite projects in the review writes either. An address without the `/` that only the public folder holds is `unfollowed`: 6 of 231 relative addresses in Vite projects, all in Babylon.js.
 
 ## Scripts and styles inside a page
 
@@ -124,18 +126,24 @@ The uses of a view carry the path of the page, so the resolver knows that a page
 
 | `import` in a page | No Vite | Vite project |
 |---|---|---|
-| `"./a.js"`, `"../a.js"` | that very file | as in TypeScript: endings, folders, `.js` for a `.ts` file |
-| `"/a.js"` | `unfollowed` | step 4, then as in TypeScript from the root of the project |
+| `"./a.js"`, `"../a.js"` | that very file | that very file, then as in TypeScript: endings, folders, `.js` for a `.ts` file |
+| `"/a.js"` | `unfollowed` | step 4, then as in TypeScript from the root of the project. When the public folder and the root both hold the file, `ambiguous`: Vite's server takes the first and its build the second |
 | `"vue"` | the import map; without one `outside` | an alias or a package, as in TypeScript |
 | a name or path that the import map of the page holds | what the map says | `unfollowed`: Vite does not read the map and the browser does |
 
+That very file goes first because Vite takes `t.js` when `t.ts` stands beside it, and TypeScript takes `t.ts`.
+
+A name that no package can have, such as `"{{ url }}"` or `"<%= x %>"`, is `unfollowed` and never `outside`: a template fills it in. The resolver tells it by the characters `{`, `<`, `%` and `$`, because the list of signs belongs to the reader.
+
 `require("x")` in a page is found only as a file, `"./x.js"`. Everything else is `unfollowed`: the page does not say which loader gives it `require`.
 
-**The import map.** An exact key goes before a key that ends in `/`, and of those the longest wins. The value is an address of the page: steps 1 to 4, and only when it starts with `/`, `./`, `../` or a scheme. When several maps hold a key, the first map wins. These answer `unfollowed`: a key whose value is none of those, a key that only `scopes` holds, every name when a map is no valid JSON, and a name from a map that stands after a module script, because the browser had to know it before.
+**The import map.** A key that starts with `/`, `./` or `../` is an address: it and the `import` are both joined to the folder of the page before they are compared, so the key `"./a.js"` also holds for `import "../app/a.js"` in a page of `app/`. An exact key goes before a key that ends in `/`, and of those the longest wins. The value is an address of the page: steps 1 to 4, and only when it starts with `/`, `./`, `../` or a scheme. When several maps hold a key, the first map wins. These answer `unfollowed`: a key whose value is none of those, a key that ends in `/` with a value that does not, a key that only `scopes` holds, every name when a map is no valid JSON, and a name from a map that stands after any module script. The map does hold for the scripts below it, but the resolver does not know which script asks. None of the 857 pages with a map that the review read, nearly all of three.js, has a module script before it.
 
 ## Who uses a page
 
 An Angular component names its template and its stylesheets. That is written in TypeScript, so the TypeScript reader gives it: `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of `@Component(…)`, from the folder of the component, with `./` or without. `specifier` always starts with `.` or `/`, as for `new URL(…, import.meta.url)`. In Angular Components all 642 `templateUrl` lead to a file and name 639 of its 696 templates. A `styleUrl` that names `a.css` where only `a.scss` exists is `unfollowed`.
+
+Stencil's `@Component` writes `styleUrl` and `styleUrls` from the same folder, so its strings give uses too. Its object with a stylesheet for each platform, `styleUrls: { ios: 'a.ios.scss' }`, gives none.
 
 `templateUrl` anywhere else, such as in a route of AngularJS, counts from the page and gives no use.
 
@@ -164,7 +172,8 @@ A page declares no keys, so nothing has to be read before it. A consumer that wr
 | `background` on a table, `<script href>` inside `svg`, `scopes` of an import map | the browser loads them; nobody in the 24 projects writes them |
 | `srcdoc` of an `iframe` | a whole page inside an attribute: twice in the 24 projects |
 | a name of an import map in a `.js` file the page loads | two pages can give one name two meanings, and an answer would need every page of the repository |
+| `url()` in an attribute of SVG, `mask="url(m.svg#a)"`, and `<meta itemprop="image">` | the first names a part of the same page nearly always; no page of the review names another file. The second is read by search engines and stands once there |
 | names: `<x-card>` to its `customElements.define`, `id`, `class` | the page does not say which file they come from |
 | images in the `<template>` of a Vue component, `template` and `styles` in an Angular component | the first needs a reader of Vue templates, the others are strings of a script |
-| pages named by `vite.config`, `angular.json`, HtmlWebpackPlugin, Django's `render()` or Spring | each is a use of another language or a setting, with rules of its own |
+| pages named by `vite.config`, `angular.json`, HtmlWebpackPlugin, Django's `render()`, Spring, Go's `embed` or Rust's `include_str!` | each is a use of another language or a setting, with rules of its own |
 | `%PUBLIC_URL%` and `%VITE_X%` | values of a build. The address is `unfollowed` |

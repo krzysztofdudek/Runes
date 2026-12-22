@@ -189,9 +189,9 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 
 - `markup`: `src/relations/markup.mts`, "Finds the elements of a page or component in its text.", `may_use: []`, `rules: [no-tree]`, beside those it has from `source` and `relations`.
 - `markup` joins the list of `embedded-views`, whose sentence becomes "Cuts a component or a page into its languages.", and the list of `path-resolver`.
-- Planted faults: `markup.mts` that uses an extractor, `markup.mts` that imports a tree, `embedded-views.mts` that uses an extractor (there today), `html-resolve.mts` that uses `typescript-resolve.mts` or `css-url-resolve.mts` (`languages-apart`). Beside them `html-resolve.mts` that uses `markup.mts` and `bundler-alias.mts` must pass.
+- Planted faults: `markup.mts` that uses an extractor, `markup.mts` that imports a tree, `embedded-views.mts` that uses an extractor (there today), `html-resolve.mts` that uses `typescript-resolve.mts` (`languages-apart`), `html.mts` that uses `markup.mts`. A use of `css-url-resolve.mts` breaks the list and `languages-apart` at once, and `faults.mjs` wants one answer for each fault, so it is not planted. Beside them `html-resolve.mts` that uses `markup.mts` and `bundler-alias.mts` must pass.
 
-This refuses all that is refused today: `markup` reaches nothing, so nobody reaches anything new through it. The other files of HTML have a type already: `html`, `html-address` and `html-templates` are `reader`, `html-resolve` and `html-module-resolve` are `path-resolver`.
+`markup` reaches nothing, so nobody reaches anything new through it. Two lists do grow by it: `embedded-views` used no file and now uses this one, and the list of `path-resolver` holds for the resolvers of every language, which may take `markup.mts` from then on. The other files of HTML have a type already: `html`, `html-address` and `html-templates` are `reader`, `html-resolve` and `html-module-resolve` are `path-resolver`.
 
 ### The rules
 
