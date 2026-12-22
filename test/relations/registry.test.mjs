@@ -27,6 +27,15 @@ describe('extractor registry', () => {
   });
 });
 
+describe('the extractor of pages', () => {
+  it('declares no key', () => {
+    const extractor = extractorForLanguage('html');
+    expect([...extractor.languages]).toEqual(['html']);
+    expect(extractor.rev).toBe(1);
+    expect(extractor.declarations({ path: 'a.html', content: '', tree: undefined, language: 'html' })).toEqual([]);
+  });
+});
+
 describe('the extractors of stylesheets', () => {
   it('are two, and declare no key', () => {
     for (const language of ['css', 'scss']) {
