@@ -12,6 +12,7 @@ import { csharpExtractor } from './csharp.mjs';
 import { rubyExtractor } from './ruby.mjs';
 import { cssExtractor } from './css.mjs';
 import { scssExtractor } from './scss.mjs';
+import { htmlExtractor } from './html.mjs';
 
 const EXTRACTORS: DependencyExtractor[] = [
   typescriptExtractor, // TS / TSX / JS (Phase 1)
@@ -27,6 +28,7 @@ const EXTRACTORS: DependencyExtractor[] = [
   rubyExtractor, // Ruby (.rb) — require_relative PATH + constant SymbolTable; mostly silent (reopening → ambiguous)
   cssExtractor, // CSS (.css)
   scssExtractor, // SCSS (.scss)
+  htmlExtractor, // HTML (.html/.htm)
 ];
 
 const byLanguage = new Map<string, DependencyExtractor>();
