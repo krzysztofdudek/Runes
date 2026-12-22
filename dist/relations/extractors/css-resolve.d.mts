@@ -10,4 +10,4 @@ export interface StyleResolveDeps {
     project: StyleProject;
 }
 /** The file a stylesheet address names (`style-import`, `style-from`). */
-export declare function resolveCssPath(_use: StyleUse, _deps: StyleResolveDeps): StyleAnswer;
+export declare function resolveCssPath(use: StyleUse, deps: StyleResolveDeps): StyleAnswer;
