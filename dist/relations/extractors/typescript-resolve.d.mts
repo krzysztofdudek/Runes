@@ -36,8 +36,8 @@ export type TsCallForm = 'require' | 'import' | 'esm';
  *   .wasm) is probed literally; then each source extension is appended; then, for a
  *   directory holding a package.json, its `types`/`typings`/`module`/`main` entry; then
  *   the directory index (`index.ts|tsx|js|jsx|mjs|cjs`).
- *   For `require()` in a `.js`, `.cjs` or `.jsx` file, `.json` follows `.js`, for the
- *   file and the index, as Node tries it. Under the importing file's `moduleSuffixes`
+ *   For `require()` in a JavaScript file, the file as it is named comes first and `.json`
+ *   follows `.js`, for the file and the index, as Node tries it. Under the importing file's `moduleSuffixes`
  *   each candidate stands for the file of the first suffix that names one.
  */
 export declare function resolveTsPath(specifier: string, fromFile: string, existsAny: (repoRelPosix: string) => boolean, deps?: TsResolveDeps, callForm?: TsCallForm): string | undefined;

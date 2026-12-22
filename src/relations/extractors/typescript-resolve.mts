@@ -42,8 +42,8 @@ export type TsCallForm = 'require' | 'import' | 'esm';
  *   .wasm) is probed literally; then each source extension is appended; then, for a
  *   directory holding a package.json, its `types`/`typings`/`module`/`main` entry; then
  *   the directory index (`index.ts|tsx|js|jsx|mjs|cjs`).
- *   For `require()` in a `.js`, `.cjs` or `.jsx` file, `.json` follows `.js`, for the
- *   file and the index, as Node tries it. Under the importing file's `moduleSuffixes`
+ *   For `require()` in a JavaScript file, the file as it is named comes first and `.json`
+ *   follows `.js`, for the file and the index, as Node tries it. Under the importing file's `moduleSuffixes`
  *   each candidate stands for the file of the first suffix that names one.
  */
 export function resolveTsPath(
@@ -59,10 +59,10 @@ export function resolveTsPath(
   // A file the caller excludes (git-ignored build output, a generated file) acts as though it does not exist, for every probe below: the answer is the one a clean checkout gives.
   const excluded = deps?.isExcluded;
   const exists = excluded === undefined ? existsAny : (p: string): boolean => existsAny(p) && !excluded(p);
-  const addsJson = callForm === 'require' && /\.(?:c?js|jsx)$/i.test(from);
+  const nodeRequire = callForm === 'require' && /\.(?:[cm]?js|jsx)$/i.test(from);
   // A bundler's conventions read no tsconfig; everything TypeScript resolves reads the importing file's.
-  const plain = lookupOf(exists, undefined, addsJson);
-  const typed = (config: TsPathConfig | 'unknown' | undefined): Lookup => lookupOf(exists, config === 'unknown' ? undefined : config?.moduleSuffixes, addsJson);
+  const plain = lookupOf(exists, undefined, nodeRequire);
+  const typed = (config: TsPathConfig | 'unknown' | undefined): Lookup => lookupOf(exists, config === 'unknown' ? undefined : config?.moduleSuffixes, nodeRequire);
 
   if (spec.startsWith('.')) {
     const config = deps?.quietTsconfigFor === undefined ? deps?.tsconfigFor(from) : deps.quietTsconfigFor(from);
@@ -79,7 +79,7 @@ export function resolveTsPath(
     if (pkg === undefined) return undefined;
     return pickTarget(matchSubpathKey(pkg.manifest.imports, spec), exportConditions(from, deps, callForm), (target) =>
       target.startsWith('./')
-        ? probeTarget(joinUnder(pkg.dir, target), exists)
+        ? probeTarget(joinUnder(pkg.dir, target), typed(deps.tsconfigFor(from)))
         : target.startsWith('#') || target.startsWith('/') || target.startsWith('.')
           ? undefined
           : resolveBare(target, from, typed(deps.tsconfigFor(from)), plain, deps, callForm, false),
@@ -317,7 +317,7 @@ function entryFile(
   exact = false,
 ): string | undefined {
   if (target === undefined) return undefined;
-  const hit = (exact ? probeExact(target, lookup.exists) : probe(target, lookup)) ?? deps?.sourceOfOutput?.(pkg.dir, target, lookup.exists);
+  const hit = (exact ? probeExact(target, lookup) : probe(target, lookup)) ?? deps?.sourceOfOutput?.(pkg.dir, target, lookup.exists);
   if (typeof hit === 'string') return hit;
   missing?.push({ target, sourcesDisagree: hit === SOURCES_DISAGREE });
   return undefined;
@@ -569,7 +569,7 @@ function matchPattern(map: Record<string, string[]>, spec: string): string[] | u
  */
 function probe(joined: string | undefined, lookup: Lookup, deps?: TsResolveDeps): string | undefined {
   if (joined === undefined) return undefined;
-  for (const cand of fileCandidates(joined, lookup.addsJson)) {
+  for (const cand of fileCandidates(joined, lookup.nodeRequire)) {
     const hit = lookup.find(cand);
     if (hit !== undefined) return hit;
   }
@@ -579,7 +579,7 @@ function probe(joined: string | undefined, lookup: Lookup, deps?: TsResolveDeps)
     const hit = entryOf(dirPkg, lookup, deps);
     if (hit !== undefined) return hit;
   }
-  for (const cand of indexCandidates(joined, lookup.addsJson)) {
+  for (const cand of indexCandidates(joined, lookup.nodeRequire)) {
     const hit = lookup.find(cand);
     if (hit !== undefined) return hit;
   }
@@ -603,14 +603,18 @@ function probeRelative(joined: string, rootDirs: string[] | undefined, lookup: L
 /**
  * The file an `exports` or `imports` target names. Node and TypeScript take the target as it is written: the file itself, or for a JavaScript extension the source it is compiled from (`./a.js` for `./a.ts`); a target without an extension names that file and no `.ts` or `.js` beside it, and a directory names no index.
  */
-function probeExact(joined: string, exists: (repoRelPosix: string) => boolean): string | undefined {
+function probeExact(joined: string, lookup: Lookup): string | undefined {
   const ext = path.posix.extname(joined);
   const candidates = ext in JS_REWRITES || TS_EXTENSIONS.has(ext) ? fileCandidates(joined) : [joined];
-  return candidates.find((candidate) => exists(candidate));
+  for (const candidate of candidates) {
+    const hit = lookup.find(candidate);
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
 }
 
-function probeTarget(joined: string | undefined, exists: (repoRelPosix: string) => boolean): string | undefined {
-  return joined === undefined ? undefined : probeExact(joined, exists);
+function probeTarget(joined: string | undefined, lookup: Lookup): string | undefined {
+  return joined === undefined ? undefined : probeExact(joined, lookup);
 }
 
 /** A package directory's own entry file from its `types`/`typings`/`module`/`main` fields. */
@@ -652,31 +656,31 @@ const TS_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);
 const APPENDED_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'];
 const INDEX_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'];
 
-/** What one candidate path stands for: the file itself, or under `moduleSuffixes` the file of the first suffix that names one. `addsJson` is Node's rule for `require()` in a JavaScript file, which tries `.json` after `.js`. */
+/** What one candidate path stands for: the file itself, or under `moduleSuffixes` the file of the first suffix that names one. `nodeRequire` is Node's rule for `require()` in a JavaScript file, which takes a file without an extension as it is named and tries `.json` after `.js`. */
 interface Lookup {
   exists: (repoRelPosix: string) => boolean;
   find: (candidate: string) => string | undefined;
-  addsJson: boolean;
+  nodeRequire: boolean;
 }
 
 // The extensions tsc writes a module suffix in front of.
 const SUFFIXED_EXTENSION = /(?:\.d\.[cm]?ts|\.[cm]?[jt]s|\.[jt]sx|\.json)$/;
 
-function lookupOf(exists: (repoRelPosix: string) => boolean, suffixes: string[] | undefined, addsJson: boolean): Lookup {
+function lookupOf(exists: (repoRelPosix: string) => boolean, suffixes: string[] | undefined, nodeRequire: boolean): Lookup {
   const find = (candidate: string): string | undefined => {
     const ext = suffixes === undefined ? undefined : SUFFIXED_EXTENSION.exec(candidate)?.[0];
     if (ext === undefined) return exists(candidate) ? candidate : undefined;
     const stem = candidate.slice(0, -ext.length);
     return suffixes!.map((suffix) => stem + suffix + ext).find(exists);
   };
-  return { exists, find, addsJson };
+  return { exists, find, nodeRequire };
 }
 
 /**
  * The direct-file candidates for a normalised joined path. They always precede the
  * directory candidates so that a file named `util.ts` beats a directory `util/index.ts`.
  */
-function fileCandidates(joined: string, addsJson = false): string[] {
+function fileCandidates(joined: string, nodeRequire = false): string[] {
   const out: string[] = [];
   const ext = path.posix.extname(joined);
 
@@ -690,15 +694,15 @@ function fileCandidates(joined: string, addsJson = false): string[] {
   } else {
     // Any other explicit extension (.json, .css, .svg, .vue, .wasm, or a dotted stem such
     // as `./app.config`) is probed literally first, then each source extension appended.
-    if (ext !== '') out.push(joined);
-    for (const e of withJson(APPENDED_EXTENSIONS, addsJson)) out.push(joined + e);
+    if (ext !== '' || nodeRequire) out.push(joined);
+    for (const e of withJson(APPENDED_EXTENSIONS, nodeRequire)) out.push(joined + e);
   }
   return out;
 }
 
 /** Directory index candidates — probed after the direct-file candidates. */
-function indexCandidates(joined: string, addsJson: boolean): string[] {
-  return withJson(INDEX_EXTENSIONS, addsJson).map((e) => path.posix.join(joined, 'index' + e));
+function indexCandidates(joined: string, nodeRequire: boolean): string[] {
+  return withJson(INDEX_EXTENSIONS, nodeRequire).map((e) => path.posix.join(joined, 'index' + e));
 }
 
 function withJson(extensions: string[], addsJson: boolean): string[] {
@@ -861,6 +865,23 @@ function joinedOptions(text: string): Record<string, unknown> | undefined {
   return found.length > 1 && found.every(isRecord) ? Object.assign({}, ...found) : undefined;
 }
 
+/** `source` with each file read once and each directory listed once. */
+function readOnce(source: FileSource): FileSource {
+  const texts = new Map<string, string | undefined>();
+  const listings = new Map<string, ReturnType<FileSource['list']>>();
+  const once = <T,>(cache: Map<string, T>, key: string, ask: () => T): T => {
+    if (!cache.has(key)) cache.set(key, ask());
+    return cache.get(key)!;
+  };
+  return {
+    exists: (p) => source.exists(p),
+    isFile: (p) => source.isFile(p),
+    isDirectory: (p) => source.isDirectory(p),
+    list: (dir) => once(listings, dir, () => source.list(dir)),
+    read: (p) => once(texts, p, () => source.read(p)),
+  };
+}
+
 const SKIPPED_DIRS = new Set(['node_modules', 'bower_components', 'jspm_packages']);
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'] as const;
 
@@ -1001,7 +1022,9 @@ export function makeTsResolveDeps(
   source?: FileSource,
   report?: DiagnosticSink,
 ): TsResolveDeps {
-  const files = source ?? diskFileView(projectRoot, false);
+  const direct = source ?? diskFileView(projectRoot, false);
+  // With a report there are two sets of caches, this one and that of `quietTsconfigFor`: what one has read or listed the other takes from here.
+  const files = report === undefined ? direct : readOnce(direct);
   const jsonCache = new Map<string, unknown>();
   const readJson = (repoRel: string): unknown => {
     if (jsonCache.has(repoRel)) return jsonCache.get(repoRel);
@@ -1013,6 +1036,8 @@ export function makeTsResolveDeps(
       parsed = parseRelaxed(text);
       if (parsed !== undefined) failure = undefined;
     }
+    const joined = text !== undefined && isRecord(parsed) ? joinedOptions(text) : undefined;
+    if (joined !== undefined) parsed = { ...(parsed as Record<string, unknown>), compilerOptions: joined };
     if (failure !== undefined && report !== undefined) reportUnreadable(report, repoRel, failure, 'the aliases and workspace packages it configures are not resolved');
     jsonCache.set(repoRel, parsed);
     return parsed;
@@ -1226,7 +1251,7 @@ export function makeTsResolveDeps(
         if (inherited === 'unknown') return 'unknown';
         merged = { ...merged, ...inherited };
       }
-      const options = joinedOptions(files.read(file) ?? '') ?? json.compilerOptions;
+      const options = json.compilerOptions;
       if (options !== undefined && !isRecord(options)) return 'unknown';
       if (options !== undefined && typeof options.baseUrl === 'string') {
         const base = joinConfigPath(dir, withConfigDir(options.baseUrl, leafDir));
@@ -1253,13 +1278,16 @@ export function makeTsResolveDeps(
         merged.customConditionsUnknown = false;
       }
       const suffixes = options?.moduleSuffixes;
-      if (Array.isArray(suffixes)) merged.moduleSuffixes = suffixes.length === 0 ? undefined : suffixes.filter((x): x is string => typeof x === 'string');
+      if (suffixes === null) merged.moduleSuffixes = undefined;
+      else if (Array.isArray(suffixes)) merged.moduleSuffixes = suffixes.length === 0 ? undefined : suffixes.filter((x): x is string => typeof x === 'string');
       const roots = options?.rootDirs;
-      if (Array.isArray(roots)) {
+      if (roots === null) merged.rootDirs = undefined;
+      else if (Array.isArray(roots)) {
         merged.rootDirs = roots
           .filter((x): x is string => typeof x === 'string')
           .map((x) => joinConfigDir(dir, withConfigDir(x, leafDir)))
-          .filter((x): x is string => x !== undefined);
+          .filter((x): x is string => x !== undefined)
+          .map((x) => (x === '.' ? '' : x));
       }
       // `outDir` and `declarationDir` resolve from the config that sets them, like every path option; one outside the repository excludes nothing in it.
       for (const field of ['outDir', 'declarationDir'] as const) {
