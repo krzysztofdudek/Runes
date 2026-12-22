@@ -15,13 +15,26 @@ export interface PythonProject {
     readonly dir: string;
     readonly roots: readonly string[];
     readonly fixture: boolean;
+    /** The roots are the ones the project's configuration names, not a guess. */
+    readonly named?: boolean;
+    /** Set where a setting naming where the code lies cannot be followed: the directory that would have been guessed, the directories to tell an import of the project by (the guess and those the setting mentions), and the packages it names. */
+    readonly unfollowed?: {
+        readonly guess: string;
+        readonly dirs: readonly string[];
+        readonly names: readonly string[];
+    };
+}
+/** The Python projects of a repository, and each pytest configuration's `pythonpath` directories by the configuration's own directory. */
+export interface PythonLayout {
+    readonly projects: readonly PythonProject[];
+    readonly pytest: ReadonlyMap<string, readonly string[]>;
 }
 /**
  * The resolver `resolvePythonModule` describes, built once for the many imports of one resolution pass over a file universe that does not change during it: every call answers exactly what `resolvePythonModule` answers, and the work imports share is done once. `exists` and the regular-package test are memoized per path, the discovered project roots are read once, and the matches under the discovered roots, which depend on the specifier alone, are memoized per specifier.
  *
  * `listDir`, when supplied, lists the names directly inside a directory (undefined when it cannot be listed), and every path `exists` accepts must be spelled with names those listings give. Each directory is then listed at most once, and an import probes only the discovered roots that hold the path of its parent module (`a/b` as a directory or `a/b.py` for `a.b.c`, `a` for `a`): an external library such as `requests` probes none, and `airflow.models.dag` probes the one distribution that holds `airflow/models` although every distribution holds `airflow/`. Without it every discovered root is probed, with the same answers.
  */
-export declare function makePythonResolver(exists: (repoRelPosix: string) => boolean, isExcluded?: (repoRelPosix: string) => boolean, projectRoots?: () => readonly (string | PythonProject)[], listDir?: (repoRelPosix: string) => readonly string[] | undefined): ((specifier: string, fromFile: string) => string | undefined) & {
+export declare function makePythonResolver(exists: (repoRelPosix: string) => boolean, isExcluded?: (repoRelPosix: string) => boolean, projectRoots?: () => readonly (string | PythonProject)[], listDir?: (repoRelPosix: string) => readonly string[] | undefined, pytestPaths?: () => ReadonlyMap<string, readonly string[]>): ((specifier: string, fromFile: string) => string | undefined) & {
     explain(specifier: string, fromFile: string): 'outside' | 'unfollowed' | {
         split: string[];
     };

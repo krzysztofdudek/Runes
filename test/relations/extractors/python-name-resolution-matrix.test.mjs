@@ -129,4 +129,22 @@ describe('MATRIX — newer import syntax and report shape', () => {
 
 describe('MATRIX — a file whose lines end with a lone CR reports the line an editor shows', () => {
   it('python-lone-cr-line-ends-edge', () => runCase('python-lone-cr-line-ends-edge'));
+  it('python-config-root-hatch-sources-rewrite-silence', () => runCase('python-config-root-hatch-sources-rewrite-silence'));
+  it('python-config-root-inline-find-edge', () => runCase('python-config-root-inline-find-edge'));
+  it('python-config-root-named-package-dir-edge', () => runCase('python-config-root-named-package-dir-edge'));
+  it('python-config-root-outside-where-silence', () => runCase('python-config-root-outside-where-silence'));
+  it('python-config-root-package-dir-renamed-silence', () => runCase('python-config-root-package-dir-renamed-silence'));
+  it('python-config-root-poetry-packages-table-edge', () => runCase('python-config-root-poetry-packages-table-edge'));
+  it('python-config-root-poetry-packages-to-silence', () => runCase('python-config-root-poetry-packages-to-silence'));
+  it('python-config-root-pytest-ini-wins-silence', () => runCase('python-config-root-pytest-ini-wins-silence'));
+  it('python-config-root-pytest-pythonpath-beside-named-root-silence', () => runCase('python-config-root-pytest-pythonpath-beside-named-root-silence'));
+  it('python-config-root-pytest-pythonpath-over-project-dir-edge', () => runCase('python-config-root-pytest-pythonpath-over-project-dir-edge'));
+  it('python-config-root-pytest-pythonpath-over-src-edge', () => runCase('python-config-root-pytest-pythonpath-over-src-edge'));
+  it('python-config-root-pytest-pythonpath-package-dir-edge', () => runCase('python-config-root-pytest-pythonpath-package-dir-edge'));
+  it('python-config-root-pytest-toml-wins-edge', () => runCase('python-config-root-pytest-toml-wins-edge'));
+  it('python-config-root-pytest-tox-before-setup-cfg-edge', () => runCase('python-config-root-pytest-tox-before-setup-cfg-edge'));
+  it('python-config-root-setup-cfg-package-dir-renamed-silence', () => runCase('python-config-root-setup-cfg-package-dir-renamed-silence'));
+  it('python-config-root-uv-module-root-empty-edge', () => runCase('python-config-root-uv-module-root-empty-edge'));
+  it('python-config-root-uv-module-root-missing-silence', () => runCase('python-config-root-uv-module-root-missing-silence'));
+  it('python-config-root-uv-module-root-over-src-edge', () => runCase('python-config-root-uv-module-root-over-src-edge'));
 });

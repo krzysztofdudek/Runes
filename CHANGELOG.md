@@ -2,6 +2,21 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
+## Unreleased
+
+### Before you upgrade
+
+- **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath` or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
+- **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
+
+### Changed
+
+- **Python: uv's `[tool.uv.build-backend] module-root` names the source root**, in place of `src/` or the project's directory, where the build backend is `uv_build` or none is written.
+- **Python: pytest's `pythonpath` is read** from `pytest.toml`, `.pytest.toml`, `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini` and `setup.cfg`, from the one file pytest itself would take. Test files and `conftest.py` below it import from those directories ahead of `src/` or the project's directory. Other files below it use them when nothing else holds the module. A module that both a `pythonpath` directory and a root your packaging names hold stays unbound.
+- **Python: more spellings of the source-root settings are read:** `find = { where = [...] }` and other settings written inside an inline table, `[[tool.poetry.packages]]`, and a `package-dir` that maps a named package to a directory ending in the package's own path (`"shop" = "lib/shop"`).
+- **Python: a source-root setting that cannot be followed stops the `src/` guess.** Examples are a `package-dir` that renames a directory, Poetry's `to`, a Hatch `sources` rewrite, or a path that leaves the project. Imports that depended on the guess answer `absent`, `unfollowed`.
+- **Rust: a dependency whose path starts at a `base` is not followed**, in `[dependencies]`, `[workspace.dependencies]` or `[patch]`. Its uses answer `absent`, `unfollowed`.
+
 ## [1.2.0] - 2026-11-17
 
 A minor release of the relation readers and the parser host, for someone upgrading from 1.1.0. The readers find dependencies they used to miss in C#, Rust, Python, Go, Ruby, TypeScript and JavaScript, and in Vue and Svelte components, and drop edges they reported by mistake; `classifyUse` now says where a use points in C, C++ and Ruby too, and settles two known limits of 1.1.0. The package ships its 23 grammars built, so an installed Runes needs no grammar download and no toolchain. A parse can be stopped by a callback, and a runtime abort rejects with a code of its own. A call written for 1.1.0 works unchanged and the new API is optional; the edges, answers, lines and errors it gets change as listed below (Before you upgrade).

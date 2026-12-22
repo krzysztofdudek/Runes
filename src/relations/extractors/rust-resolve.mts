@@ -142,6 +142,8 @@ export interface RustResolveDeps {
   /** The library tree of the in-repo path dependency the importing crate calls `name`, or
    *  undefined when `name` is not such a dependency. Absent → no dependency resolution. */
   dependencyFor?(fromFile: string, name: string): RustCrateTree | undefined;
+  /** Whether `name` is a dependency of the package of `fromFile` that is not followed (its path starts at a Cargo `base`). */
+  unfollowedDependency?(fromFile: string, name: string): boolean;
   /** Does the top level of crate-root file `rootFile` bind `name`: an item the file defines there, a name a top-level `use` brings in by name or through the one glob whose module declares it, an item of a known item macro, or a crate bound there with `extern crate`? Never a name defined inside an inline `mod`, a function body or an initializer, or one that stands only in a string or a comment. With `asItem` a crate bound with `extern crate` does not count: an edition 2015 `use` path names items. Absent → yes. */
   rootDeclares?(rootFile: string, name: string, asItem?: boolean): boolean;
   /** The library tree of the crate that the top level of `file` binds as `name` with `extern crate` (`extern crate a as name;`, or `extern crate name;`), when that crate is an in-repo path dependency of the package of `fromFile`, or that package's own library. Undefined when `file` binds no such name there or the crate is not in the repository. Absent → no name is known to be bound that way. Its presence also says that what a crate root binds is known, which the edition 2015 rule for a path dependency needs. */
@@ -236,7 +238,7 @@ export function explainRustMiss(specifier: string, fromFile: string, exists: (re
     const name = segments[1];
     if (name === undefined) return undefined;
     if (segments[2] === 'as' && crate.crateRelativeUses === true) return bareMiss(segments.slice(3), fromFile, exists, deps, crate);
-    return crateNamed(name, fromFile, deps, crate) === undefined ? 'outside' : 'unfollowed';
+    return crateNamed(name, fromFile, deps, crate) !== undefined || deps.unfollowedDependency?.(fromFile, name) === true ? 'unfollowed' : 'outside';
   }
   if (root === 'in') return bareMiss(segments.slice(1), fromFile, exists, deps, { ...crate, crateRelativeUses: false });
   if (root === 'use') {
@@ -256,7 +258,7 @@ function bareMiss(segments: string[], fromFile: string, exists: (repoRelPosix: s
   if (root === undefined) return undefined;
   const roots = crate.crateRelativeUses === true ? (crate.crateRelativeRoots ?? crate.rootFiles ?? []) : (crate.rootFiles ?? []);
   if (deps.externCrateFor !== undefined && roots.some((file) => exists(file) && deps.externCrateFor!(fromFile, file, root) !== undefined)) return 'unfollowed';
-  if (crateNamed(root, fromFile, deps, crate) !== undefined) return 'unfollowed';
+  if (crateNamed(root, fromFile, deps, crate) !== undefined || deps.unfollowedDependency?.(fromFile, root) === true) return 'unfollowed';
   if (crate.crateRelativeUses === true && !EDITION_2015_EXTERNAL_ROOTS.has(root) && roots.some((file) => exists(file) && (deps.rootDeclares?.(file, root, true) ?? true))) return 'unfollowed';
   return 'outside';
 }

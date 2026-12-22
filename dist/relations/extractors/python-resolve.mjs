@@ -18,7 +18,7 @@ export function resolvePythonModule(specifier, fromFile, exists, isExcluded, pro
  *
  * `listDir`, when supplied, lists the names directly inside a directory (undefined when it cannot be listed), and every path `exists` accepts must be spelled with names those listings give. Each directory is then listed at most once, and an import probes only the discovered roots that hold the path of its parent module (`a/b` as a directory or `a/b.py` for `a.b.c`, `a` for `a`): an external library such as `requests` probes none, and `airflow.models.dag` probes the one distribution that holds `airflow/models` although every distribution holds `airflow/`. Without it every discovered root is probed, with the same answers.
  */
-export function makePythonResolver(exists, isExcluded, projectRoots, listDir) {
+export function makePythonResolver(exists, isExcluded, projectRoots, listDir, pytestPaths) {
     const known = new Map();
     const has = (repoRelPosix) => {
         let found = known.get(repoRelPosix);
@@ -47,7 +47,11 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir) {
                 .filter((p) => p.fixture)
                 .map((p) => ({ dir: p.dir, usable: p.roots.filter((root) => !usable.includes(root) && !insidePackage(root)) }));
             const packageRoots = new Set(projects.flatMap((p) => p.roots.filter((root) => root !== p.dir)));
-            roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)) };
+            const named = new Set(projects.filter((p) => p.named).flatMap((p) => p.roots));
+            // A directory a project with a setting nobody follows would have been guessed to have its code in, unless another project names it.
+            const unsearched = new Set(projects.flatMap((p) => (p.unfollowed === undefined || all.has(p.unfollowed.guess) ? [] : [p.unfollowed.guess])));
+            const unfollowed = projects.flatMap((p) => (p.unfollowed === undefined ? [] : [p.unfollowed]));
+            roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed };
         }
         return roots;
     };
@@ -85,8 +89,22 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir) {
     const belowSource = new Map();
     const fromTool = new Map();
     const underDiscovered = new Map();
+    const fromPytest = new Map();
     const ctx = {
         exists: has,
+        // The `pythonpath` of the pytest configuration nearest at or above `dir`.
+        pytestRoots: (dir) => {
+            let paths = fromPytest.get(dir);
+            if (paths === undefined) {
+                const configs = pytestPaths?.();
+                const at = configs === undefined ? undefined : ancestorDirs(dir).find((ancestor) => configs.has(ancestor));
+                paths = at === undefined ? [] : configs.get(at);
+                fromPytest.set(dir, paths);
+            }
+            return paths;
+        },
+        unsearched: (dir) => discovered().unsearched.has(dir),
+        namedRoots: (ownDir) => [...discovered().usable, ...fixtureRootsFor(ownDir)].filter((root) => discovered().named.has(root)),
         isExcluded: isExcluded ?? (() => false),
         insideRegularPackage: insidePackage,
         belowDiscoveredRoot: (dir) => {
@@ -160,7 +178,11 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir) {
             if (ancestorIsRoot(dir, ownDir, stdlibName, ctx, runRoots) && !ctx.insideRegularPackage(dir) && holds(dir))
                 return 'unfollowed';
         }
-        return !stdlibName && [...discovered().usable, ...fixtureRootsFor(ownDir)].some(holds) ? 'unfollowed' : 'outside';
+        if (stdlibName)
+            return 'outside';
+        // A project whose setting nobody follows may be where the name lives: what its guessed directory or a directory the setting mentions holds, or a package the setting names.
+        const unread = discovered().unfollowed.some((u) => u.names.includes(top) || u.dirs.some(holds));
+        return unread || [...discovered().usable, ...fixtureRootsFor(ownDir), ...ctx.pytestRoots(ownDir)].some(holds) ? 'unfollowed' : 'outside';
     };
     return Object.assign(resolve, { explain });
 }
@@ -223,6 +245,41 @@ function absoluteMatches(specifier, fromFile, ctx) {
             for (const file of under[kind])
                 found[kind].add(file);
     }
+    const answer = strongest(found);
+    const onPytestPath = stdlibName ? [] : ctx.pytestRoots(ownDir);
+    if (onPytestPath.length === 0)
+        return answer;
+    // For a file pytest runs, `pythonpath` stands before the installed projects on `sys.path`: the first of its directories that holds the top-level name as a package or a module decides, against every guessed root.
+    if (PYTEST_FILE.test(path.posix.basename(toPosix(fromFile)))) {
+        const holdsTop = (dir) => [joinUnder(dir, `${segments[0]}/__init__.py`), joinUnder(dir, `${segments[0]}.py`)].some((f) => ctx.exists(f) && !ctx.isExcluded(f));
+        const first = onPytestPath.find(holdsTop);
+        if (first !== undefined) {
+            const kept = emptyMatches();
+            probeRoot(first, modulePath, parentPath, ctx, kept);
+            // What stands beside it: the directories running the file puts on `sys.path`, and the roots a project's configuration names.
+            const certain = ancestorDirs(ownDir).filter((dir) => (dir === ownDir && !ctx.insideRegularPackage(dir)) || dir === runRoots.basedir || dir === runRoots.selfParent || ctx.toolRoot(dir));
+            for (const dir of [...certain, ...ctx.namedRoots(ownDir)])
+                probeRoot(dir, modulePath, parentPath, ctx, kept);
+            return strongest(kept);
+        }
+    }
+    else if (answer.size > 0)
+        return answer;
+    // Namespace directories, and any file below the configuration that nothing else answers: the first directory that holds the module.
+    for (const dir of onPytestPath) {
+        const hit = emptyMatches();
+        probeRoot(dir, modulePath, parentPath, ctx, hit);
+        if (strongest(hit).size > 0) {
+            for (const kind of ['exact', 'parentPackages', 'parentModules'])
+                for (const file of hit[kind])
+                    found[kind].add(file);
+            break;
+        }
+    }
+    return strongest(found);
+}
+/** The files a use may name: the exact module where a root holds it, else its parent packages, and every parent module. */
+function strongest(found) {
     return new Set([...(found.exact.size > 0 ? found.exact : found.parentPackages), ...found.parentModules]);
 }
 /** Whether the ancestor directory `dir` of an importing file in `ownDir` is searched as a root (see absoluteMatches). The importer's own directory is one unless it is a package directory below a discovered root that is not its project's own directory (a `src/` child or a configured root), which is imported through that root and never run from, and no tool runs from it. Any other ancestor is one, for a standard-library name, only when it is the repository root; for any other name, when it is not a directory inside a project (strictly below a discovered root) or when pytest or Django runs from it. */
@@ -231,6 +288,8 @@ function ancestorIsRoot(dir, ownDir, stdlibName, ctx, runRoots) {
         return !ctx.belowPackageRoot(dir) || ctx.toolRoot(dir) || dir === runRoots.basedir;
     if (stdlibName)
         return dir === '';
+    if (ctx.unsearched(dir))
+        return ctx.toolRoot(dir) || dir === runRoots.basedir || dir === runRoots.selfParent;
     return !ctx.belowDiscoveredRoot(dir) || ctx.toolRoot(dir) || dir === runRoots.basedir || dir === runRoots.selfParent;
 }
 /** pytest's default test module names, and its `conftest.py`. */

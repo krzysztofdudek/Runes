@@ -26,6 +26,16 @@ export interface PythonProject {
   readonly dir: string;
   readonly roots: readonly string[];
   readonly fixture: boolean;
+  /** The roots are the ones the project's configuration names, not a guess. */
+  readonly named?: boolean;
+  /** Set where a setting naming where the code lies cannot be followed: the directory that would have been guessed, the directories to tell an import of the project by (the guess and those the setting mentions), and the packages it names. */
+  readonly unfollowed?: { readonly guess: string; readonly dirs: readonly string[]; readonly names: readonly string[] };
+}
+
+/** The Python projects of a repository, and each pytest configuration's `pythonpath` directories by the configuration's own directory. */
+export interface PythonLayout {
+  readonly projects: readonly PythonProject[];
+  readonly pytest: ReadonlyMap<string, readonly string[]>;
 }
 
 /**
@@ -38,6 +48,7 @@ export function makePythonResolver(
   isExcluded?: (repoRelPosix: string) => boolean,
   projectRoots?: () => readonly (string | PythonProject)[],
   listDir?: (repoRelPosix: string) => readonly string[] | undefined,
+  pytestPaths?: () => ReadonlyMap<string, readonly string[]>,
 ): ((specifier: string, fromFile: string) => string | undefined) & { explain(specifier: string, fromFile: string): 'outside' | 'unfollowed' | { split: string[] } } {
   const known = new Map<string, boolean>();
   const has = (repoRelPosix: string): boolean => {
@@ -67,7 +78,11 @@ export function makePythonResolver(
         .filter((p) => p.fixture)
         .map((p) => ({ dir: p.dir, usable: p.roots.filter((root) => !usable.includes(root) && !insidePackage(root)) }));
       const packageRoots = new Set(projects.flatMap((p) => p.roots.filter((root) => root !== p.dir)));
-      roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)) };
+      const named = new Set(projects.filter((p) => p.named).flatMap((p) => p.roots));
+      // A directory a project with a setting nobody follows would have been guessed to have its code in, unless another project names it.
+      const unsearched = new Set(projects.flatMap((p) => (p.unfollowed === undefined || all.has(p.unfollowed.guess) ? [] : [p.unfollowed.guess])));
+      const unfollowed = projects.flatMap((p) => (p.unfollowed === undefined ? [] : [p.unfollowed]));
+      roots = { all, usable, fixtures, packageRoots, projectDirs: new Set(projects.map((p) => p.dir)), named, unsearched, unfollowed };
     }
     return roots;
   };
@@ -105,8 +120,22 @@ export function makePythonResolver(
   const belowSource = new Map<string, boolean>();
   const fromTool = new Map<string, boolean>();
   const underDiscovered = new Map<string, RootMatches>();
+  const fromPytest = new Map<string, readonly string[]>();
   const ctx: AbsoluteContext = {
     exists: has,
+    // The `pythonpath` of the pytest configuration nearest at or above `dir`.
+    pytestRoots: (dir) => {
+      let paths = fromPytest.get(dir);
+      if (paths === undefined) {
+        const configs = pytestPaths?.();
+        const at = configs === undefined ? undefined : ancestorDirs(dir).find((ancestor) => configs.has(ancestor));
+        paths = at === undefined ? [] : configs!.get(at)!;
+        fromPytest.set(dir, paths);
+      }
+      return paths;
+    },
+    unsearched: (dir) => discovered().unsearched.has(dir),
+    namedRoots: (ownDir) => [...discovered().usable, ...fixtureRootsFor(ownDir)].filter((root) => discovered().named.has(root)),
     isExcluded: isExcluded ?? ((): boolean => false),
     insideRegularPackage: insidePackage,
     belowDiscoveredRoot: (dir) => {
@@ -176,7 +205,10 @@ export function makePythonResolver(
     for (const dir of ancestorDirs(ownDir)) {
       if (ancestorIsRoot(dir, ownDir, stdlibName, ctx, runRoots) && !ctx.insideRegularPackage(dir) && holds(dir)) return 'unfollowed';
     }
-    return !stdlibName && [...discovered().usable, ...fixtureRootsFor(ownDir)].some(holds) ? 'unfollowed' : 'outside';
+    if (stdlibName) return 'outside';
+    // A project whose setting nobody follows may be where the name lives: what its guessed directory or a directory the setting mentions holds, or a package the setting names.
+    const unread = discovered().unfollowed.some((u) => u.names.includes(top) || u.dirs.some(holds));
+    return unread || [...discovered().usable, ...fixtureRootsFor(ownDir), ...ctx.pytestRoots(ownDir)].some(holds) ? 'unfollowed' : 'outside';
   };
   return Object.assign(resolve, { explain });
 }
@@ -190,6 +222,12 @@ interface DiscoveredRoots {
   readonly packageRoots: ReadonlySet<string>;
   /** The directory of every project. */
   readonly projectDirs: ReadonlySet<string>;
+  /** The roots a project's configuration names. */
+  readonly named: ReadonlySet<string>;
+  /** The guessed directory of each project whose setting nobody follows, which is not searched. */
+  readonly unsearched: ReadonlySet<string>;
+  /** What each setting nobody follows mentions. */
+  readonly unfollowed: ReadonlyArray<NonNullable<PythonProject['unfollowed']>>;
 }
 
 /** The strongest live match of each root, by kind (see absoluteMatches). */
@@ -212,6 +250,9 @@ interface AbsoluteContext {
   readonly belowPackageRoot: (dir: string) => boolean;
   readonly belowSourceRoot: (dir: string) => boolean;
   readonly toolRoot: (dir: string) => boolean;
+  readonly pytestRoots: (dir: string) => readonly string[];
+  readonly unsearched: (dir: string) => boolean;
+  readonly namedRoots: (ownDir: string) => readonly string[];
   readonly matchesUnderDiscoveredRoots: (segments: readonly string[], modulePath: string, parentPath: string, ownDir: string) => RootMatches;
 }
 
@@ -274,6 +315,37 @@ function absoluteMatches(specifier: string, fromFile: string, ctx: AbsoluteConte
     const under = ctx.matchesUnderDiscoveredRoots(segments, modulePath, parentPath, ownDir);
     for (const kind of ['exact', 'parentPackages', 'parentModules'] as const) for (const file of under[kind]) found[kind].add(file);
   }
+  const answer = strongest(found);
+  const onPytestPath = stdlibName ? [] : ctx.pytestRoots(ownDir);
+  if (onPytestPath.length === 0) return answer;
+  // For a file pytest runs, `pythonpath` stands before the installed projects on `sys.path`: the first of its directories that holds the top-level name as a package or a module decides, against every guessed root.
+  if (PYTEST_FILE.test(path.posix.basename(toPosix(fromFile)))) {
+    const holdsTop = (dir: string): boolean =>
+      [joinUnder(dir, `${segments[0]}/__init__.py`), joinUnder(dir, `${segments[0]}.py`)].some((f) => ctx.exists(f) && !ctx.isExcluded(f));
+    const first = onPytestPath.find(holdsTop);
+    if (first !== undefined) {
+      const kept = emptyMatches();
+      probeRoot(first, modulePath, parentPath, ctx, kept);
+      // What stands beside it: the directories running the file puts on `sys.path`, and the roots a project's configuration names.
+      const certain = ancestorDirs(ownDir).filter((dir) => (dir === ownDir && !ctx.insideRegularPackage(dir)) || dir === runRoots.basedir || dir === runRoots.selfParent || ctx.toolRoot(dir));
+      for (const dir of [...certain, ...ctx.namedRoots(ownDir)]) probeRoot(dir, modulePath, parentPath, ctx, kept);
+      return strongest(kept);
+    }
+  } else if (answer.size > 0) return answer;
+  // Namespace directories, and any file below the configuration that nothing else answers: the first directory that holds the module.
+  for (const dir of onPytestPath) {
+    const hit = emptyMatches();
+    probeRoot(dir, modulePath, parentPath, ctx, hit);
+    if (strongest(hit).size > 0) {
+      for (const kind of ['exact', 'parentPackages', 'parentModules'] as const) for (const file of hit[kind]) found[kind].add(file);
+      break;
+    }
+  }
+  return strongest(found);
+}
+
+/** The files a use may name: the exact module where a root holds it, else its parent packages, and every parent module. */
+function strongest(found: RootMatches): Set<string> {
   return new Set([...(found.exact.size > 0 ? found.exact : found.parentPackages), ...found.parentModules]);
 }
 
@@ -281,6 +353,7 @@ function absoluteMatches(specifier: string, fromFile: string, ctx: AbsoluteConte
 function ancestorIsRoot(dir: string, ownDir: string, stdlibName: boolean, ctx: AbsoluteContext, runRoots: RuntimeRoots): boolean {
   if (dir === ownDir) return !ctx.belowPackageRoot(dir) || ctx.toolRoot(dir) || dir === runRoots.basedir;
   if (stdlibName) return dir === '';
+  if (ctx.unsearched(dir)) return ctx.toolRoot(dir) || dir === runRoots.basedir || dir === runRoots.selfParent;
   return !ctx.belowDiscoveredRoot(dir) || ctx.toolRoot(dir) || dir === runRoots.basedir || dir === runRoots.selfParent;
 }
 
