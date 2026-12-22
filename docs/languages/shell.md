@@ -14,6 +14,8 @@ The counts on this page come from a trial of these rules on 34 public projects, 
 | `load` of bats | 647 | 90% | none | 10% | none |
 | programs and scripts that a script runs | 5435 | 41% | 2 uses | 58% | 1% |
 
+The trial ran with two rules that have changed since, so the shares of one file and of several in the rows of `source` and of runs no longer hold. A name alone, or a path with a folder, that several files fit got one of them when that one lay beside the script or at the root. Such a use answers `ambiguous` now: 658 uses with a name alone and 3 with a folder, counted over these 34 projects and 14 more. Runs of `ruby`, `perl` and `php` were uses then: one use in those 48 projects, a Perl one. The rows have not been counted again. The row of `load` holds.
+
 Most of what is not known does not lie in the project: `./configure`, a program the script has just built, a file in a temporary folder. 105 of the answers the rules guess at were read by eye, 59 of `source` and 46 of runs. One was wrong, and four named the script itself, which steps 3 and 4 now refuse.
 
 ## The languages
@@ -79,7 +81,7 @@ The line of a use is the line its path starts on. The kind is `'import'`.
 | `# shellcheck source=x` above a `source` | the author names the file. It goes first, and the path in the command after it. `/dev/null` names nothing, and Runes reads the command as if the line were not there |
 | `./x`, `a/x`, `"$D/x"` as a command | a program or a script of the project, in any language |
 | `bash x`, also with `sh`, `dash`, `ash`, `ksh`, `mksh`, `zsh` | the first argument that is no option |
-| `python x.py`, `node x.mjs`, `ruby x.rb`, `perl x.pl`, `php x.php` | the first argument that is no option, when it ends as a file of that language does |
+| `python x.py`, `node x.mjs` | the first argument that is no option, when it ends as a file of that language does |
 | `install=x` in a `PKGBUILD` | the script of the package, beside the `PKGBUILD` |
 
 Words that run another command do not hide it: `builtin`, `command`, `exec`, `sudo`, `env`, `time`, `timeout`, `nohup`, `nice`, `xargs`, and `run` in bats. Neither does the folder of a system program, `/usr/bin/env bash x`.
@@ -142,19 +144,19 @@ The first step that answers ends the search. A file is found only under the exac
 
 1. **Outside.** A path that starts with `/` or `~`, or a path with a known start (`'script-file'`, `'script-root'`) that climbs out of the repository: `outside`. `../lib/x.sh` from an unknown folder is not outside: steps 3 and 4 read it.
 2. **The start is known** (`'script-file'`, `'script-root'`): that very file. When it is not there, `unfollowed`, and the search does not go on. The file is made by a build, or lies outside git.
-3. **One file in the project.** The path has a folder and a name, and exactly one file of the project ends in them: that file. Whoever starts the script from whatever folder, the shell can read no other file of the project. A path that starts with `../` is compared without it. When that file is the script itself, `unfollowed`.
-4. **One of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `cd` before it. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens.
-5. **Several files end in the path:** `ambiguous`, with all of them.
-6. **Nothing found:** `unfollowed`.
+3. **One file in the project.** The path has a folder and a name, and exactly one file of the project ends in them: that file. Whoever starts the script from whatever folder, the shell can read no other file of the project. A path that starts with `../` is compared without it, so `../x.sh` is a name alone. When that file is the script itself, `unfollowed`.
+4. **A name alone, in one of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `cd` before it. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens. **This step holds only while the project has one file of that name**, the script itself counted; with more, step 5 answers.
+5. **Several files** end in a path with a folder, or have the name of a name alone for `'script-process'`: `ambiguous`, with all of them. A file beside the script is not preferred.
+6. **Nothing found:** `unfollowed`. A name alone after an unknown start ends here, however many files have it.
 
 | In `app/a.sh` | The project holds | Answer |
 |---|---|---|
 | `. "$(dirname "$0")/../lib/x.sh"` | `lib/x.sh`, `two/lib/x.sh` | `lib/x.sh`, step 2 |
 | `. "$ROOT/lib/x.sh"` | `lib/x.sh`, `tools/x.sh` | `lib/x.sh`, step 3 |
 | `. "$ROOT/lib/x.sh"` | `one/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
-| `. ./lib/x.sh` | `app/lib/x.sh`, `two/lib/x.sh` | `app/lib/x.sh`, step 4 |
-| `. ./lib/x.sh` | `app/lib/x.sh`, `lib/x.sh` | `ambiguous`, step 4 |
-| `. common.sh` | `app/common.sh`, `two/common.sh` | `app/common.sh`, step 4 |
+| `. ./lib/x.sh` | `app/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
+| `. common.sh` | `app/common.sh` | `app/common.sh`, step 4 |
+| `. common.sh` | `app/common.sh`, `two/common.sh` | `ambiguous`, step 5 |
 | `. "$TMP/common.sh"` | `app/common.sh` | `unfollowed`: a name alone after an unknown start |
 | `./configure` | `third/configure` | `unfollowed`: a name alone is looked for in the two places and nowhere else |
 
@@ -198,7 +200,8 @@ A script declares no keys, so nothing has to be read before it. A consumer that 
 | `source=(…)` and `changelog=` of a `PKGBUILD` | patches and data, as for `cp` |
 | `bats_load_library`, `autoload` of zsh, `FPATH` of ksh | a name looked up in folders that the environment lists. In the sample only bats' own tests write the first one |
 | `source_env` and `source_up` of direnv | nobody in the sample writes them |
-| `source-path=` and `.shellcheckrc` of ShellCheck | the two places of step 4 already hold what they would add |
+| `source-path=` and `.shellcheckrc` of ShellCheck | one file that fits is found by steps 3 and 4 without them, and among several Runes does not choose by a folder |
+| runs of `ruby`, `perl` and `php` | one edge in 48 projects |
 | scripts named in `package.json`, a `Makefile`, a `Dockerfile` or a workflow | uses written in other languages. Each needs a reader that takes the script out of the text |
 | a script inside a string or a here-document | it can be put together from variables, and it often runs on another machine |
 | a list of variables and their folders from the consumer | step 3 answers most of them |
