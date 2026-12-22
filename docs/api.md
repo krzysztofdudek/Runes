@@ -149,6 +149,10 @@ To tell these, `ResolverDeps.resolvePathToFile` may carry the method `explainMis
 
 **Languages inside a component (not built yet).** `embeddedViews(path, content)` returns every piece of a Vue or Svelte component Runes can read, the scripts first and then each `<style>` element, as a list of `EmbeddedView`, which has the fields of `SfcScriptView`. `sfcScriptView` stays as it is.
 
+**HTML (not built yet).** `extractorForLanguage('html')` gives an extractor, so a consumer's graph gets edges from a page to the scripts, stylesheets, images and other files it loads. `embeddedViews` cuts a page into its scripts and styles as it cuts a component; the page itself is parsed as HTML beside them. Links to click are no uses. An address that only a server knows, and what a template of another tool includes, answer `unfollowed`. The rules are in [languages/html.md](languages/html.md). `callForm` gains the values `'page'`, `'page-base'` and `'page-module'`, and `'computed'` serves pages too.
+
+**Angular components (not built yet).** The TypeScript extractor gives a use for `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of a `@Component(…)` decorator, written from the folder of the component, with `./` added where the source leaves it out. Its `rev` says so. A consumer's graph can show new edges from a component to its template and its stylesheets.
+
 ## `@chrisdudek/runes/ast`
 
 `walk` and `closest` over syntax nodes, the parse cache, and the parser host over an injected `web-tree-sitter` runtime.
@@ -184,6 +188,8 @@ The grammar manifest and its recipe (`buildGrammars`, `verifyGrammarFiles`, `loa
 **TOML 1.1.** The TOML grammar reads TOML 1.1 and blanks after a line-ending backslash without an error, and `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` are TOML by their whole name. A file that had no error keeps its tree. What the grammar does not report, and what a damaged file loses, is in [languages/toml.md](languages/toml.md).
 
 **CSS and SCSS in the language table.** `LANGUAGES` gains `css` and `scss`, so `getLanguageForExtension('.css')`, which answered `null`, answers `'css'`, and the manifest pins 25 grammars. A consumer that ships its own list of grammars adds both before it reads stylesheets ([languages/stylesheets.md](languages/stylesheets.md), "What a consumer does").
+
+**HTML in the language table (not built yet).** `LANGUAGES` gains `html` with the endings `.html` and `.htm`, so `getLanguageForExtension('.html')`, which answered `null`, answers `'html'`, and the manifest pins one grammar more. Its trees must be read from the start: `parser.parse(text, oldTree)` throws with this grammar ([languages/html.md](languages/html.md)).
 
 | Export | Kind | Consumers |
 |---|---|---|
