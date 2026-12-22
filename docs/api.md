@@ -181,6 +181,8 @@ The grammar manifest and its recipe (`buildGrammars`, `verifyGrammarFiles`, `loa
 
 **Looser JSON.** The JSON grammar reads a comma after the last entry and an exponent with a plus without an error, `commentTypes` of `json` names `comment`, and `.jsonc`, further endings and files known by their whole name (`bun.lock`, `.swcrc`) are JSON. `LanguageDef` gains the optional field `fileNames`, the whole names a language owns; `grammarExtensionForPath` answers the first extension of that language for them. Which files, what is no longer reported and what stays out is in [languages/json.md](languages/json.md).
 
+**TOML 1.1.** The TOML grammar reads TOML 1.1 and blanks after a line-ending backslash without an error, and `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` are TOML by their whole name. A file that had no error keeps its tree. What the grammar does not report, and what a damaged file loses, is in [languages/toml.md](languages/toml.md).
+
 **CSS and SCSS in the language table (not built yet).** `LANGUAGES` gains `css` and `scss`, so `getLanguageForExtension('.css')`, which answered `null`, answers `'css'`, and the manifest pins 25 grammars. A consumer that ships its own list of grammars adds both before it reads stylesheets ([languages/stylesheets.md](languages/stylesheets.md), "What a consumer does").
 
 | Export | Kind | Consumers |

@@ -8,6 +8,10 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 - **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
 - **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
+- **A marker in a JSON comment now counts.** A tool that looks for a marker in comments, such as a waiver, ignored it in a `.json` file and now applies it. Search your JSON files for such markers before you upgrade.
+- **TOML 1.1 is no longer an error.** Inline tables over several lines or with a trailing comma, times without seconds, `\e` and `\xHH` read cleanly, also in a file for a tool that knows 1.0 alone. A check that relied on the error asks that tool.
+- **More files are TOML.** `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` had no language. A check that runs on every TOML file now gets them too.
+- **A damaged TOML file may lose more.** A `{` nobody closed no longer ends with its line, so the tree can lose the tables after it. A check that looks for something missing asks for an error first.
 
 ### Added
 
@@ -17,6 +21,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 ### Fixed
 
 - A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
+- Spaces or tabs after a line-ending `\` in a `"""` TOML string are valid and no longer give an error.
 
 ## [1.2.0] - 2026-11-17
 
