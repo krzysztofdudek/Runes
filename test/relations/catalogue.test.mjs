@@ -13,7 +13,7 @@ const cases = listCases();
 const PER_LANGUAGE = {
   c: 8,
   cpp: 32,
-  css: 42,
+  css: 60,
   csharp: 320,
   go: 25,
   html: 0,
