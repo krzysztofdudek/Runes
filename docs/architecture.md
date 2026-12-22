@@ -111,13 +111,14 @@ Three older files cross the line between reader and resolver. `ruby.mts` uses `r
 
 A list holds what the code uses today, and what this page and [languages/stylesheets.md](languages/stylesheets.md) give to the files that are not built yet. A type without a list holds files whose uses Lawcheck does not read, or `dist/`, which the compiler writes.
 
-Two types gather others and pass their rules on to them: `source` holds everything in `src/` but the recipe, and `relations`, inside it, holds `src/relations/` but the two files that read the disk. No file stops at either; `known-part` refuses one that does. A file of `test/`, `scripts/` or `tools/` without a type is refused by Lawcheck itself (`required`).
+Two types gather others and pass their rules on to them: `source` holds everything in `src/` but the recipe, and `relations`, inside it, holds `src/relations/` but the two files that read the disk. No file stops at either; `known-part` refuses one that does. A file of JavaScript or TypeScript in `scripts/` or `tools/` without a type, whatever its ending, is refused by Lawcheck itself (`required`).
 
 | Type | Files | Why it stands apart |
 |---|---|---|
 | `source` | `src/` without the recipe | gathers the types that share its rules |
 | `version` | `src/version.mts` | every subpath takes it, and it takes nothing |
-| `grammars` | `src/grammars/` without the recipe | a consumer that vendors `dist/grammars` takes nothing else with it but the version |
+| `grammars` | `src/grammars/` without the recipe and the index | a consumer that vendors `dist/grammars` takes nothing else with it but the version |
+| `grammars-index` | `src/grammars/index.mts` | the public names. It hands on the recipe too, so `src/ast/` may not use it, or it would reach the recipe that way |
 | `grammar-build` | `src/grammars/build.mts` | the one file that downloads. `src/ast/` may not use it, or a parser would bring the network along |
 | `ast` | `src/ast/` | a tree without the relations |
 | `relations` | `src/relations/` without `file-view.mts` and `exact-case.mts` | gathers the types that never touch the disk |
@@ -158,10 +159,10 @@ A list of types says which part uses which. These rules hold what a list cannot 
 | Rule | Holds | On | What breaks without it |
 |---|---|---|---|
 | `known-part` | a file belongs to a type of its own, and not only to one that gathers others | `source`, `relations` | a file of no known kind has no list, so it may use anything |
-| `built-ins-only` | a file loads Node's own modules and files of the repository, and `web-tree-sitter` only by `import type` | `source`, `grammar-build` | a consumer installs nothing beside Runes, so another package is missing there |
-| `no-disk` | no file loads `node:fs`, in any form of loading | `relations` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
-| `no-network` | no file loads a network module or calls `fetch` or `WebSocket` | `source` | the promise in the README, no network at run time |
-| `no-program` | no file loads `node:child_process` | `version`, `grammars`, `ast`, `file-source`, `relations`, `cli` | reading code would start a program on the consumer's machine |
+| `built-ins-only` | a file loads Node's own modules and files of the repository, and `web-tree-sitter` only by `import type` | `source`, `grammar-build`, `vendor-tool` | a consumer installs nothing beside Runes, so another package is missing there |
+| `no-disk` | no file loads `node:fs`, in any form of loading, or uses `createRequire`, which looks for packages on the disk | `relations` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
+| `no-network` | no file loads a network module or names `fetch` or `WebSocket`, called or handed on | `source` | the promise in the README, no network at run time |
+| `no-program` | no file loads `node:child_process` or `node:cluster` | `version`, `grammars`, `grammars-index`, `ast`, `file-source`, `relations`, `cli` | reading code would start a program on the consumer's machine |
 | `no-tree` | no import of `web-tree-sitter`, a type included | `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-package`, `style-project` | an answer about a path could not be tested without a parser |
 | `languages-apart` | in `extractors/`, a file uses only files of its own language, by the first word of its name, and what several share | `reader`, `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-package`, `style-project` | a fix in one language would move the edges of another |
 | `resolver-languages` | the resolver takes `csharp`, `csharp-reach`, `csharp-resolve`, `java-resolve` and `ruby-resolve` from `extractors/`, and no other language | `resolver` | a new language would be spread over the resolver |
@@ -174,6 +175,7 @@ A list of types says which part uses which. These rules hold what a list cannot 
 What the law does not hold:
 
 - That an extractor takes only the type of `symbol-table.mts`. A list does not tell a type from a value.
-- A module or a file named by a variable, and `fetch` under another name. Both are seen in review.
+- A module or a file named by a variable, and `fetch` unpacked from `globalThis`. Both are seen in review.
+- That a resolver takes its files from its caller. `typescript-resolve.mts`, `csharp-project.mts` and `csharp-reach.mts` make a view of the disk with `diskFileView` when the caller gives none, and the law does not stop another file from doing the same.
 - That a stylesheet's resolver leaves a build tool's configuration to `style-project.mts`. The law keeps `settings` from it, and cannot see it read the file through its `FileSource`.
 - That a file does what its type says. `lawcheck explain` prints the sentence, and a person or an agent reads it.

@@ -3,7 +3,7 @@ lawcheck: 0.1.0
 # docs/architecture.md, section "The law", says why each type and rule of this file is there.
 # `npm run law` checks it and plants the mistakes they must catch.
 
-required: ["src/**/*.mts", "{test,scripts,tools}/**/*.mjs"]
+required: ["{src,test,scripts,tools}/**/*.{js,cjs,mjs,ts,cts,mts}"]
 
 rules:
   known-part:
@@ -33,7 +33,7 @@ types:
     may_use: [grammars]
   source:
     about: All else that ships; each has a kind below.
-    paths: ["src/**/*.mts", "!src/grammars/build.mts"]
+    paths: ["src/**/*.{js,cjs,mjs,ts,cts,mts}", "!src/grammars/build.mts"]
     rules: [known-part, built-ins-only, no-network]
     types:
       version:
@@ -43,7 +43,12 @@ types:
         may_use: []
       grammars:
         about: The language table, the manifest and installed packages.
-        paths: ["src/grammars/*.mts"]
+        paths: ["src/grammars/*.mts", "!src/grammars/index.mts"]
+        rules: [no-program]
+        may_use: [grammars, version]
+      grammars-index:
+        about: The names a consumer imports, the recipe's too.
+        paths: ["src/grammars/index.mts"]
         rules: [no-program]
         may_use: [grammars, grammar-build, version]
       ast:
@@ -175,6 +180,7 @@ types:
   vendor-tool:
     about: The vendoring tool, copied as it stands.
     paths: ["tools/*.mjs"]
+    rules: [built-ins-only]
     may_use: []
   project-file:
     about: How the package is built and checked.
