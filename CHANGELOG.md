@@ -7,6 +7,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 ### Before you upgrade
 
 - **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath`, a setuptools `packages` list or `find` with no directory, or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
+- **Python edges go away where only the code itself puts `src/` on the path.** In a project whose setuptools settings no longer lead to `src/`, a file that calls `sys.path.append("src")` loses the edges 1.2.0 guessed. Add `pythonpath = ["src"]` to the project's pytest settings to get them back.
 - **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
 - **Imports such as `node:fs`, `bun:test` or `https://…` are uses now.** 1.2.0 gave none; each answers `outside` in `classifyUse`, so a count or a list of the uses that leave the repository grows a lot.
 - **An import with a scheme can be an edge or an unfollowed use.** Where a tsconfig `paths` entry or a bundler alias names a file for `virtual:icons` or `node:fs`, that file is bound. A name such as `virtual:pwa` that a `.d.ts` file of the repository declares answers `unfollowed`, and so does a Windows path such as `C:/lib/x.js`. 1.2.0 gave no use for any of them.

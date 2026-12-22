@@ -83,15 +83,25 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
             return own === undefined || own.root === root;
         });
     };
+    // Whether a project of the discovered root `root` installs `file` from it, or says nothing of what it installs.
+    const installed = (root, file) => discovered().installs.get(root).some((has) => has === undefined || has(path.posix.relative(root, file)));
+    // Whether every project of the root `root` says what it installs from it.
+    const listsInstalled = (root) => discovered().installs.get(root)?.every((has) => has !== undefined) === true;
+    // The files found at such a root.
+    const listed = new Set();
     // `probeRoot` at a discovered root, which holds nothing where every project of the root leaves the file it finds out of what it installs.
     const probeDiscovered = (root, modulePath, parentPath, into) => {
         const hit = emptyMatches();
         probeRoot(root, modulePath, parentPath, ctx, hit);
-        const installed = (file) => discovered().installs.get(root).some((has) => has === undefined || has(path.posix.relative(root, file)));
-        for (const kind of MATCH_KINDS)
-            for (const file of hit[kind])
-                if (installed(file))
-                    into[kind].add(file);
+        for (const kind of MATCH_KINDS) {
+            for (const file of hit[kind]) {
+                if (!installed(root, file))
+                    continue;
+                into[kind].add(file);
+                if (listsInstalled(root))
+                    listed.add(file);
+            }
+        }
     };
     // The roots of the fixture projects whose directory holds `dir`, which serve its imports beside the usable roots.
     const fixtureRootsFor = (dir) => discovered().fixtures.flatMap((f) => (dir === f.dir || dir.startsWith(`${f.dir}/`) ? f.usable : []));
@@ -124,7 +134,7 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
     };
     const below = new Map();
     const belowPackage = new Map();
-    const belowSource = new Map();
+    const sourceRootsAbove = new Map();
     const fromTool = new Map();
     const underDiscovered = new Map();
     const fromPytest = new Map();
@@ -144,6 +154,8 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
         unsearched: (dir) => discovered().unsearched.has(dir),
         unclearAt,
         probeDiscovered,
+        listsInstalled,
+        isListed: (file) => listed.has(file),
         namedRoots: (ownDir, modulePath) => [...discovered().usable, ...fixtureRootsFor(ownDir)].filter((root) => discovered().named.has(root) && serves(root, modulePath)),
         isExcluded: isExcluded ?? (() => false),
         insideRegularPackage: insidePackage,
@@ -158,13 +170,14 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
             }
             return isBelow;
         },
-        belowSourceRoot: (dir) => {
-            let isBelow = belowSource.get(dir);
-            if (isBelow === undefined) {
-                isBelow = properAncestors(dir).some((ancestor) => discovered().all.has(ancestor));
-                belowSource.set(dir, isBelow);
+        // A root whose projects leave `file` out of what they install is no source root of it.
+        belowSourceRoot: (dir, file) => {
+            let above = sourceRootsAbove.get(dir);
+            if (above === undefined) {
+                above = properAncestors(dir).filter((ancestor) => discovered().all.has(ancestor));
+                sourceRootsAbove.set(dir, above);
             }
-            return isBelow;
+            return above.some((root) => installed(root, file));
         },
         belowPackageRoot: (dir) => {
             let isBelow = belowPackage.get(dir);
@@ -283,15 +296,20 @@ function absoluteMatches(specifier, fromFile, ctx) {
     for (const dir of ancestorDirs(ownDir)) {
         if (!ancestorIsRoot(dir, ownDir, stdlibName, ctx, runRoots) || ctx.insideRegularPackage(dir))
             continue;
-        if (dir === ownParent || !ctx.unclearAt(dir, segments[0]))
+        // The files of a package that a project leaves out of what it installs do not get the installed package of the same name.
+        const namesake = ctx.unclearAt(dir, segments[0]) || (runRoots.selfParent !== undefined && ctx.listsInstalled(dir));
+        if (dir === ownParent || !namesake)
             probeRoot(dir, modulePath, parentPath, ctx, found);
     }
     if (!stdlibName) {
         // A discovered root that is also an ancestor root adds the same file of the same kind again: the sets keep one.
         const under = ctx.matchesUnderDiscoveredRoots(segments, modulePath, parentPath, ownDir);
+        // A file finds its own project and its own package before what a project with a setuptools list or `find` installs from beside a `src/`: several services of one repository may each call their package `src`. Between other projects, a module two of them hold still binds no file.
+        const own = ownParent !== undefined || found.exact.size > 0 || found.parentModules.size > 0;
         for (const kind of MATCH_KINDS)
             for (const file of under[kind])
-                found[kind].add(file);
+                if (!own || !ctx.isListed(file))
+                    found[kind].add(file);
     }
     const answer = strongest(found);
     const onPytestPath = stdlibName ? [] : ctx.pytestRoots(ownDir);
@@ -361,7 +379,7 @@ function runtimeRoots(top, fromFile, ownDir, stdlibName, ctx) {
         basedir = dir;
     }
     const parent = stdlibName ? undefined : ownPackageParent(top, ownDir, ctx);
-    const selfParent = parent !== undefined && !ctx.belowSourceRoot(parent) ? parent : undefined;
+    const selfParent = parent !== undefined && !ctx.belowSourceRoot(parent, toPosix(fromFile)) ? parent : undefined;
     return { basedir, selfParent };
 }
 /** The directory above the top-most regular package that holds `ownDir`, when that package is called `top`. */

@@ -173,6 +173,9 @@ describe('MATRIX — a file whose lines end with a lone CR reports the line an e
   it('python-config-root-setuptools-backend-path-one-own-file-edge', () => runCase('python-config-root-setuptools-backend-path-one-own-file-edge'));
   it('python-config-root-setuptools-backend-path-one-elsewhere-silence', () => runCase('python-config-root-setuptools-backend-path-one-elsewhere-silence'));
   it('python-config-root-setuptools-setup-py-both-silence', () => runCase('python-config-root-setuptools-setup-py-both-silence'));
+  it('python-config-root-setuptools-services-share-src-edge', () => runCase('python-config-root-setuptools-services-share-src-edge'));
+  it('python-config-root-setuptools-services-share-src-neighbour-silence', () => runCase('python-config-root-setuptools-services-share-src-neighbour-silence'));
+  it('python-config-root-setuptools-left-out-package-own-import-edge', () => runCase('python-config-root-setuptools-left-out-package-own-import-edge'));
   it('python-config-root-pytest-pythonpath-namespace-across-distributions-edge', () => runCase('python-config-root-pytest-pythonpath-namespace-across-distributions-edge'));
   it('python-config-root-pytest-pythonpath-parent-dir-edge', () => runCase('python-config-root-pytest-pythonpath-parent-dir-edge'));
   it('python-config-root-pytest-pythonpath-shell-words-edge', () => runCase('python-config-root-pytest-pythonpath-shell-words-edge'));

@@ -707,6 +707,31 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     expect([tested('pkg'), tested('other')]).toEqual([undefined, 'app/lib/pkg/m.py']);
   });
 
+  it('a file finds its own project and its own package before what setuptools installs from another', () => {
+    const told = '[tool.setuptools]\npackages = ["src"]\n';
+    const pkg = (dir, files) => Object.fromEntries(['__init__', ...files].map((f) => [`${dir}/${f}.py`, '']));
+    const contents = {
+      'one/pyproject.toml': told, 'one/run.py': '', ...pkg('one/src', ['config', 'main']), 'two/pyproject.toml': told, 'two/run.py': '', ...pkg('two/src', ['config', 'main', 'extra']),
+      // No manifest: a service nobody packages, whose package is called src too.
+      ...pkg('jobs/three/src', ['config', 'main']), 'app/main.py': '',
+      // Two copies of a package, of which the list names the one beside src/.
+      'svc/pyproject.toml': '[tool.setuptools]\npackages = ["shop"]\n', ...pkg('svc/shop', ['m']), ...pkg('svc/src/shop', ['m', 'n']), ...pkg('svc/src/other', ['m', 'n']), ...pkg('svc/tools/kit', ['m', 'n']),
+    };
+    const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    const answer = (specifier, from) => resolve(specifier, from, 'python');
+    expect(answer('src.config', 'one/run.py')).toBe('one/src/config.py');
+    expect(answer('src.config', 'one/src/main.py')).toBe('one/src/config.py');
+    expect(answer('src.config', 'two/src/main.py')).toBe('two/src/config.py');
+    // Its own package, which has no such module: the name may be one its `__init__.py` holds.
+    expect(answer('src.extra', 'jobs/three/src/main.py')).toBe('jobs/three/src/__init__.py');
+    expect(answer('src.config', 'app/main.py')).toBeUndefined();
+    expect(answer('src.extra', 'app/main.py')).toBe('two/src/extra.py');
+    expect(answer('other.m', 'svc/src/other/n.py')).toBe('svc/src/other/m.py');
+    expect(answer('kit.m', 'svc/tools/kit/n.py')).toBe('svc/tools/kit/m.py');
+    expect(answer('shop.m', 'svc/src/shop/n.py')).toBe('svc/src/shop/m.py');
+    expect(answer('shop.m', 'app/main.py')).toBe('svc/shop/m.py');
+  });
+
   it('the manifest reader gives each named root relative to the manifest, and nothing for setup.py or a file it cannot read', () => {
     expect(pythonManifestRoots('pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib", "./py/", "a/../b", "."]\n[tool.hatch.build.targets.wheel]\npackages = ["pkg", "src/x/"]\n')).toEqual(['lib', 'py', 'b', '.', '.', 'src']);
     expect(pythonManifestRoots('pyproject.toml', '[tool.poetry]\npackages = [{ include = "a" }, { include = "b", from = "lib" }]\n')).toEqual(['.', 'lib']);
