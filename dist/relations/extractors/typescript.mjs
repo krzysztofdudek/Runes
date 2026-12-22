@@ -117,6 +117,42 @@ function isJestChain(node, chains) {
         chains.set(call.id, answer);
     return answer;
 }
+// The nodes a decorator of a class stands in: the class, or the `export` it is written before. In a class the reader could not read whole it stands in an ERROR node.
+const HOLDS_CLASS_DECORATOR = new Set(['class_declaration', 'abstract_class_declaration', 'class', 'export_statement', 'ERROR']);
+/** The literals a `@Component(…)` decorator of a class names its template and stylesheets with: `templateUrl` and `styleUrl`, and each entry of a `styleUrls` array, among the keys of the first argument itself. The decorator is known by the name of the call alone, so Stencil's counts as Angular's does. */
+function componentFiles(decorator) {
+    const call = decorator.namedChildren.find((c) => c !== null && c.type !== 'comment');
+    if (call === null || call === undefined || call.type !== 'call_expression')
+        return [];
+    const fn = call.childForFieldName('function');
+    if (fn === null || fn.type !== 'identifier' || fn.text !== 'Component')
+        return [];
+    const object = argumentAt(call, 0);
+    if (object === null || object.type !== 'object')
+        return [];
+    // A key written twice holds its last value.
+    const values = new Map();
+    for (const pair of object.namedChildren) {
+        if (pair === null || pair.type !== 'pair')
+            continue;
+        const key = pair.childForFieldName('key');
+        const value = pair.childForFieldName('value');
+        if (key === null || value === null)
+            continue;
+        const name = key.type === 'property_identifier' ? key.text : specifierFromStringNode(key);
+        if (name !== undefined)
+            values.set(name, value);
+    }
+    const list = values.get('styleUrls');
+    const listed = list?.type === 'array' ? list.namedChildren.filter((c) => c !== null) : [];
+    return [values.get('templateUrl'), values.get('styleUrl'), ...listed].filter((c) => c !== undefined);
+}
+/** A literal that addresses a file from the file that writes it, as the specifier of a `new-url` use: `./` is added where the address starts with neither `.` nor `/`. None for a scheme, `//`, or a query or a fragment alone. */
+function relativeAddress(address) {
+    if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//'))
+        return undefined;
+    return address.startsWith('.') || address.startsWith('/') ? address : `./${address}`;
+}
 /** True for the expression `import.meta.url`. */
 function isImportMetaUrl(node) {
     if (node === null || node.type !== 'member_expression')
@@ -356,7 +392,7 @@ function uses(file) {
     const inModuleFile = isModuleFile(file.tree.rootNode);
     // Whether a node lies in a type, carried down the walk: an import('x') there is an import type, which TypeScript resolves by the format of its file as an import statement is, not a dynamic import() call.
     const typeSide = new Set();
-    walkScoped(file.tree.rootNode, false, (node, inheritedInType) => {
+    walkScoped(file.tree.rootNode, false, (node, inheritedInType, parent) => {
         const inType = inheritedInType || typeSide.has(node.id);
         if (TYPE_ON_THE_RIGHT.has(node.type))
             for (const c of node.namedChildren.slice(1))
@@ -426,9 +462,14 @@ function uses(file) {
                 // What a URL drops: tabs and line ends anywhere, control characters and spaces at the two ends, and no other white space.
                 const address = specifierFromCallArg(first)?.replace(/[\t\n\r]/g, '').replace(/^[\0- ]+|[\0- ]+$/g, '');
                 // A query or a fragment alone is the file itself.
-                if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//'))
-                    break;
-                emit(address.startsWith('.') || address.startsWith('/') ? address : `./${address}`, node, 'new-url');
+                emit(relativeAddress(address), node, 'new-url');
+                break;
+            }
+            case 'decorator': {
+                // Angular reads the file at the address, from the folder of the component, and tries no ending: the call form of `new URL`, which resolves the same way.
+                if (HOLDS_CLASS_DECORATOR.has(parent()?.type ?? ''))
+                    for (const literal of componentFiles(node))
+                        emit(relativeAddress(specifierFromCallArg(literal)), literal, 'new-url');
                 break;
             }
             default:
@@ -488,10 +529,11 @@ export const typescriptExtractor = {
     // import(), `import type = require`) and a module augmentation names its module.
     // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
     // `new URL(…, import.meta.url)`; ERROR-region recovery.
+    // rev 13: `templateUrl`, `styleUrl` and the strings of `styleUrls` of a `@Component(…)` decorator of a class give uses with the call form `new-url`.
     // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use; any other specifier written with an escape is its whole value.
     // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
     // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.
-    rev: 12,
+    rev: 13,
     declarations,
     uses,
 };

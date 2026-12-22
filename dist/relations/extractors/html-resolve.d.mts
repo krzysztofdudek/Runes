@@ -18,5 +18,5 @@ export interface PageResolveDeps {
     /** The files an address may name, each under its exact case. A file the caller excludes is not among them. */
     files: FileSource;
 }
-/** The file an address of a page names. */
-export declare function resolvePageAddress(_use: PageUse, _deps: PageResolveDeps): PageAnswer;
+/** The file an address of a page names. The start of the site and `<base href>` are not followed, so such an address is `unfollowed`. */
+export declare function resolvePageAddress(use: PageUse, deps: PageResolveDeps): PageAnswer;
