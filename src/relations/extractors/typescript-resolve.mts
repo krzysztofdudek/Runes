@@ -141,7 +141,7 @@ function explainBare(spec: string, from: string, deps: TsResolveDeps, aliases: b
   return 'outside';
 }
 
-// A scheme a runtime or a loader reads itself: no configuration or declaration of the repository makes it a place of it.
+// A scheme a runtime or a loader reads itself: a specifier with one that no `paths` entry or alias gave a file leaves the repository.
 const RUNTIME_SCHEME = /^(?:node|bun|npm|jsr|https?|data|file):/i;
 // Any scheme; two characters at least, so a Windows drive is none.
 const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
@@ -267,7 +267,6 @@ function resolveBare(
   callForm: TsCallForm | undefined,
   aliases: boolean,
 ): string | undefined {
-  if (RUNTIME_SCHEME.test(spec)) return undefined;
   // A bundler applies its aliases to the specifier as written, not to the target a `#` import maps it to.
   const packages = (): string | undefined => {
     const aliased = aliases ? deps.bundlerAlias?.(spec, from) : undefined;

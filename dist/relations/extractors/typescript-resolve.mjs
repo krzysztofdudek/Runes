@@ -140,7 +140,7 @@ function explainBare(spec, from, deps, aliases) {
         return 'unfollowed';
     return 'outside';
 }
-// A scheme a runtime or a loader reads itself: no configuration or declaration of the repository makes it a place of it.
+// A scheme a runtime or a loader reads itself: a specifier with one that no `paths` entry or alias gave a file leaves the repository.
 const RUNTIME_SCHEME = /^(?:node|bun|npm|jsr|https?|data|file):/i;
 // Any scheme; two characters at least, so a Windows drive is none.
 const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
@@ -167,8 +167,6 @@ function addressedPath(address, from) {
 /** What {@link TsResolveDeps.sourceOfOutput} answers when the tsconfigs of a package map an entry to different sources. */
 export const SOURCES_DISAGREE = Symbol('sources disagree');
 function resolveBare(spec, from, lookup, plain, deps, callForm, aliases) {
-    if (RUNTIME_SCHEME.test(spec))
-        return undefined;
     // A bundler applies its aliases to the specifier as written, not to the target a `#` import maps it to.
     const packages = () => {
         const aliased = aliases ? deps.bundlerAlias?.(spec, from) : undefined;

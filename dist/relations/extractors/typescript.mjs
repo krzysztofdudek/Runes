@@ -3,16 +3,30 @@ import { walk } from '../../ast/walk.mjs';
 import { lineReader } from './lines.mjs';
 import { walkScoped } from './scope-walk.mjs';
 import { single } from './types.mjs';
-/** Strip the surrounding quotes from a `string` node by reading its `string_fragment` child. */
-function specifierFromStringNode(stringNode) {
-    if (stringNode === null || stringNode.type !== 'string')
-        return undefined;
-    for (const child of stringNode.namedChildren) {
-        if (child !== null && child.type === 'string_fragment')
-            return child.text;
+const ESCAPED = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0', '\n': '', '\r': '', '\u2028': '', '\u2029': '' };
+/** The character an escape sequence of a literal stands for; none for a line continuation. */
+function unescaped(sequence) {
+    const code = /^\\(?:x|u\{?)([0-9a-f]+)\}?$/i.exec(sequence);
+    if (code !== null) {
+        const point = parseInt(code[1], 16);
+        return point > 0x10ffff ? sequence : String.fromCodePoint(point);
     }
-    // Empty string literal ('') has no string_fragment child.
-    return '';
+    return ESCAPED[sequence[1]] ?? sequence.slice(1);
+}
+/** The value of a `string` node or of a `template_string` with no substitution: the grammar splits it at each escape. */
+function literalValue(literal) {
+    let value = '';
+    for (const child of literal.namedChildren) {
+        if (child?.type === 'string_fragment')
+            value += child.text;
+        else if (child?.type === 'escape_sequence')
+            value += unescaped(child.text);
+    }
+    return value;
+}
+/** The value of a `string` node, or undefined for any other. */
+function specifierFromStringNode(stringNode) {
+    return stringNode === null || stringNode.type !== 'string' ? undefined : literalValue(stringNode);
 }
 /** Read the specifier from a node that carries a `source` field (import/export/import_require_clause). */
 function specifierFromSource(node) {
@@ -30,17 +44,10 @@ function specifierFromCallArg(arg) {
         return specifierFromStringNode(arg);
     if (arg.type !== 'template_string')
         return undefined;
-    let fragment;
-    for (const child of arg.namedChildren) {
-        if (child === null)
-            continue;
-        if (child.type === 'template_substitution')
-            return undefined; // interpolated → non-static
-        if (child.type === 'string_fragment')
-            fragment = child.text;
-    }
-    // Empty template (``) has no string_fragment → ''. emit() ignores ''.
-    return fragment ?? '';
+    if (arg.namedChildren.some((child) => child?.type === 'template_substitution'))
+        return undefined; // interpolated → non-static
+    // Empty template (``) → ''. emit() ignores ''.
+    return literalValue(arg);
 }
 /** A string with a URL scheme (`https://…`, `data:…`): as the address of a `new URL`, no path from the file that writes it. */
 const URL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
@@ -413,10 +420,11 @@ function uses(file) {
                 if (!isImportMetaUrl(argumentAt(node, 1)))
                     break;
                 const first = argumentAt(node, 0);
-                // The fragments of a literal with an escape are only parts of the address.
+                // A URL reads an escaped backslash as a slash, so a literal with an escape is not read.
                 if (first === null || first.namedChildren.some((c) => c?.type === 'escape_sequence'))
                     break;
-                const address = specifierFromCallArg(first)?.replace(/[\t\n\r]/g, '').trim();
+                // What a URL drops: tabs and line ends anywhere, control characters and spaces at the two ends, and no other white space.
+                const address = specifierFromCallArg(first)?.replace(/[\t\n\r]/g, '').replace(/^[\0- ]+|[\0- ]+$/g, '');
                 // A query or a fragment alone is the file itself.
                 if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//'))
                     break;
@@ -480,7 +488,7 @@ export const typescriptExtractor = {
     // import(), `import type = require`) and a module augmentation names its module.
     // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
     // `new URL(…, import.meta.url)`; ERROR-region recovery.
-    // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use.
+    // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use; any other specifier written with an escape is its whole value.
     // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
     // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.
     rev: 12,

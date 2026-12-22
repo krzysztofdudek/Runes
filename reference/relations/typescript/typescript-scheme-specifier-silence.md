@@ -8,7 +8,7 @@ cites: "RFC 3986 scheme; Node `node:` imports; Deno and Bun `npm:`, `jsr:`, `bun
 
 ## Rule
 
-A specifier with a URL scheme names nothing of the repository, whatever `baseUrl` or a catch-all `paths` entry holds under that name.
+A specifier with a URL scheme names nothing of the repository unless an alias or a `paths` entry gives it a file. A file of the same name without the scheme is none.
 
 ## Files
 

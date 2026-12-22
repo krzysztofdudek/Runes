@@ -26,11 +26,17 @@ describe('a specifier with a URL scheme', () => {
     expect(forms.map((h) => h.specifier)).toEqual(['node:fs', 'node:fs', 'node:fs', 'node:fs', 'node:fs']);
   });
 
+  it('gives a name written with escapes whole, never a part of it', async () => {
+    const names = async (code) => (await usesOf(code)).map((h) => h.specifier);
+    expect(await names("import('data:text/javascript,f(\\'x\\')');\nimport '\\x6eode:\\u0066\\u{73}';\nrequire('C:\\\\lib\\\\x.js');")).toEqual(["data:text/javascript,f('x')", 'node:fs', 'C:\\lib\\x.js']);
+    expect(await names('import(`data:text/javascript,a\\n./x.js`);')).toEqual(['data:text/javascript,a\n./x.js']);
+    expect(await names("import './x\\u002ejs';\nimport './a\\\nb.js';")).toEqual(['./x.js', './ab.js']);
+  });
+
   it('leaves the repository, whatever its baseUrl, catch-all paths and unreadable bundler config say', () => {
     const r = resolverOf({
       'tsconfig.json': '{ "compilerOptions": { "baseUrl": ".", "paths": { "*": ["./types/*"] } } }',
       'vite.config.ts': 'export default { resolve: { alias: makeAliases() } };',
-      'types/node:fs.ts': '',
       'node:fs.ts': '',
       'src/a/use.ts': '',
     });
@@ -42,7 +48,7 @@ describe('a specifier with a URL scheme', () => {
   it('is what a configuration or a declaration of the repository makes it, where the scheme is none a runtime reads', () => {
     const r = resolverOf({
       'package.json': '{ "name": "app" }',
-      'vite.config.ts': "import path from 'node:path';\nexport default { resolve: { alias: { 'virtual:icons': path.resolve(__dirname, 'src/icons.ts'), '@:x': '/src/x.ts', 'node:fs': '/src/x.ts' } } };",
+      'vite.config.ts': "import path from 'node:path';\nexport default { resolve: { alias: { 'virtual:icons': path.resolve(__dirname, 'src/icons.ts'), '@:x': '/src/x.ts' } } };",
       'src/icons.ts': '',
       'src/x.ts': '',
       'src/env.d.ts': "declare module 'virtual:pwa' { export const a: number; }\ndeclare module 'gen:*';\ndeclare module 'node:sqlite';\n",
@@ -50,11 +56,18 @@ describe('a specifier with a URL scheme', () => {
     });
     expect(answer(r, 'virtual:icons')).toBe('src/icons.ts');
     expect(answer(r, '@:x')).toBe('src/x.ts');
-    expect(answer(r, 'node:fs')).toBe('outside');
     expect(answer(r, 'virtual:pwa')).toBe('unfollowed');
     expect(answer(r, 'gen:routes')).toBe('unfollowed');
     expect(answer(r, 'virtual:other')).toBe('outside');
     expect(answer(r, 'node:sqlite')).toBe('outside');
+  });
+
+  it('is the file a paths entry or an alias names for it, also where a runtime reads the scheme, and leaves the repository where that entry names none', () => {
+    const files = { 'package.json': '{ "name": "app" }', 'src/fs.ts': '', 'src/zod.ts': '', 'vendor/std/a.ts': '', 'src/a/use.ts': '' };
+    const paths = resolverOf({ ...files, 'tsconfig.json': '{ "compilerOptions": { "paths": { "node:fs": ["./src/fs.ts"], "npm:zod": ["./src/zod.ts"], "https://deno.land/*": ["./vendor/*"], "bun:test": ["./src/gone.ts"] } } }' });
+    expect(['node:fs', 'npm:zod', 'https://deno.land/std/a.ts', 'https://deno.land/std/b.ts', 'bun:test', 'node:path'].map((s) => answer(paths, s))).toEqual(['src/fs.ts', 'src/zod.ts', 'vendor/std/a.ts', 'outside', 'outside', 'outside']);
+    const alias = resolverOf({ ...files, 'vite.config.ts': "export default { resolve: { alias: [{ find: 'node:fs', replacement: '/src/fs.ts' }, { find: 'node:buffer', replacement: 'buffer' }, { find: 'bun:test', replacement: '/src/gone.ts' }] } };" });
+    expect(['node:fs', 'node:buffer', 'bun:test', 'node:path'].map((s) => answer(alias, s))).toEqual(['src/fs.ts', 'outside', 'outside', 'outside']);
   });
 
   it('is not a Windows drive', () => {
@@ -66,9 +79,9 @@ describe('a specifier with a URL scheme', () => {
 
 describe('new URL(…, import.meta.url)', () => {
   it('carries the call form new-url, a bare name made relative, and reads none from an address it cannot read whole or that names the file itself', async () => {
-    const code = ['pkg', './a.js?raw#x', '?q', '#h', '', 'https://x.dev/', '//host/x', './a\\u0041.js', '  b.js '].map((a) => `new URL('${a}', import.meta.url);`).join('\n');
+    const code = ['pkg', './a.js?raw#x', '?q', '#h', '', 'https://x.dev/', '//host/x', './a\\u0041.js', '  b.js ', '\u00a0c.js'].map((a) => `new URL('${a}', import.meta.url);`).join('\n');
     expect(await usesOf(`${code}\nnew Worker(new URL('./w.js', import.meta.url));`)).toEqual(
-      ['./pkg', './a.js?raw#x', './b.js', './w.js'].map((specifier) => ({ kind: 'path', specifier, callForm: 'new-url' })),
+      ['./pkg', './a.js?raw#x', './b.js', './\u00a0c.js', './w.js'].map((specifier) => ({ kind: 'path', specifier, callForm: 'new-url' })),
     );
   });
 
