@@ -6,6 +6,8 @@
 export interface LanguageDef {
     id: string;
     extensions: string[];
+    /** Files the language owns by their whole name, in that exact case, whatever their ending. */
+    fileNames?: string[];
     /** The grammar file the parser loads, as named in the grammar manifest. */
     wasmFile: string;
     /** True when the grammar has an external scanner (src/scanner.c). */
@@ -17,7 +19,7 @@ export interface LanguageDef {
 export declare const LANGUAGES: Record<string, LanguageDef>;
 export declare const EXTENSION_TO_LANGUAGE: Record<string, string>;
 /**
- * The extension that selects a file's grammar: its own extension, or `.rb` for the extension-less Ruby files (Rakefile, Gemfile, Guardfile, Capfile, Brewfile) that carry no extension to look up. Callers that pick a grammar or a relation extractor for a whole path use this instead of `path.extname`.
+ * The extension that selects a file's grammar: the first extension of the language that owns the file's whole name (`LanguageDef.fileNames`: `bun.lock` is `.json`, `Rakefile` is `.rb`), else the file's own extension. Callers that pick a grammar or a relation extractor for a whole path use this instead of `path.extname`.
  */
 export declare function grammarExtensionForPath(filePath: string): string;
 /** The language of an extension, case-insensitively; `overrides` (lower-case extension to language id) wins over the table. */

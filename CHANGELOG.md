@@ -2,15 +2,23 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
-## [Unreleased]
+## Unreleased
 
 ### Before you upgrade
 
+- **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
+- **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
 - **New edges.** TypeScript and JavaScript imports that 1.2.0 left unbound can now give an edge, so a graph that passed may show new refusals: through the `paths`, `baseUrl` or `outDir` of a base that `"extends": ".."` or `"."` names at the repository root, of a tsconfig that writes `compilerOptions` twice, or of one holding a hexadecimal number, `.5` or a tab inside a string; through `moduleSuffixes` or `rootDirs`; and from `require()` in JavaScript to a `.json` file named without its extension. Declare the dependency, or change the code.
 - **Edges that go away or move.** Some edges of 1.2.0 named a file the import does not reach: the plain file where `moduleSuffixes` puts another first; `d/index.js`, `d.mjs` or `lib/index.js` where `require()` takes `d.json` or `lib.json`; a `paths` alias of a base where a repeated `compilerOptions` sets its own; and aliases of a base reached through `"extends": "../"`, `"../.."` or a directory such as `"../base"`, which the compiler reports as not found (TS6053). A relation you declared only for such an edge has no code behind it.
 
-### TypeScript and JavaScript
+### Added
 
+- `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
+- `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+
+### Fixed
+
+- A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
 - `"extends": ".."` and `"."` find the base at the repository root, where 1.2.0 lost its `paths`, `baseUrl` and `outDir` without a message, and read the `tsconfig` field of that directory's `package.json` before its `tsconfig.json`.
 - A relative `extends` names a file, with or without `.json`, as in the compiler: a path to a directory, or one that ends with `/`, is a base that is not there, so nothing the config would resolve through it binds.
 - A tsconfig that writes `compilerOptions` twice has the options of both.
