@@ -2,7 +2,7 @@ import type { FileSource } from '../file-view.mjs';
 import { type DiagnosticSink, type Failure } from '../diagnostics.mjs';
 import { type AliasAnswer } from './bundler-alias.mjs';
 /** How a specifier was written when its form decides the condition: `require('x')` and `import x = require('x')` read the `require` condition, a dynamic `import('x')` the `import` condition, whatever the format of the file that holds them. A type-only import or an import type whose `resolution-mode` attribute names `require` reads as a `require` does; one that names `import` is `'esm'`, the `import` condition wherever it stands, which a dynamic `import()` is not (the compiler may emit that as a `require`). */
-export type TsCallForm = 'require' | 'import' | 'esm';
+export type TsCallForm = 'require' | 'import' | 'esm' | 'new-url';
 /**
  * Resolve a TS/JS module specifier to a repo-relative POSIX source file, or undefined.
  *
@@ -44,7 +44,7 @@ export declare function resolveTsPath(specifier: string, fromFile: string, exist
 /**
  * Why a specifier `resolveTsPath` bound no file came to nothing: `outside` when it names what lies outside the repository (a Node built-in, a package no workspace of the repository holds, which resolution takes from `node_modules`); `unfollowed` when it names a place of the repository (a relative or root-absolute path, a `#` import of the package, a `paths` alias the tsconfig sets, a path under `baseUrl` whose first name the repository holds, a package of the repository, a bundler alias to a path) or may name one (a bare specifier that names no declared dependency and no built-in, under a bundler configuration whose alias for it cannot be read); undefined when the project configuration cannot be read or no `deps` are given. A `#` import whose target is a bare specifier is told by that target.
  */
-export declare function explainTsMiss(specifier: string, fromFile: string, deps?: TsResolveDeps): 'outside' | 'unfollowed' | undefined;
+export declare function explainTsMiss(specifier: string, fromFile: string, deps?: TsResolveDeps, callForm?: TsCallForm): 'outside' | 'unfollowed' | undefined;
 /** Project configuration the non-relative rules read. Built from disk by {@link makeTsResolveDeps}. */
 export interface TsResolveDeps {
     /** The tsconfig in effect for a file (its `extends` chain applied; for a solution-style config, the referenced config that holds the file), `'unknown'` when it cannot be read reliably (unparseable, a relative `extends` that does not exist, a referenced config that may hold the file and cannot be read), or undefined when the file has none. */
@@ -65,6 +65,8 @@ export interface TsResolveDeps {
     isExcluded?(repoRelPosix: string): boolean;
     /** Whether a repo-rel POSIX directory, or a file that is not excluded, is there: what {@link explainTsMiss} reads of the paths under `baseUrl`. */
     isDirectory?(repoRelPosix: string): boolean;
+    /** Whether a declaration file of the repository declares the module `specifier` (`declare module 'virtual:x'`, or a pattern such as `'virtual:*'`). */
+    declaresModule?(specifier: string): boolean;
     isFile?(repoRelPosix: string): boolean;
     /** What the bundler configurations of the nearest directory at or above a file that holds any (`vite.config.*`, `webpack.config.*`, `babel.config.*`, `.babelrc`, `.babelrc.json`) make of a bare specifier imported from it: undefined when there is none or no alias of theirs matches; `{ kind: 'unknown' }` when an alias that may match cannot be read, or two of them disagree. */
     bundlerAlias?(spec: string, fromFile: string): AliasAnswer | undefined;
@@ -117,6 +119,22 @@ export interface PackageManifest {
     optionalDependencies?: unknown;
     peerDependencies?: unknown;
 }
+/** `@scope/name/sub/path` → ['@scope/name', './sub/path']; `name` → ['name', '.']. */
+export declare function splitPackageSpecifier(spec: string): [string, string] | undefined;
+/** `exports` shorthand forms (a string, an array, a conditions object) mean the root subpath. */
+export declare function normalizeExports(exportsField: unknown): unknown;
+/** The entry of a subpath map `key` selects: the exact key, else the `*` pattern with the longest prefix, with what its `*` captured. */
+export declare function matchSubpathKey(map: unknown, key: string): {
+    value: unknown;
+    captured: string | undefined;
+} | undefined;
+/** tsconfig `paths` lookup: the exact key, else the `*` pattern with the longest prefix. */
+export declare function matchPattern(map: Record<string, string[]>, spec: string): string[] | undefined;
+/** Join a repo-rel base dir and a relative path; undefined when the result escapes the repo. */
+export declare function joinUnder(baseDir: string, rel: string): string | undefined;
+/** Join a tsconfig path value onto its base directory. A leading '/' marks a value already
+ *  anchored at the repository root (a rewritten `${configDir}`). */
+export declare function joinConfigPath(baseDir: string, value: string): string | undefined;
 /**
  * Parse JSON with comments and trailing commas (the tsconfig dialect). A leading UTF-8 byte order mark (Visual Studio saves one) is skipped, as tsc, Node and npm skip it. Returns undefined for anything that is still not JSON afterwards.
  */

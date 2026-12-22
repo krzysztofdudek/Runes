@@ -1,12 +1,22 @@
 name: CI
 
+# A push and a pull request run on Linux alone. The Windows and macOS jobs, and the grammars job that feeds them and the publish, run only with all_systems: the release workflow passes it, so a release waits for all three systems, and a run started by hand offers it.
 on:
   push:
     branches: [main, 'jarl/**', 'release/**']
   pull_request:
   workflow_call:
+    inputs:
+      all_systems:
+        description: 'Run on Windows and macOS too'
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
+      all_systems:
+        description: 'Run on Windows and macOS too'
+        type: boolean
+        default: false
       tier:
         description: 'Corpus tier: routine (blocking), heavy, or all'
         type: choice
@@ -47,7 +57,7 @@ jobs:
       - name: Test, including the guard
         if: matrix.node != 24
         run: npm test
-      # On Node 24 the same suite runs under Node's own coverage, on Linux only: the thresholds are measured on the Linux run, the Windows run sees only a shard of the suite at a time, and tests skipped on one platform would change the figures there. The suite itself runs on all three platforms. The coverage run fails the job when dist/ (what consumers install and vendor) falls below 98% of lines, 92% of branches or 97% of functions. Measured at 1.0.0: 98.7% lines, 93.5% branches, 98.5% functions. The vendor tool runs as copies inside throwaway consumers, where Node's coverage cannot attribute it to tools/vendor.mjs; its end-to-end and property tests cover it instead.
+      # On Node 24 the same suite runs under Node's own coverage, on Linux only: the thresholds are measured on the Linux run, the Windows run sees only a shard of the suite at a time, and tests skipped on one platform would change the figures there. The suite itself runs on all three platforms before a release. The coverage run fails the job when dist/ (what consumers install and vendor) falls below 98% of lines, 92% of branches or 97% of functions. Measured at 1.0.0: 98.7% lines, 93.5% branches, 98.5% functions. The vendor tool runs as copies inside throwaway consumers, where Node's coverage cannot attribute it to tools/vendor.mjs; its end-to-end and property tests cover it instead.
       - name: Test with coverage thresholds, including the guard
         if: matrix.node == 24
         run: npm run coverage
@@ -57,6 +67,7 @@ jobs:
 
   # The grammars the Windows job parses with, built on Linux. A grammar built from source on Windows has the same code but other bytes (the Windows wasi-sdk names its clang differently in the WASM producers section), so it never matches its pin and buildGrammars refuses the build there. This job fills the content-addressed cache on Ubuntu and hands it over as an artifact; the Windows job verifies every file against its sha256 as it would a local cache.
   grammars:
+    if: inputs.all_systems
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -72,7 +83,7 @@ jobs:
       # build-grammars runs from the committed dist/, so no build step is needed here.
       - name: Grammars
         run: npm run grammars
-      # Every pin, as the release builds them into the package: the test that packs the package (test/packed-grammars.test.mjs) runs on every platform, and the Windows and macOS jobs read offline from this job's cache, so the cache must also hold the pins the language table does not parse with; on a tag the release's publish job builds the package's grammar files offline from this artifact, since it restores no cache. It also proves on every push that the package's grammar files build and verify.
+      # Every pin, as the release builds them into the package: the test that packs the package (test/packed-grammars.test.mjs) runs on every platform this workflow runs on, and the Windows and macOS jobs read offline from this job's cache, so the cache must also hold the pins the language table does not parse with; on a tag the release's publish job builds the package's grammar files offline from this artifact, since it restores no cache. It also proves, whenever it runs, that the package's grammar files build and verify.
       - name: Every pinned grammar, as the package ships them
         run: npm run grammars:package
       - uses: actions/upload-artifact@v4
@@ -84,6 +95,7 @@ jobs:
 
   # Windows: the family runs there too, in three shards for the runner's few cores (the test script hands the shard flag to node ahead of the file pattern, and test/ci-workflow.test.mjs holds that the shards together run every test file once). The vendor tool's end-to-end tests exercise git, file:// clones and line endings on a real Windows checkout; dist freshness also proves .gitattributes keeps the committed output LF. The grammars come from the grammars job (see there) and are read offline, so a missing one fails here rather than starting a source build.
   test-windows:
+    if: inputs.all_systems
     needs: grammars
     runs-on: windows-latest
     strategy:
@@ -120,6 +132,7 @@ jobs:
 
   # macOS: a case-insensitive disk, a temporary directory behind a symlink (/var/folders is /private/var/folders), BSD tools and zsh. The grammars come from the grammars job, as on Windows: a source build on macOS gives the same bytes as on Linux, but a cold one fetches its own wasi-sdk on every runner, and reading one verified cache keeps the three platforms on the same grammar files. The suite is not sharded.
   test-macos:
+    if: inputs.all_systems
     needs: grammars
     runs-on: macos-latest
     strategy:

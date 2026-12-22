@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: everything about uses.)** The two languages and their grammars are there, so both kinds of file parse. Runes reads no use from a stylesheet, and gives an edge to a stylesheet only from TypeScript, JavaScript, Vue and Svelte code.
+**(not built yet: every other use, and of the search everything but the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
@@ -38,7 +38,8 @@ The line of a use is the line its address starts on. For `from v` it is the line
 | `@value a from "a.css"`, and `from v` after `@value v: "a.css"` | both | `'style-from'` |
 | `:import("a.css") { }` | both | `'style-from'` |
 | `var(--x from "a.css")` | both | `'style-from'` |
-| `url(a.png)`, `src("a.png")`, a bare string in `image-set()`, in the value of any property, of `@font-face` or of another block | both | `'url'` |
+| `url(a.png)` in the value of any property, of `@font-face` or of another block | both | `'url'` |
+| `src("a.png")` and a bare string in `image-set()`, in the same places | both | `'url-string'` |
 | the same in a custom property, `--x: url(a.png)`, when the address has no scheme and starts with neither `/` nor `~` | both | `'computed'` |
 | `@config "a.js"`, `@plugin "a"` (Tailwind) | both | `'style-tool'` |
 | `@use`, `@forward`, `meta.load-css()`, `meta.load()` | SCSS | `'sass-use'` |
@@ -52,7 +53,7 @@ The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dep
 - an empty address, `url(#id)`, `?x=1` alone, and `data:` (the content is in the address);
 - `from global`, `composes` without `from`, `@value p: "a.css"` that no `from p` reads;
 - an address in a string (`content: "url(a.png)"`), in a selector, in a comment (a source map included), in the condition of `@supports` or `@container`, in `@namespace` and in `@-moz-document`;
-- a broken `url()`: with a space inside, a comment inside, or `var()` inside;
+- a broken `url()`: with a space in an address without quotes, a comment in such an address or before a string, `var()`, or a second string. A comment after the string, `url("a.png" /* x */)`, and url modifiers, `integrity("…")`, do no harm;
 - `@source`, `@import … source("…")`, `@tailwind`, `@apply`: a pattern or a name, not a file;
 - every name: a class, `--x`, `@keyframes`, a font, a layer, `$x`, a mixin, a function, `@extend`. The stylesheet does not say which file a name comes from.
 
@@ -67,6 +68,8 @@ The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dep
 | `@import` after a rule that counts | that `@import`. Counting are every style rule, `@namespace`, `@media`, `@supports`, `@container`, `@layer` with a block, `@scope`, `@starting-style`, `@font-face`, `@font-feature-values`, `@font-palette-values`, `@keyframes` with any prefix, `@counter-style`, `@property`, `@page`, `@position-try`, `@view-transition`, `@function`, `@custom-media`, `@mixin` and `@when` |
 | `@layer a, b;` or a stray `;` between two `@import` | the second. Before the first `@import`, `@layer a, b;`, `@charset` and `@supports-condition` do no harm |
 | `@import "a.css", "b.css"` | both |
+| `@import` with anything after its address that is no layer, condition or media, such as `)` or the next at-rule when the `;` between them is missing | that `@import`: a browser takes it for media that never match |
+| a rule whose keyword is written with an escape (`@m\65 dia`) | every `@import` after it: the keyword is not read |
 | `@import` with no `;` and something after it (the grammar adds a `MISSING` node) | that `@import` |
 
 `@theme`, `@tailwind`, `@source`, `@value` and any other rule a browser does not know do not count. webpack and Tailwind take some imports of this table that a browser does not; Runes gives none.
@@ -78,7 +81,7 @@ A `.scss` file has other rules, because Sass writes the CSS anew. Runes takes a 
 For `'style-import'` and `'style-from'`. The first step that answers ends the search. A file is found only under the exact case of its name.
 
 1. **Outside.** A scheme (`https:`, any other) or `//` at the start: `outside`. A scheme before a relative path (`data-url:./a.png`, a pipeline of Parcel): `unfollowed`. `npm:` is taken off and the rest goes to step 7.
-2. **The name.** `?` and `#` end it, except a `#` at the start, which step 6 reads. `%20` is a space. A `%` without two hex digits stays as written. A pattern (`*`) is `unfollowed`.
+2. **The name.** `?` and `#` end it, except a `#` at the start, which step 6 reads. `%20` is a space. A `%` without two hex digits stays as written. A pattern (`*`) is `unfollowed`, and so is an address with a space at its start or end: a browser and webpack take the space off, postcss-import and esbuild do not.
 3. **Beside the sheet.** `./a.css`, `../a.css` and a bare `a.css` are joined to the sheet's folder: that very file, then the name with `.css` added. A path that climbs out of the repository is `outside`.
    - A bare address whose first name is also a package (`@import "ui"`, `@import "ui/a.css"`, `@reference "ui"`): Tailwind takes the package and the others the file. A package of the repository makes it `ambiguous`, a declared dependency `unfollowed`. `tailwindcss` is always the package. `'style-from'` has no such exception.
    - A bare address that an alias of step 6 takes to another file: `ambiguous`. Vite and esbuild ask the alias first, webpack and the browser the folder.
@@ -92,7 +95,7 @@ A `_` is never added to a CSS name. That is Sass's habit.
 
 ## Which file an asset address names
 
-For `'url'`. Steps 1 and 2 as above, then:
+For `'url'` and `'url-string'`. Steps 1 and 2 as above, then:
 
 1. The exact file beside the sheet, with or without `./`. No ending is added and a folder is never a target. A bare address that an alias takes to another file is `ambiguous`: every bundler asks the alias first, and the browser knows none.
 2. `/a.png`, `~/a.png`: step 5 above.
@@ -148,11 +151,11 @@ The nearest folder at or above the sheet that sets any of them decides. JavaScri
 |---|---|---|---|---|
 | `url()` in a value, a custom property included | the file | the file | the file | the starting sheet |
 | `@import "x.css"`, `@import url(x.css)` | the file | the starting sheet | the file for `url()` only | the starting sheet |
-| `@import url(x.scss)`, `@import "x" screen`, a string in `image-set()`, `composes … from`, `@value … from` | the starting sheet | the starting sheet | the file for `url()` only | the starting sheet |
+| `@import url(x.scss)`, `@import "x" screen`, a string in `image-set()` or `src()`, `composes … from`, `@value … from` | the starting sheet | the starting sheet | the file for `url()` only | the starting sheet |
 
 - A file whose name does not start with `_` can be compiled by itself: every form is read from the file. A `<style>` of a component is such a file.
 - In a partial, `url()` in a value is read from the file when the nearest configuration at or above it, among those of Vite, Next.js, Angular and webpack, is one of the first three. Otherwise it is `unfollowed`.
-- In a partial, every other form is `unfollowed`.
+- In a partial, every other form is `unfollowed`. The two forms of an asset have a `callForm` each for this rule alone.
 
 **Known limit.** A sheet of another folder may load a file without a `_`. Where the table says "the starting sheet", the tool then reads the address from that other folder. Runes does not look for such a sheet, so the edge is wrong if a file of that name stands in both places. This is accepted: the other way is silence about every image of a project without Vite, Next.js or Angular.
 

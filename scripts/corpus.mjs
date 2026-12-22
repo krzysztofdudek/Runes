@@ -275,6 +275,8 @@ async function resolveRepository(repoDir, runes) {
   for (const f of tracked) {
     if (f.mode === '120000') continue;
     let language = grammars.relationLanguageForPath(f.path, () => siblings.get(dirOf(f.path)) ?? []);
+    // Stylesheets have no goldens yet.
+    if (language === 'css' || language === 'scss' || language === 'html') continue;
     let parsePath = f.path;
     let code;
     if (language === null) {

@@ -48,8 +48,11 @@ export function startMcpClient(options) {
                 child.stdin?.end();
             }
             catch { /* closed */ }
-            if (!done())
-                await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs))]);
+            if (!done()) {
+                let grace;
+                await Promise.race([exited, new Promise((r) => { grace = setTimeout(r, graceMs); })]);
+                clearTimeout(grace);
+            }
             // Even a server that left: a child it started may still run in its group.
             killTree(child.pid);
             if (!done())

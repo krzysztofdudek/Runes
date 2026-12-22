@@ -8,6 +8,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, symlinkSync, rmSync } from 'node
 import { tmpdir } from 'node:os';
 
 import { makeResolvePathToFile, buildCsharpProjectScopes, listedFileView } from '@chrisdudek/runes/relations';
+import { withoutExcluded } from '../../dist/relations/file-view.mjs';
 
 /** Writes `files` (repo-relative path → text) under a fresh temporary directory. */
 function materialize(files) {
@@ -76,6 +77,24 @@ describe('listedFileView', () => {
     expect(both.list('')).toEqual([{ name: 'x', kind: 'dir' }]);
     const reverse = commitView({}, ['x/y.ts', 'x']);
     expect(reverse.list('')).toEqual([{ name: 'x', kind: 'dir' }]);
+  });
+});
+
+describe('withoutExcluded', () => {
+  const view = commitView({ 'a/b.css': 'B', 'a/out.css': 'O', 'dist/c.css': 'C' });
+  const kept = withoutExcluded(view, (p) => p === 'a/out.css' || p === 'dist');
+
+  it('holds no excluded path, whichever way it is asked', () => {
+    for (const ask of ['exists', 'isFile']) expect([kept[ask]('a/b.css'), kept[ask]('a/out.css')]).toEqual([true, false]);
+    expect([kept.isDirectory('a'), kept.isDirectory('dist'), kept.isDirectory('')]).toEqual([true, false, true]);
+    expect([kept.read('a/b.css'), kept.read('a/out.css')]).toEqual(['B', undefined]);
+    expect(kept.list('')).toEqual([{ name: 'a', kind: 'dir' }]);
+    expect(kept.list('a')).toEqual([{ name: 'b.css', kind: 'file' }]);
+    expect([kept.list('dist'), kept.list('none')]).toEqual([undefined, undefined]);
+  });
+
+  it('is the source itself when nothing is excluded', () => {
+    expect(withoutExcluded(view, undefined)).toBe(view);
   });
 });
 

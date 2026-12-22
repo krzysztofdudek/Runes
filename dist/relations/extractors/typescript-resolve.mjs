@@ -46,9 +46,15 @@ export function resolveTsPath(specifier, fromFile, existsAny, deps, callForm) {
     if (spec === '')
         return undefined;
     const from = toPosix(fromFile);
+    if (DRIVE.test(spec))
+        return undefined;
     // A file the caller excludes (git-ignored build output, a generated file) acts as though it does not exist, for every probe below: the answer is the one a clean checkout gives.
     const excluded = deps?.isExcluded;
     const exists = excluded === undefined ? existsAny : (p) => existsAny(p) && !excluded(p);
+    if (callForm === 'new-url') {
+        const named = addressedPath(specifier, from);
+        return named !== undefined && !named.folder && exists(named.path) ? named.path : undefined;
+    }
     const nodeRequire = callForm === 'require' && /\.(?:[cm]?js|jsx)$/i.test(from);
     // A bundler's conventions read no tsconfig; everything TypeScript resolves reads the importing file's.
     const plain = lookupOf(exists, undefined, nodeRequire);
@@ -80,11 +86,16 @@ export function resolveTsPath(specifier, fromFile, existsAny, deps, callForm) {
 /**
  * Why a specifier `resolveTsPath` bound no file came to nothing: `outside` when it names what lies outside the repository (a Node built-in, a package no workspace of the repository holds, which resolution takes from `node_modules`); `unfollowed` when it names a place of the repository (a relative or root-absolute path, a `#` import of the package, a `paths` alias the tsconfig sets, a path under `baseUrl` whose first name the repository holds, a package of the repository, a bundler alias to a path) or may name one (a bare specifier that names no declared dependency and no built-in, under a bundler configuration whose alias for it cannot be read); undefined when the project configuration cannot be read or no `deps` are given. A `#` import whose target is a bare specifier is told by that target.
  */
-export function explainTsMiss(specifier, fromFile, deps) {
+export function explainTsMiss(specifier, fromFile, deps, callForm) {
+    if (callForm === 'new-url') {
+        const named = addressedPath(specifier, toPosix(fromFile));
+        // A folder is no use and nothing to follow.
+        return named !== undefined && deps?.isDirectory?.(named.path) === true ? undefined : 'unfollowed';
+    }
     const spec = stripQuery(specifier);
     if (spec === '')
         return undefined;
-    if (spec.startsWith('.') || spec.startsWith('/'))
+    if (spec.startsWith('.') || spec.startsWith('/') || DRIVE.test(spec))
         return 'unfollowed';
     if (deps === undefined)
         return undefined;
@@ -99,7 +110,7 @@ export function explainTsMiss(specifier, fromFile, deps) {
     return explainBare(spec, from, deps, true);
 }
 function explainBare(spec, from, deps, aliases) {
-    if (spec.startsWith('node:'))
+    if (RUNTIME_SCHEME.test(spec))
         return 'outside';
     const config = deps.tsconfigFor(from);
     if (config === 'unknown')
@@ -125,7 +136,33 @@ function explainBare(spec, from, deps, aliases) {
     // An alias the reader cannot follow may map the specifier into the repository; a declared dependency or a built-in is taken to be what it names.
     if (aliased?.kind === 'unknown')
         return isBuiltin(spec) || (split !== undefined && deps.declaresDependency?.(split[0], from) === true) ? 'outside' : 'unfollowed';
+    if (SCHEME.test(spec) && deps.declaresModule?.(spec) === true)
+        return 'unfollowed';
     return 'outside';
+}
+// A scheme a runtime or a loader reads itself: a specifier with one that no `paths` entry or alias gave a file leaves the repository.
+const RUNTIME_SCHEME = /^(?:node|bun|npm|jsr|https?|data|file):/i;
+// Any scheme; two characters at least, so a Windows drive is none.
+const SCHEME = /^[a-z][a-z0-9+.-]+:/i;
+const DRIVE = /^[a-z]:/i;
+/** The path of the repository an address of `new URL(address, import.meta.url)` names from the file `from`, read as a URL reads it; undefined when it names none. */
+function addressedPath(address, from) {
+    const root = '/__repository__/';
+    let url;
+    let segments;
+    try {
+        url = new URL(address, `file://${root}${from.split('/').map(encodeURIComponent).join('/')}`);
+        if (url.protocol !== 'file:' || url.host !== '' || !url.pathname.startsWith(root))
+            return undefined;
+        segments = url.pathname.slice(root.length).split('/').map(decodeURIComponent);
+    }
+    catch {
+        return undefined;
+    }
+    // An encoded slash is no part of a file's name, and Node refuses it.
+    if (segments.some((segment) => segment.includes('/') || segment.includes('\0')))
+        return undefined;
+    return { path: segments.filter((segment) => segment !== '').join('/'), folder: segments.at(-1) === '' };
 }
 /** What {@link TsResolveDeps.sourceOfOutput} answers when the tsconfigs of a package map an entry to different sources. */
 export const SOURCES_DISAGREE = Symbol('sources disagree');
@@ -137,6 +174,9 @@ function resolveBare(spec, from, lookup, plain, deps, callForm, aliases) {
             return probe(aliased.path, plain, deps);
         if (aliased?.kind === 'request')
             return resolveWorkspacePackage(aliased.request, from, lookup, deps, callForm);
+        // No package name and no path under `baseUrl` holds a scheme: only an alias or `paths` gives one a file.
+        if (SCHEME.test(spec))
+            return undefined;
         return resolveWorkspacePackage(spec, from, lookup, deps, callForm);
     };
     const config = deps.tsconfigFor(from);
@@ -161,7 +201,7 @@ function resolveBare(spec, from, lookup, plain, deps, callForm, aliases) {
             return packages();
         }
     }
-    if (config?.baseUrl !== undefined) {
+    if (config?.baseUrl !== undefined && !SCHEME.test(spec)) {
         const hit = probe(joinUnder(config.baseUrl, spec), lookup, deps);
         if (hit !== undefined)
             return hit;
@@ -169,7 +209,7 @@ function resolveBare(spec, from, lookup, plain, deps, callForm, aliases) {
     return packages();
 }
 /** `@scope/name/sub/path` → ['@scope/name', './sub/path']; `name` → ['name', '.']. */
-function splitPackageSpecifier(spec) {
+export function splitPackageSpecifier(spec) {
     const segs = spec.split('/');
     const nameLen = spec.startsWith('@') ? 2 : 1;
     if (segs.length < nameLen || segs.slice(0, nameLen).some((s) => s === ''))
@@ -214,7 +254,7 @@ function entryFile(pkg, target, lookup, deps, missing, exact = false) {
     return undefined;
 }
 /** `exports` shorthand forms (a string, an array, a conditions object) mean the root subpath. */
-function normalizeExports(exportsField) {
+export function normalizeExports(exportsField) {
     if (typeof exportsField === 'string' || Array.isArray(exportsField))
         return { '.': exportsField };
     if (isRecord(exportsField)) {
@@ -257,7 +297,7 @@ function exportConditions(from, deps, callForm) {
     const type = () => deps.nearestPackage(from)?.manifest.type;
     if (config === undefined) {
         const format = esm ? 'import' : cjs ? 'require' : type() === 'module' ? 'import' : 'require';
-        return { readings: [{ form: callForm === 'esm' ? 'import' : (callForm ?? format), node: true }], entered: new Set(['default', 'types']), maybeCustom: false };
+        return { readings: [{ form: callForm === 'esm' ? 'import' : callForm === 'require' || callForm === 'import' ? callForm : format, node: true }], entered: new Set(['default', 'types']), maybeCustom: false };
     }
     // The kinds `module` may be: one, or both defaults where the `target` that chooses between them is unread. undefined: set by a base that cannot be read.
     const modules = config.module === UNREAD_SETTING ? undefined
@@ -375,7 +415,7 @@ function pickTarget(match, conditions, resolve) {
     return [...named][0] ?? undefined;
 }
 /** The entry of a subpath map `key` selects: the exact key, else the `*` pattern with the longest prefix, with what its `*` captured. */
-function matchSubpathKey(map, key) {
+export function matchSubpathKey(map, key) {
     if (!isRecord(map))
         return undefined;
     if (Object.hasOwn(map, key))
@@ -447,7 +487,7 @@ function collectTargets(value, captured) {
     return out;
 }
 /** tsconfig `paths` lookup: the exact key, else the `*` pattern with the longest prefix. */
-function matchPattern(map, spec) {
+export function matchPattern(map, spec) {
     if (Object.hasOwn(map, spec) && !spec.includes('*'))
         return map[spec];
     let best;
@@ -612,7 +652,7 @@ function withJson(extensions, addsJson) {
     return addsJson ? extensions.flatMap((e) => (e === '.js' ? [e, '.json'] : [e])) : extensions;
 }
 /** Join a repo-rel base dir and a relative path; undefined when the result escapes the repo. */
-function joinUnder(baseDir, rel) {
+export function joinUnder(baseDir, rel) {
     const joined = path.posix.normalize(path.posix.join(baseDir === '' ? '.' : baseDir, rel));
     if (joined === '..' || joined.startsWith('../') || path.posix.isAbsolute(joined))
         return undefined;
@@ -620,7 +660,7 @@ function joinUnder(baseDir, rel) {
 }
 /** Join a tsconfig path value onto its base directory. A leading '/' marks a value already
  *  anchored at the repository root (a rewritten `${configDir}`). */
-function joinConfigPath(baseDir, value) {
+export function joinConfigPath(baseDir, value) {
     return value.startsWith('/') ? joinUnder('', value.slice(1)) : joinUnder(baseDir, value);
 }
 /** A tsconfig directory option (`rootDir`, `outDir`, `declarationDir`) joined onto its base: a trailing slash names the same directory, and normalising keeps it, so it is dropped. */
@@ -1032,6 +1072,29 @@ export function makeTsResolveDeps(source, isExcluded, report) {
             }
         }
         return inRepo;
+    };
+    // The module names the declaration files of the repository declare, from one walk of it, asked only about a specifier with a scheme.
+    let declared;
+    const declaresModule = (specifier) => {
+        if (declared === undefined) {
+            declared = [];
+            const stack = [''];
+            while (stack.length > 0) {
+                const dir = stack.pop();
+                for (const e of files.list(dir) ?? []) {
+                    const rel = dir === '' ? e.name : `${dir}/${e.name}`;
+                    if (e.kind === 'dir') {
+                        if (!e.name.startsWith('.') && !SKIPPED_DIRS.has(e.name) && !isExcluded?.(rel))
+                            stack.push(rel);
+                    }
+                    else if (e.kind === 'file' && /\.d\.[cm]?ts$/.test(e.name) && !isExcluded?.(rel)) {
+                        for (const match of (files.read(rel) ?? '').matchAll(/^[ \t]*declare[ \t]+module[ \t]+(['"])([^'"\r\n]+)\1/gm))
+                            declared.push(match[2]);
+                    }
+                }
+            }
+        }
+        return declared.some((name) => name !== '*' && matchPattern({ [name]: [] }, specifier) !== undefined);
     };
     const indexByName = (pkgs) => {
         const byName = new Map();
@@ -1737,6 +1800,7 @@ export function makeTsResolveDeps(source, isExcluded, report) {
         bundlerAlias,
         declaresDependency,
         isDirectory: (repoRel) => files.isDirectory(repoRel),
+        declaresModule,
         isFile,
         ...(isExcluded !== undefined ? { isExcluded } : {}),
     };

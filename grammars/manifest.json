@@ -303,16 +303,20 @@
       "wasmFile": "tree-sitter-yaml.wasm",
       "repo": "https://github.com/tree-sitter-grammars/tree-sitter-yaml",
       "commit": "7708026449bed86239b1cd5bce6e3c34dbca6415",
-      "version": "0.7.2",
+      "version": "0.7.2 + long files, deep nesting and reading past an error",
       "cli": "0.27.2",
       "abi": 14,
+      "note": "The scanner of 0.7.2 counts lines, columns and indentation in 16 bits and saves its state past the end of its buffer. The patch counts them in full, saves an indentation in 30 bits, and refuses a level that is deeper or does not fit in the buffer. It drops one line of the generated parser.c that took an unknown character, a null byte included, for the end of the file, and passes the rest of a damaged line in one go, because a question to the scanner at each character took time that grew with the square of the length and that no progressCallback cut. After an error outside every collection it no longer takes the following lines for the content of a text, so a bad first line no longer loses the file. parser.c is patched by hand, so generate stays false.",
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": false,
+        "patches": [
+          "patches/tree-sitter-yaml-long-deep-broken.patch"
+        ]
       },
       "sha256": {
-        "wasm": "f89cf2a8ccd4f29292e502f1c37efb4f1dead281246605e0a890c697d4db88c7",
+        "wasm": "1f1304709e63dff9f1b180ea4c7f4be5e5f363affd2afa1cb80b1fa6a349a591",
         "nodeTypes": "1238b6c89fc6afb9723b6463a365843aa87e478025490660e5acfc9adaaf809b"
       }
     },
@@ -487,6 +491,29 @@
       "sha256": {
         "wasm": "51508b4db0ee041ed16f450323333e54168364a097a27d0c817cff88b27c7c71",
         "nodeTypes": "862555b7cbbce508900a15107d8147841c6d74da1f0c05921acaa28f2fd0e382"
+      }
+    },
+    {
+      "language": "html",
+      "wasmFile": "tree-sitter-html.wasm",
+      "repo": "https://github.com/WillBooster/tree-sitter-html",
+      "commit": "825bd9b4eaa24429b1d0a178dc83819615b3bc62",
+      "version": "master at 825bd9b + standard runtime + comments as the HTML Standard ends them, regenerated",
+      "cli": "0.27.2",
+      "abi": 15,
+      "note": "The first patch takes out a shortcut that only the runtime of the grammar's authors has, so web-tree-sitter loads it. The second ends a comment where a browser ends it (<!-->, <!--->, --!> and one nobody closed). Never hand this grammar an old tree: parser.parse(text, oldTree) throws and leaves the parser unusable. Licence: MIT, Copyright (c) 2014 Max Brunsfeld.",
+      "source": {
+        "kind": "source",
+        "dir": ".",
+        "generate": true,
+        "patches": [
+          "patches/tree-sitter-html-standard-runtime.patch",
+          "patches/tree-sitter-html-comments.patch"
+        ]
+      },
+      "sha256": {
+        "wasm": "4ff4cf8317a9086494e9f0a1acdab89d2bbd006653522ee6044de62102f20c88",
+        "nodeTypes": "4ca298450d5e98a3cfb13c1025498de749ef9e6fb09356e0a20a9dac7d27e469"
       }
     }
   ]

@@ -1,6 +1,6 @@
 import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, existsSync, readFileSync, realpathSync } from 'node:fs';
+import { mkdtempSync, rmSync, existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { tmpdir, constants as osConstants } from 'node:os';
 import { join, dirname, isAbsolute } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -17,11 +17,24 @@ const tmp = realpathSync(mkdtempSync(join(tmpdir(), 'runes-mcp-')));
 after(() => rmSync(tmp, { recursive: true, force: true }));
 
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code !== 'ESRCH'; } };
-const until = async (cond, ms = 30_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise((r) => setTimeout(r, 25)); } return cond(); };
+// Waits for what a test expects to happen; the limit only stops a test that hangs.
+const until = async (cond, ms = 120_000) => { const end = Date.now() + ms; while (Date.now() < end) { if (await cond()) return true; await new Promise((r) => setTimeout(r, 25)); } return cond(); };
 
 // The test kit's stdio client, on the demo server with the executor named by mode.
 const start = (mode, env = {}) => startMcpClient({ command: process.execPath, args: [SERVER, mode], env: { ...process.env, ...env } });
 const textOf = (r) => r.result.content.map((c) => c.text).join('\n');
+
+// A `demo_sleep` that lasts until the test opens it, and tells when it has started.
+let gates = 0;
+const gate = () => {
+  const file = join(tmp, `gate-${gates++}`);
+  return { ms: `until:${file}`, started: async () => assert.ok(await until(() => existsSync(`${file}.started`)), 'the call started'), open: () => writeFileSync(file, '') };
+};
+// The server's time limit under the test's hand (see DEMO_EXPIRE in fixtures/demo-mcp.mjs).
+const manualLimit = () => {
+  const file = join(tmp, `expire-${gates++}`);
+  return { env: { DEMO_EXPIRE: file }, armed: () => (existsSync(`${file}.armed`) ? readFileSync(`${file}.armed`, 'utf8').split('\n').length - 1 : 0), expire: () => writeFileSync(file, '') };
+};
 
 describe('tools from the table', () => {
   const tools = buildTools(TABLE, { help: USAGE });
@@ -319,16 +332,17 @@ for (const mode of ['in-process', 'spawn']) {
       const s = start(mode);
       try {
         await s.request('initialize', {});
-        const slow = s.call('demo_sleep', { ms: '4000', root: tmp }, 'slow');
-        await new Promise((r) => setTimeout(r, 100));
+        const held = gate();
+        const slow = s.call('demo_sleep', { ms: held.ms, root: tmp }, 'slow');
+        await held.started();
         s.raw({ jsonrpc: '2.0', id: 99, result: { whatever: true } });
         const ping = await s.request('ping', undefined, 'p');
         assert.deepEqual(ping.result, {});
         assert.ok((await s.request('tools/list', undefined, 'l')).result.tools.length > 0);
-        assert.equal(textOf(await slow), 'slept 4000');
-        // Order on the wire, not the clock: the call was sent first, so a queued ping would be answered after it.
-        const at = (id) => s.seen.findIndex((m) => m.id === id);
-        assert.ok(at('p') < at('slow') && at('l') < at('slow'), `ping and tools/list answered before the running call: ${JSON.stringify(s.seen.map((m) => m.id))}`);
+        // The call cannot end before the gate opens, so both answers above came while it ran.
+        assert.ok(!s.seen.some((m) => m.id === 'slow'), 'the call still runs');
+        held.open();
+        assert.match(textOf(await slow), /^slept /);
         assert.ok(!s.seen.some((m) => m.id === 99), 'nothing answers a client response');
       } finally { await s.stop(); }
     });
@@ -348,15 +362,16 @@ for (const mode of ['in-process', 'spawn']) {
       const s = start(mode);
       try {
         await s.request('initialize', {});
-        s.raw({ jsonrpc: '2.0', id: 'c1', method: 'tools/call', params: { name: 'demo_sleep', arguments: { ms: '5000', root: tmp } } });
+        const held = gate();   // never opened: only the cancel ends it
+        s.raw({ jsonrpc: '2.0', id: 'c1', method: 'tools/call', params: { name: 'demo_sleep', arguments: { ms: held.ms, root: tmp } } });
         s.raw({ jsonrpc: '2.0', id: 'c2', method: 'tools/call', params: { name: 'demo_echo', arguments: { text: 'queued', root: tmp } } });
-        await new Promise((r) => setTimeout(r, 200));
+        await held.started();
         s.raw({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'c2' } });
         s.raw({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'c1' } });
         s.raw({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'never-sent' } });
         const again = await s.call('demo_echo', { text: 'again', root: tmp }, 'c2');
         assert.equal(textOf(again), 'again');
-        await new Promise((r) => setTimeout(r, 100));
+        await s.request('ping');
         assert.ok(!s.seen.some((m) => m.id === 'c1'), 'the running call cancelled: no answer');
         assert.equal(s.seen.filter((m) => m.id === 'c2').length, 1, 'the queued call dropped, the reused id answered once');
         // A late cancel for a call already answered is ignored: a later request reusing the id is answered.
@@ -373,11 +388,13 @@ describe('stopping a spawned CLI with its tree', () => {
 
   test('past its timeout: the tree is killed, the answer is isError with the hint, and the server keeps answering', async () => {
     const pidFile = join(tmp, 'pids-timeout');
-    const s = start('spawn', { DEMO_TIMEOUT_MS: '6000', DEMO_PIDS: pidFile });
+    const limit = manualLimit();
+    const s = start('spawn', { DEMO_TIMEOUT_MS: '6000', DEMO_PIDS: pidFile, ...limit.env });
     try {
       const r = s.call('demo_tree', { root: tmp });
       const pids = await pidsOf(pidFile);
       assert.ok(pids.every(alive), 'the CLI and its child run');
+      limit.expire();
       const res = await r;
       assert.equal(res.result.isError, true);
       assert.match(textOf(res), /demo tree did not finish within 6 s and was stopped\. Set DEMO_TIMEOUT_MS/);
@@ -427,28 +444,38 @@ describe('stopping a spawned CLI with its tree', () => {
 
 describe('an in-process run past its timeout', () => {
   test('one that honours the signal is stopped and answered as a timeout', async () => {
-    const s = start('in-process', { DEMO_TIMEOUT_MS: '200' });
+    const limit = manualLimit();
+    const s = start('in-process', { DEMO_TIMEOUT_MS: '200', ...limit.env });
     try {
       await s.request('initialize', {});
-      const t0 = Date.now();
-      const r = await s.call('demo_sleep', { ms: '5000', root: tmp });
-      assert.match(textOf(r), /demo sleep did not finish within 200 ms and was stopped/);
-      assert.ok(Date.now() - t0 < 4000);
+      const held = gate();   // never opened: only the signal ends it
+      const call = s.call('demo_sleep', { ms: held.ms, root: tmp });
+      await held.started();
+      limit.expire();
+      assert.match(textOf(await call), /demo sleep did not finish within 200 ms and was stopped/);
+      // The next call runs only once the run has ended.
+      assert.equal(textOf(await s.call('demo_echo', { text: 'after', root: tmp })), 'after');
     } finally { await s.stop(); }
   });
 
   test('one that ignores it: the answer is a timeout, and the next call waits until the run has ended', async () => {
-    const s = start('in-process', { DEMO_TIMEOUT_MS: '200' });
+    const limit = manualLimit();
+    const s = start('in-process', { DEMO_TIMEOUT_MS: '200', ...limit.env });
     try {
       await s.request('initialize', {});
-      const t0 = Date.now();
-      const first = s.call('demo_sleep', { ms: '3000', stubborn: true, root: tmp });
-      const second = s.call('demo_echo', { text: 'after', root: tmp });
+      const held = gate();
+      const first = s.call('demo_sleep', { ms: held.ms, stubborn: true, root: tmp });
+      const second = s.call('demo_echo', { text: 'after', root: tmp }, 'second');
+      await held.started();
+      limit.expire();
+      // The run cannot end before the gate opens, so this answer came before it ended.
       assert.match(textOf(await first), /did not finish within 200 ms/);
-      const answered = Date.now() - t0;
-      assert.ok(answered < 2500, `the timeout answered before the run ended (${answered} ms)`);
+      // Two round trips: an echo that had not waited would have been answered by the second.
+      await s.request('ping');
+      await s.request('ping');
+      assert.ok(!s.seen.some((m) => m.id === 'second'), 'the next call waits for the run to end');
+      held.open();
       assert.equal(textOf(await second), 'after');
-      assert.ok(Date.now() - t0 >= 2900, `the next call waited for the run to end (${Date.now() - t0} ms)`);
     } finally { await s.stop(); }
   });
 });
@@ -555,40 +582,50 @@ describe('several calls at once', () => {
   });
 
   test('spawned CLIs run side by side, each with its own time limit counted from its start', async () => {
-    const s = start('spawn', { DEMO_CONCURRENCY: JSON.stringify({ total: 3, perCommand: { sleep: 2 } }), DEMO_TIMEOUT_MS: '4000' });
+    const limit = manualLimit();   // never run out: the test reads when each one is set
+    const s = start('spawn', { DEMO_CONCURRENCY: JSON.stringify({ total: 3, perCommand: { sleep: 2 } }), DEMO_TIMEOUT_MS: '4000', ...limit.env });
     try {
       await s.request('initialize', {});
-      const t0 = Date.now();
-      const slow = [s.call('demo_sleep', { ms: '2500', root: tmp }, 's1'), s.call('demo_sleep', { ms: '2500', root: tmp }, 's2')];
-      const third = s.call('demo_sleep', { ms: '2500', root: tmp }, 's3');   // waits for a sleep place: perCommand 2
-      const echo = await s.call('demo_echo', { text: 'quick', root: tmp }, 'e');
-      assert.equal(textOf(echo), 'quick');
-      for (const r of await Promise.all(slow)) assert.equal(textOf(r), 'slept 2500');
-      const both = Date.now() - t0;
-      // The third waited about 2.5 s and then slept 2.5 s: past 4 s from its arrival, within 4 s of its start.
-      assert.equal(textOf(await third), 'slept 2500', 'the time limit counts from the start, not the arrival');
-      assert.ok(both < 4990, `the first two slept side by side (${both} ms)`);
-      const order = s.seen.map((m) => m.id).filter((id) => ['s1', 's2', 's3', 'e'].includes(id));
-      assert.equal(order[0], 'e', `the quick call was answered first: ${order}`);
-      assert.equal(order[3], 's3');
+      const held = [gate(), gate(), gate()];
+      const [a, b, c] = held.map((g, i) => s.call('demo_sleep', { ms: g.ms, root: tmp }, `s${i + 1}`));
+      await held[0].started();
+      await held[1].started();   // neither gate is open: the two sleeps run side by side
+      assert.equal(textOf(await s.call('demo_echo', { text: 'quick', root: tmp }, 'e')), 'quick');
+      // s3 waits for a sleep place (perCommand 2): no limit runs for it yet, only for s1, s2 and the echo.
+      assert.equal(limit.armed(), 3, 'the time limit counts from the start, not the arrival');
+      held[0].open();
+      assert.match(textOf(await a), /^slept /);
+      await held[2].started();
+      assert.equal(limit.armed(), 4);
+      held[1].open();
+      assert.match(textOf(await b), /^slept /);
+      held[2].open();
+      assert.match(textOf(await c), /^slept /);
+      assert.deepEqual(s.seen.map((m) => m.id).filter((id) => ['s1', 's2', 's3', 'e'].includes(id)), ['e', 's1', 's2', 's3']);
     } finally { await s.stop(); }
   });
 
   test('a spawned call past its limit is stopped alone; one cancelled is stopped alone', async () => {
     const pidFile = join(tmp, 'pids-parallel');
-    const s = start('spawn', { DEMO_CONCURRENCY: JSON.stringify({ total: 4 }), DEMO_TIMEOUT_MS: '3000', DEMO_PIDS: pidFile });
+    const limit = manualLimit();
+    const s = start('spawn', { DEMO_CONCURRENCY: JSON.stringify({ total: 4 }), DEMO_TIMEOUT_MS: '3000', DEMO_PIDS: pidFile, ...limit.env });
     try {
       await s.request('initialize', {});
       const tree = s.call('demo_tree', { root: tmp }, 'tree');
-      s.raw({ jsonrpc: '2.0', id: 'gone', method: 'tools/call', params: { name: 'demo_sleep', arguments: { ms: '2500', root: tmp } } });
-      const kept = s.call('demo_sleep', { ms: '1000', root: tmp }, 'kept');
-      await new Promise((r) => setTimeout(r, 300));
+      const gone = gate();   // never opened: only the cancel ends it
+      const kept = gate();
+      s.raw({ jsonrpc: '2.0', id: 'gone', method: 'tools/call', params: { name: 'demo_sleep', arguments: { ms: gone.ms, root: tmp } } });
+      const answer = s.call('demo_sleep', { ms: kept.ms, root: tmp }, 'kept');
+      await gone.started();
+      await kept.started();
       s.raw({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'gone' } });
-      assert.equal(textOf(await kept), 'slept 1000');
+      kept.open();
+      assert.match(textOf(await answer), /^slept /);
+      limit.expire();   // only the tree still runs under a limit
       const t = await tree;
       assert.equal(t.result.isError, true);
       assert.match(textOf(t), /demo tree did not finish within 3 s/);
-      await new Promise((r) => setTimeout(r, 200));
+      await s.request('ping');
       assert.ok(!s.seen.some((m) => m.id === 'gone'), 'the cancelled call got no answer');
       assert.deepEqual((await s.request('ping')).result, {});
     } finally { await s.stop(); }

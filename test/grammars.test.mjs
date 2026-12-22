@@ -42,9 +42,9 @@ describe('the shipped manifest', () => {
     assert.equal(manifest.runtime.wasmSha256, sha(readFileSync(require.resolve('web-tree-sitter/web-tree-sitter.wasm'))));
   });
 
-  test('pins the union of the two family grammar sets: 16 shared languages, 7 more and the two stylesheet ones', () => {
+  test('pins the union of the two family grammar sets: 16 shared languages, 7 more, the two stylesheet ones and HTML', () => {
     const shared = ['typescript', 'tsx', 'javascript', 'python', 'go', 'rust', 'java', 'csharp', 'c', 'cpp', 'php', 'ruby', 'json', 'kotlin', 'yaml', 'toml'];
-    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css'];
+    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css', 'html'];
     assert.deepEqual(manifest.grammars.map((g) => g.language), [...shared, ...more]);
   });
 
@@ -69,7 +69,7 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 7);
+    assert.equal(named.size, 10);
   });
 
   test('CSS and SCSS are two files of one commit: SCSS as the repository stands, CSS generated with one patch', () => {
@@ -85,6 +85,19 @@ describe('the shipped manifest', () => {
     assert.deepEqual(css.source, { kind: 'source', dir: 'css', generate: true, patches: ['patches/tree-sitter-scss-css-entry.patch'] });
     assert.equal(css.sha256.nodeTypes, scss.sha256.nodeTypes, 'the two grammars have the same node names');
     assert.equal(typeof css.note, 'string');
+  });
+
+  test('HTML is built from one commit of its source with two patches, and its note carries the licence and the old-tree warning', () => {
+    const html = byLanguage.get('html');
+    assert.equal(html.repo, 'https://github.com/WillBooster/tree-sitter-html');
+    assert.equal(html.commit, '825bd9b4eaa24429b1d0a178dc83819615b3bc62');
+    assert.equal(html.cli, '0.27.2');
+    assert.equal(html.abi, 15);
+    assert.equal(html.wasmFile, 'tree-sitter-html.wasm');
+    assert.deepEqual(html.source, { kind: 'source', dir: '.', generate: true, patches: ['patches/tree-sitter-html-standard-runtime.patch', 'patches/tree-sitter-html-comments.patch'] });
+    assert.deepEqual(html.sha256, { wasm: '4ff4cf8317a9086494e9f0a1acdab89d2bbd006653522ee6044de62102f20c88', nodeTypes: '4ca298450d5e98a3cfb13c1025498de749ef9e6fb09356e0a20a9dac7d27e469' });
+    assert.match(html.note, /MIT, Copyright \(c\) 2014 Max Brunsfeld/);
+    assert.match(html.note, /old tree/);
   });
 
   test('the npm grammar packages Runes installs are the pinned versions', () => {
@@ -421,6 +434,17 @@ describe('the language table', () => {
     assert.deepEqual(LANGUAGES.css.commentDelimiters, ['/*']);
     assert.deepEqual(LANGUAGES.scss.commentTypes, ['block_comment', 'inline_comment']);
     assert.deepEqual(LANGUAGES.scss.commentDelimiters, ['/*', '//']);
+  });
+
+  test('.html and .htm are HTML; .xhtml, .shtml and .vue have no language', () => {
+    assert.equal(getLanguageForExtension('.html'), 'html');
+    assert.equal(getLanguageForExtension('.htm'), 'html');
+    assert.equal(getLanguageForExtension('.HTML'), 'html');
+    assert.equal(languageOfPath('a/index.html'), 'html');
+    for (const name of ['a.xhtml', 'a.xht', 'a.shtml', 'a.vue']) assert.equal(languageOfPath(name), null, name);
+    assert.equal(getLanguageDisplayName('html'), 'HTML');
+    assert.deepEqual(LANGUAGES.html.commentTypes, ['comment']);
+    assert.deepEqual(LANGUAGES.html.commentDelimiters, ['<!--']);
   });
 
   test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {

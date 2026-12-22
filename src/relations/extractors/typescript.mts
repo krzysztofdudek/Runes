@@ -3,7 +3,7 @@ import path from 'node:path';
 import { walk } from '../../ast/walk.mjs';
 import { lineReader, type LineOf } from './lines.mjs';
 import { walkScoped } from './scope-walk.mjs';
-import type { DependencyExtractor, DetectedDep, DeclaredSymbol, ParsedFile } from './types.mjs';
+import type { DependencyExtractor, DetectedDep, DeclaredSymbol, ParsedFile, TargetHint } from './types.mjs';
 import { single } from './types.mjs';
 
 /**
@@ -17,7 +17,7 @@ import { single } from './types.mjs';
  * other calls of `vi` and `jest` that take a module's path (`jest.requireActual`,
  * `vi.importActual`, `vi.doMock`, `jest.unmock`, a chained `jest.mock('a').mock('b')`),
  * a module augmentation `declare module '<spec>' { … }`,
- * or `new URL('<lit>', import.meta.url)`. Usage-site nodes (extends, implements, calls,
+ * `new URL('<lit>', import.meta.url)`, or a file an Angular `@Component` names (`templateUrl`, `styleUrl`, `styleUrls`); the hints of the last two carry the call form `'new-url'`. Usage-site nodes (extends, implements, calls,
  * JSX, type references) would only REFINE the relation type of an
  * already-imported binding, and v1 does not enforce relation type — so this
  * extractor performs NO usage-site refinement. It emits exactly one path hint
@@ -48,8 +48,8 @@ import { single } from './types.mjs';
  * resolver decides: a bare specifier becomes an edge only when the repository
  * itself defines it (a tsconfig `paths`/`baseUrl` mapping, or an in-repo
  * package.json `name`), and stays silent for an external package. A specifier
- * carrying a URL scheme (`node:path`, `https:`, `virtual:`) is never in-repo
- * and is dropped here.
+ * carrying a URL scheme (`node:path`, `https:`, `virtual:`) is emitted too: a
+ * consumer that asks where a use goes learns that it leaves.
  *
  * GRAMMAR RECOVERY. A grammar can turn valid modern syntax into an ERROR
  * region that swallows a statement. On the shipped TS/TSX/JS grammars the known
@@ -63,14 +63,33 @@ import { single } from './types.mjs';
  * statement gives its edge like any other.
  */
 
-/** Strip the surrounding quotes from a `string` node by reading its `string_fragment` child. */
-function specifierFromStringNode(stringNode: Node | null): string | undefined {
-  if (stringNode === null || stringNode.type !== 'string') return undefined;
-  for (const child of stringNode.namedChildren) {
-    if (child !== null && child.type === 'string_fragment') return child.text;
+type CallForm = Extract<TargetHint, { kind: 'path' }>['callForm'];
+
+const ESCAPED: Record<string, string> = { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f', v: '\v', 0: '\0', '\n': '', '\r': '', '\u2028': '', '\u2029': '' };
+
+/** The character an escape sequence of a literal stands for; none for a line continuation. */
+function unescaped(sequence: string): string {
+  const code = /^\\(?:x|u\{?)([0-9a-f]+)\}?$/i.exec(sequence);
+  if (code !== null) {
+    const point = parseInt(code[1], 16);
+    return point > 0x10ffff ? sequence : String.fromCodePoint(point);
   }
-  // Empty string literal ('') has no string_fragment child.
-  return '';
+  return ESCAPED[sequence[1]] ?? sequence.slice(1);
+}
+
+/** The value of a `string` node or of a `template_string` with no substitution: the grammar splits it at each escape. */
+function literalValue(literal: Node): string {
+  let value = '';
+  for (const child of literal.namedChildren) {
+    if (child?.type === 'string_fragment') value += child.text;
+    else if (child?.type === 'escape_sequence') value += unescaped(child.text);
+  }
+  return value;
+}
+
+/** The value of a `string` node, or undefined for any other. */
+function specifierFromStringNode(stringNode: Node | null): string | undefined {
+  return stringNode === null || stringNode.type !== 'string' ? undefined : literalValue(stringNode);
 }
 
 /** Read the specifier from a node that carries a `source` field (import/export/import_require_clause). */
@@ -88,23 +107,13 @@ function specifierFromSource(node: Node): string | undefined {
 function specifierFromCallArg(arg: Node): string | undefined {
   if (arg.type === 'string') return specifierFromStringNode(arg);
   if (arg.type !== 'template_string') return undefined;
-  let fragment: string | undefined;
-  for (const child of arg.namedChildren) {
-    if (child === null) continue;
-    if (child.type === 'template_substitution') return undefined; // interpolated → non-static
-    if (child.type === 'string_fragment') fragment = child.text;
-  }
-  // Empty template (``) has no string_fragment → ''. emit() ignores ''.
-  return fragment ?? '';
+  if (arg.namedChildren.some((child) => child?.type === 'template_substitution')) return undefined; // interpolated → non-static
+  // Empty template (``) → ''. emit() ignores ''.
+  return literalValue(arg);
 }
 
-/** A specifier with a URL scheme (`node:fs`, `https://…`, `virtual:x`, `data:…`) never names a repository file. */
+/** A string with a URL scheme (`https://…`, `data:…`): as the address of a `new URL`, no path from the file that writes it. */
 const URL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
-
-/** True when a specifier may name a repository file (relative, root-absolute, `#imports` or bare). */
-function isCandidateSpecifier(specifier: string): boolean {
-  return specifier !== '' && !URL_SCHEME.test(specifier);
-}
 
 /** First argument of a call_expression / new_expression, or null. */
 function argumentAt(call: Node, index: number): Node | null {
@@ -164,6 +173,38 @@ function isJestChain(node: Node, chains: Map<number, boolean>): boolean {
   // Every call on the way down is a chain exactly when the innermost one is: a link that is no chained call ended the walk with false.
   for (const call of pending) chains.set(call.id, answer);
   return answer;
+}
+
+// The nodes a decorator of a class stands in: the class, or the `export` it is written before. In a class the reader could not read whole it stands in an ERROR node.
+const HOLDS_CLASS_DECORATOR = new Set(['class_declaration', 'abstract_class_declaration', 'class', 'export_statement', 'ERROR']);
+
+/** The literals a `@Component(…)` decorator of a class names its template and stylesheets with: `templateUrl` and `styleUrl`, and each entry of a `styleUrls` array, among the keys of the first argument itself. The decorator is known by the name of the call alone, so Stencil's counts as Angular's does. */
+function componentFiles(decorator: Node): Node[] {
+  const call = decorator.namedChildren.find((c) => c !== null && c.type !== 'comment');
+  if (call === null || call === undefined || call.type !== 'call_expression') return [];
+  const fn = call.childForFieldName('function');
+  if (fn === null || fn.type !== 'identifier' || fn.text !== 'Component') return [];
+  const object = argumentAt(call, 0);
+  if (object === null || object.type !== 'object') return [];
+  // A key written twice holds its last value.
+  const values = new Map<string, Node>();
+  for (const pair of object.namedChildren) {
+    if (pair === null || pair.type !== 'pair') continue;
+    const key = pair.childForFieldName('key');
+    const value = pair.childForFieldName('value');
+    if (key === null || value === null) continue;
+    const name = key.type === 'property_identifier' ? key.text : specifierFromStringNode(key);
+    if (name !== undefined) values.set(name, value);
+  }
+  const list = values.get('styleUrls');
+  const listed = list?.type === 'array' ? list.namedChildren.filter((c): c is Node => c !== null) : [];
+  return [values.get('templateUrl'), values.get('styleUrl'), ...listed].filter((c): c is Node => c !== undefined);
+}
+
+/** A literal that addresses a file from the file that writes it, as the specifier of a `new-url` use: `./` is added where the address starts with neither `.` nor `/`. None for a scheme, `//`, or a query or a fragment alone. */
+function relativeAddress(address: string | undefined): string | undefined {
+  if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//')) return undefined;
+  return address.startsWith('.') || address.startsWith('/') ? address : `./${address}`;
 }
 
 /** True for the expression `import.meta.url`. */
@@ -377,21 +418,21 @@ function uses(file: ParsedFile): DetectedDep[] {
   const mockChains = new Map<number, boolean>();
   const lineOf = lineReader(file.content);
 
-  const emitAt = (specifier: string | undefined, line: number, callForm?: 'require' | 'import' | 'esm'): void => {
-    if (specifier === undefined || !isCandidateSpecifier(specifier)) return;
+  const emitAt = (specifier: string | undefined, line: number, callForm?: CallForm): void => {
+    if (specifier === undefined || specifier === '') return;
     const dedupKey = `${specifier}\n${line}\n${callForm ?? ''}`;
     if (seen.has(dedupKey)) return;
     seen.add(dedupKey);
     out.push(single(callForm === undefined ? { kind: 'path', specifier } : { kind: 'path', specifier, callForm }, 'import', line));
   };
-  const emit = (specifier: string | undefined, node: Node, callForm?: 'require' | 'import' | 'esm'): void =>
+  const emit = (specifier: string | undefined, node: Node, callForm?: CallForm): void =>
     emitAt(specifier, lineOf(node), callForm);
 
   const inModuleFile = isModuleFile(file.tree.rootNode);
 
   // Whether a node lies in a type, carried down the walk: an import('x') there is an import type, which TypeScript resolves by the format of its file as an import statement is, not a dynamic import() call.
   const typeSide = new Set<number>();
-  walkScoped(file.tree.rootNode, false, (node, inheritedInType) => {
+  walkScoped(file.tree.rootNode, false, (node, inheritedInType, parent) => {
     const inType = inheritedInType || typeSide.has(node.id);
     if (TYPE_ON_THE_RIGHT.has(node.type)) for (const c of node.namedChildren.slice(1)) if (c !== null) typeSide.add(c.id);
     for (const call of misreadImportTypes(node)) typeSide.add(call.id);
@@ -443,18 +484,22 @@ function uses(file: ParsedFile): DetectedDep[] {
         break;
       }
       case 'new_expression': {
-        // `new URL('./worker.js', import.meta.url)` — the asset/worker reference form
-        // bundlers (Vite, webpack 5, Parcel, esbuild) resolve relative to the module.
-        // URL resolution treats a plain 'worker.js' as relative too, so it is emitted
-        // as './worker.js'. Only a literal first argument AND a literal
-        // `import.meta.url` base count; any other base is a runtime URL.
+        // `new URL('./worker.js', import.meta.url)`, the address of an asset or a worker. Only a literal first argument and a literal `import.meta.url` base count; any other base is a runtime URL.
         const ctor = node.childForFieldName('constructor');
         if (ctor === null || ctor.type !== 'identifier' || ctor.text !== 'URL') break;
         if (!isImportMetaUrl(argumentAt(node, 1))) break;
         const first = argumentAt(node, 0);
-        const spec = first === null ? undefined : specifierFromCallArg(first);
-        if (spec === undefined || spec === '' || URL_SCHEME.test(spec) || spec.startsWith('//')) break;
-        emit(spec.startsWith('.') || spec.startsWith('/') ? spec : `./${spec}`, node);
+        // A URL reads an escaped backslash as a slash, so a literal with an escape is not read.
+        if (first === null || first.namedChildren.some((c) => c?.type === 'escape_sequence')) break;
+        // What a URL drops: tabs and line ends anywhere, control characters and spaces at the two ends, and no other white space.
+        const address = specifierFromCallArg(first)?.replace(/[\t\n\r]/g, '').replace(/^[\0- ]+|[\0- ]+$/g, '');
+        // A query or a fragment alone is the file itself.
+        emit(relativeAddress(address), node, 'new-url');
+        break;
+      }
+      case 'decorator': {
+        // Angular reads the file at the address, from the folder of the component, and tries no ending: the call form of `new URL`, which resolves the same way.
+        if (HOLDS_CLASS_DECORATOR.has(parent()?.type ?? '')) for (const literal of componentFiles(node)) emit(relativeAddress(specifierFromCallArg(literal)), literal, 'new-url');
         break;
       }
       default:
@@ -511,9 +556,11 @@ export const typescriptExtractor: DependencyExtractor = {
   // import(), `import type = require`) and a module augmentation names its module.
   // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
   // `new URL(…, import.meta.url)`; ERROR-region recovery.
+  // rev 13: `templateUrl`, `styleUrl` and the strings of `styleUrls` of a `@Component(…)` decorator of a class give uses with the call form `new-url`.
+  // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use; any other specifier written with an escape is its whole value.
   // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
   // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.
-  rev: 11,
+  rev: 13,
   declarations,
   uses,
 };
