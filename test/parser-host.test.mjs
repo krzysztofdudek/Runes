@@ -236,13 +236,54 @@ describe('what the YAML reader reads (docs/languages/yaml.md)', () => {
     });
   }
 
-  it('reports a null byte with an error that reaches the end of the file', async () => {
-    const src = 'a: b\0c\nd: 1\n';
-    await read(src, (root) => {
+  it('reports a null byte with an error, and reads the lines after it as a document of their own', async () => {
+    await read('a:\n  x: b\0c\n  d: 1\n', (root) => {
       assert.equal(root.hasError, true);
-      assert.equal(root.endIndex, src.length);
+      assert.deepEqual(keys(root), ['a', 'x', 'd']);
+      const [document] = root.descendantsOfType('document');
+      assert.equal(document.text.trim(), 'd: 1');
+    });
+    assert.equal(await hasError('a: 1\n\0'), true);
+  });
+
+  it('reads no pair among the children of a key when a bad line stands before the first of them, and reads on after them', async () => {
+    await read('a:\n  {{- if .x }}\n  b: 1\n  {{- end }}\n  c: 2\nd: 3\n', (root) => {
+      assert.equal(root.hasError, true);
+      assert.deepEqual(keys(root), ['a', 'd']);
+    });
+    await read('a:\n  b: 1\n  {{- if .x }}\n  c: 2\n  {{- end }}\nd: 3\n', (root) => assert.deepEqual(keys(root), ['a', 'b', 'c', 'd']));
+  });
+
+  it('gives no comment node for a comment behind a mistake or right below it', async () => {
+    await read('a: 1\nb: x: y # c\n# d\n# e\nf: 2\n# g\n', (root) => {
+      assert.equal(root.hasError, true);
+      assert.deepEqual(keys(root), ['a', 'b', 'f']);
+      assert.deepEqual(root.descendantsOfType('comment').map((node) => node.text), ['# g']);
     });
   });
+
+  it('can put what follows a bad line in the wrong place, always in a file with an error', async () => {
+    await read('s:\n  p:\n  {{- if .x }}\n  - n: 1\n', (root) => {
+      assert.equal(root.hasError, true);
+      const s = root.descendantsOfType('block_mapping_pair').find((pair) => pair.childForFieldName('key').text === 's');
+      assert.equal(s.childForFieldName('value').text.trim(), '- n: 1');
+    });
+    await read('<<<<<<< HEAD\nd: one\n  two\nt: obj\n', (root) => {
+      assert.equal(root.hasError, true);
+      const [pair] = root.descendantsOfType('block_mapping_pair');
+      assert.equal(pair.text, ': obj');
+      assert.equal(pair.childForFieldName('key'), null);
+    });
+  });
+
+  // Counted in calls, not in time: a line of this length takes many seconds, and the budget is the tenth call.
+  for (const run of ['"', '*a ', "'' "]) {
+    it(`lets progressCallback stop a damaged line of ${JSON.stringify(run)} repeated`, async () => {
+      let calls = 0;
+      await assert.rejects(host.withParsedFile('a.yaml', `a: [x, ${run.repeat(100000)}\nd: 1\n`, () => assert.fail('the parse ended'), undefined, { progressCallback: () => ++calls === 10 }), { code: 'EPARSESTOPPED' });
+      assert.equal(calls, 10);
+    });
+  }
 
   // 510 and 602 bytes: the reader of 0.7.2 wrote past its buffer from 254 levels on.
   it('reads 252 levels of nesting, reports more as an error, and reads the next file cleanly', async () => {
