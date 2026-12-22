@@ -8,7 +8,7 @@ cites: "setuptools 84: the files the built wheel and an editable install hold"
 
 ## Rule
 
-A `setup.py` is not read and may map the listed package into `src/` with `package_dir`: a name both directories hold binds no file.
+A `setup.py` is not read and may map the listed package into `src/` with `package_dir`: a name both directories hold binds no file, from another project or from the project's own tests.
 
 ## Files
 
@@ -51,10 +51,15 @@ V = 1
 from shop.data import V
 ```
 
+```python path=svc/tests/test_shop.py
+from shop.data import V
+```
+
 ## Expect
 
 - silence
 - app/main.py:1 answers absent unfollowed
+- svc/tests/test_shop.py:1 answers absent unfollowed
 
 ## Why
 

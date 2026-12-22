@@ -603,6 +603,10 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     for (const value of ['pkg', 'find:', 'find_namespace:', '']) {
       expect(resolved({ 'setup.cfg': `[options]\npackages = ${value}\npackage_dir =\n    = lib\n` }), value).toBe('svc/lib/pkg/m.py');
     }
+    // A setup.py may map the name into src/: a file of the project's own directory binds neither copy, one inside a copy binds that copy.
+    const both = new Map([['pyproject.toml', list], ['setup.py', ''], ['tests/test_a.py', ''], ['run.py', ''], ...['pkg', 'src/pkg'].flatMap((d) => [[`${d}/__init__.py`, ''], [`${d}/m.py`, ''], [`${d}/n.py`, '']])]);
+    const within = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(both.keys(), (p) => both.get(p)) });
+    expect(['tests/test_a.py', 'run.py', 'pkg/n.py', 'src/pkg/n.py'].map((from) => within('pkg.m', from, 'python'))).toEqual([undefined, undefined, 'pkg/m.py', 'src/pkg/m.py']);
     // A setup.py that maps nothing into src/ changes nothing where only one of the two directories holds the name.
     expect(resolved({ 'pyproject.toml': list, 'setup.py': '', 'src/only/x.py': '' })).toBeUndefined();
   });
