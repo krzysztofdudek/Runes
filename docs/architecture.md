@@ -44,7 +44,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | File in `src/relations/extractors/` | One responsibility |
 |---|---|
 | `css.mts`, `scss.mts` | the two extractors; each only puts together the readers below |
-| `css-text.mts` | the value of a string or of a `url()` as CSS reads it, escapes included |
+| `css-text.mts` | the address in a string or in a `url()` as CSS reads it, escapes included: where it starts, and whether Sass works it out |
 | `css-dropped.mts` | which parts of a `.css` tree a browser throws away: after `//`, after an error, after a misplaced rule |
 | `css-imports.mts` | `@import` of plain CSS, in both languages |
 | `css-urls.mts` | addresses in values |
@@ -54,8 +54,8 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `css-url-resolve.mts` | the file an asset address names |
 | `css-tool-module.mts` | the script `@config` and `@plugin` name |
 | `scss-resolve.mts` | the file a Sass load names, by Sass's own order |
-| `style-package.mts` | the stylesheet a package of the repository gives, from its `exports` and its fields. The conditions, the fields and the spellings of a path are arguments, so CSS and Sass ask the same reader |
-| `style-project.mts` | the settings that govern a stylesheet: which tool, its aliases, its load paths, its public folder |
+| `style-package.mts` | the stylesheet a package of the repository gives, from its `exports` and its fields. The conditions, the fields, the spellings of a path in `exports` and the lookup in the package's folder are arguments, so CSS and Sass ask the same reader |
+| `style-project.mts` | the settings that govern a stylesheet: which tool and from which folder, its aliases, its load paths, and whether a relative address is read from the file it stands in |
 
 `src/relations/embedded-views.mts` cuts a component into its languages. The reader of `<script>` leaves `typescript.mts` for it, because a component is not TypeScript; the part that finds the elements in the text goes with it and is exported from there, because the resolvers of [HTML](#html-not-built-yet) ask it too.
 

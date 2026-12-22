@@ -1,16 +1,11 @@
-// The Rust questions the resolver asks of the pass's symbol table are answered in time that does not grow with the package. Nearly every file declares some keys (`mods:all`, and the item a common `use` brings in), so a question that searched the list of such a key would make the pass grow with the square of the package's files. The bound is the one the wide-node tests use: the ratio of two sizes, not seconds.
+// The Rust questions the resolver asks of the pass's symbol table are answered in time that does not grow with the package. Nearly every file declares some keys (`mods:all`, and the item a common `use` brings in), so a question that searched the list of such a key would make the pass grow with the square of the package's files. Two things hold that, neither by the clock: the files the resolver reads out of the table's lists, and out of the repository, stay within a multiple of the package's files; and the processor time of the full package stays within a multiple of the time of an eighth of it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeResolvePathToFile, SymbolTable, listedFileView } from '@chrisdudek/runes/relations';
+import { assertLinear, cpu, SMALL } from '../../helpers/work.mjs';
 
 const FILES = 16_000;
 const PER_DIR = 100;
-const QUARTER = 0.25;
-const MAX_RATIO = 8;
-// The quarter's resolution takes some tens of milliseconds, where a timer's jitter is a large share of it.
-const FLOOR_MS = 50;
-const READS = 2;
-
 // A package of about `count` files: `src/lib.rs` brings in `Arc`, each directory's `mod.rs` declares its files and defines `helper` beside a leftover `helper.rs` it does not declare, and every file brings in `Arc` and `Missing`, which the root does not bind. Each file asks for the three, as the extractor's declarations would let the resolver answer them.
 const build = (count) => {
   const table = new SymbolTable();
@@ -38,23 +33,28 @@ const build = (count) => {
 
 const timed = (count) => {
   const { table, files, asks } = build(count);
-  const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(files.keys(), (p) => files.get(p)) });
-  const start = performance.now();
-  for (const [file, parent] of asks) {
-    assert.equal(resolve('crate::Arc', file, 'rust', false, table), 'src/lib.rs');
-    assert.equal(resolve('super::helper', file, 'rust', false, table), parent);
-    assert.equal(resolve('crate::Missing', file, 'rust', false, table), undefined);
-  }
-  return performance.now() - start;
+  let read = 0;
+  const filesFor = table.filesFor.bind(table);
+  table.filesFor = (language, key) => {
+    const found = filesFor(language, key);
+    read += found.length;
+    // Fails at once, so a quadratic pass does not run to its end.
+    assert.ok(read <= 4 * count, `over ${4 * count} files read out of the table's lists for a package of ${count}`);
+    return found;
+  };
+  const view = listedFileView(files.keys(), (p) => { read++; assert.ok(read <= 4 * count, `over ${4 * count} files read for a package of ${count}`); return files.get(p); });
+  const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: view });
+  return cpu(() => {
+    for (const [file, parent] of asks) {
+      assert.equal(resolve('crate::Arc', file, 'rust', false, table), 'src/lib.rs');
+      assert.equal(resolve('super::helper', file, 'rust', false, table), parent);
+      assert.equal(resolve('crate::Missing', file, 'rust', false, table), undefined);
+    }
+  });
 };
 
-// The fastest of a few reads: the noise on a read only ever adds to it.
-const best = (count) => Math.min(...Array.from({ length: READS }, () => timed(count)));
-
 describe('the Rust questions of a pass grow linearly with the package', () => {
-  it(`a package of ${FILES} Rust files resolves within ${MAX_RATIO} times its quarter`, () => {
-    const quarter = best(FILES * QUARTER);
-    const full = best(FILES);
-    assert.ok(full < MAX_RATIO * Math.max(quarter, FLOOR_MS), `a quarter of the package took ${Math.round(quarter)} ms, the whole of it ${Math.round(full)} ms: over ${MAX_RATIO} times`);
+  it(`a package of ${FILES} Rust files is resolved in work linear in its files`, async () => {
+    await assertLinear(() => timed(FILES * SMALL), () => timed(FILES));
   });
 });

@@ -1,15 +1,13 @@
-// A node with very many direct children: the flat run of ERROR nodes a malformed file parses into, one string literal of millions of escapes, a file of thousands of top-level statements. Tree-sitter keeps neither a child index nor a parent pointer, so `node.child(i)` and `node.namedChild(i)` step from the first child on every call and `node.parent` searches down from the root past the earlier children of every ancestor; an extractor that asks either for each child costs the square of the number of children. Each input is read at a quarter of its size and at its full size, and the full read may take at most eight times as long as the quarter read: linear time gives about four, the square gives sixteen. A ratio, not a number of seconds, because coverage instrumentation and a loaded machine slow every read alike but leave the ratio where it was; the same inputs took between twenty seconds and two minutes while the extractors asked, and the quarter read took a fraction of that.
+// A node with very many direct children: the flat run of ERROR nodes a malformed file parses into, one string literal of millions of escapes, a file of thousands of top-level statements. Tree-sitter keeps neither a child index nor a parent pointer, so `node.child(i)` and `node.namedChild(i)` step from the first child on every call and `node.parent` searches down from the root past the earlier children of every ancestor; an extractor that asks either for each child costs the square of the number of children. Two things hold that, neither by the clock: the steps those accessors take over the full input stay within a multiple of its length, and the processor time of the full input stays within a multiple of the time of an eighth of it, which also covers the work the extractor does beside the tree.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
 import * as relations from '../../helpers/internal/relations.mjs';
+import { assertLinear, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 
 const SIZE = 388_000;
-const QUARTER = 0.25;
-const MAX_RATIO = 8;
-// The quarter read of the smallest input is some tens of milliseconds, where a timer's jitter is a large share of it.
-const FLOOR_MS = 50;
-const READS = 2;
+// Room for a hundred parent reads at the end of a file, or a few passes over every child; a quadratic read takes thousands of times the file's length.
+const STEPS_PER_CHARACTER = 100;
 const repeatTo = (unit, size) => unit.repeat(Math.floor(size / unit.length));
 // Unterminated strings, one per line: every grammar reads them as one long flat run of ERROR nodes.
 const malformed = (scale) => repeatTo('"a(\n', SIZE * scale);
@@ -18,31 +16,16 @@ const timed = async (extractor, filePath, language, code) => {
   let out;
   await withParsedFile(filePath, code, (tree) => {
     const file = parsedFile(filePath, code, tree, language);
-    const start = performance.now();
-    const uses = extractor.uses(file);
-    const declarations = extractor.declarations(file);
-    out = { uses, declarations, elapsed: performance.now() - start };
+    const { value, ms } = cpu(() => withinTreeSteps(tree.rootNode, STEPS_PER_CHARACTER * code.length, () => ({ uses: extractor.uses(file), declarations: extractor.declarations(file) })));
+    out = { ...value.value, ms };
   });
   return out;
 };
 
-// The fastest of a few reads: the noise on a read only ever adds to it.
-const best = async (extractor, filePath, language, code) => {
-  let result;
-  for (let i = 0; i < READS; i++) {
-    const read = await timed(extractor, filePath, language, code);
-    if (!result || read.elapsed < result.elapsed) result = read;
-  }
-  return result;
-};
-
 // `make(scale)` builds the input at `scale` times its full size; the result is that of the full read.
 const readsLinearly = async (extractor, filePath, language, make) => {
-  const quarter = await best(extractor, filePath, language, make(QUARTER));
-  const full = await best(extractor, filePath, language, make(1));
-  const allowed = MAX_RATIO * Math.max(quarter.elapsed, FLOOR_MS);
-  assert.ok(full.elapsed < allowed, `a quarter of the input took ${Math.round(quarter.elapsed)} ms, the whole of it ${Math.round(full.elapsed)} ms: over ${MAX_RATIO} times`);
-  return full;
+  const [small, full] = [make(SMALL), make(1)];
+  return assertLinear(() => timed(extractor, filePath, language, small), () => timed(extractor, filePath, language, full));
 };
 
 describe('a node with very many children is read in time linear in their number', () => {
