@@ -99,9 +99,10 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 
 | Written | `callForm` | Edge to |
 |---|---|---|
-| a type in the place of a type: `let o: Order`, `[Order]`, `any P`, `some P`, `class A: B`, `where T: P`, `as? Order`, `is Order`, `throws(E)`, a type argument | `'type'` | the file of the type |
+| a type in the place of a type: `let o: Order`, `[Order]`, `any P`, `some P`, `class A: B`, `where T: P`, `as? Order`, `is Order`, `throws(E)`, a type argument, that of an extended type too (`extension [Order]`) | `'type'` | the file of the type |
 | a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `\Order.id`, `#selector(Order.f)` | `'value'` | the file of the type |
 | each further name of a dotted one: `Outer.Inner`, `Order.empty` | as the first | the file that declares it: another extension of the type may. A member no file declares is `Order`'s own |
+| `Self.x`: `Self.empty`, `Self.Row()`, in the place of a type too | as the first | the file that declares `x`, read as if the name of the type around stood there. `Self` alone gives nothing: in an extension the line of the extension leads to the type already |
 | `extension Order` | `'extended'` | the file of the type |
 | `@Kept`, `@Rows`, `@Disk`, `@Kit.Kept`, `@AddInit` | `'attribute'` | the file of the type, else of the macro |
 | `#stringify(…)` | `'macro'` | the file of the macro |
@@ -120,6 +121,7 @@ The body and the arguments of a macro are ordinary code: `#Preview { OrderView()
 
 - a name written with a small letter that begins an expression: `makeOrder()`, `order.total`;
 - a member behind a dot alone: `.red`, `.init(x)`, `\.name` outside the environment;
+- a member of the value itself, `self.total`, and the same written `total`;
 - the words of a condition (`#if os(Linux)`);
 - the arguments of the language's own attributes, those whose name starts with a small letter: `@_spi(X)`, `@available(macOS 14, *)`, `@objc(Name)`;
 - labels: `f(Order: 1)`, `(Order: 1)`, `case .a(Order: let x)`;
@@ -164,7 +166,8 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 
 ## Known limits
 
-- **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. It takes three things at once: a supertype from outside, one name, and a use without a dot. Kotlin has the same limit.
+- **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. So it is in an extension of a library's type: in `extension SymbolGraph.Symbol` a bare `Snippet` is the library's `SymbolGraph.Symbol.Snippet`. It takes three things at once: a supertype or an extended type from outside, one name, and a use without a dot. swift-docc has it twice in 22,065 edges, and silence there would take 308 right ones away. Kotlin has the same limit.
+- **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.
 - **The parameters of a library's type** come from a list: those of the standard library and of SwiftUI (`Element`, `Key`, `Value`, `Wrapped`, `Content`, `Body` and others). In an extension of another library's type, a parameter called like a type of the repository gives a wrong edge.
 - **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. A rule "nobody uses this" cannot stand on these edges.
 
@@ -174,6 +177,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 |---|---|
 | functions and variables of a file: `makeOrder()` | the compiler picks among all functions of that name by the types of the arguments, those of libraries too. In swift-nio 1,351 of 2,260 such edges inside one module were wrong, in XcodeGen 729 |
 | a member through a value (`order.total`) and behind a dot (`.red`) | the source does not write the type. These are the only links between 11 to 40 of 100 pairs of files that the compiler joins |
+| `self.total` | the type is known, but the same member written `total` is not followed, so one program would answer differently by its style. It adds little: with it 5,677 of 6,925 pairs of files are found in CodexBar and 4,782 of 7,200 in swift-docc, with `Self.x` alone 5,627 and 4,781 |
 | projects of Xcode, XcodeGen, Tuist, Bazel, CocoaPods | each is a format of its own, and nobody has checked one against Xcode. Their files answer as "Files in no target" says |
 | `Package@swift-6.2.swift` and other manifests for one compiler | four of the 22 projects have one, and in all four it names the same targets with the same folders |
 | `moduleAliases:` | one use in 22 projects, in a test project of Tuist |
