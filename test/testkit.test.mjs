@@ -179,10 +179,13 @@ describe('stdio client stop()', () => {
     assert.deepEqual(pids.filter(alive), [], 'the server and its child are gone');
   });
 
-  test('a server that leaves on stdin closing is not killed early', async () => {
+  test('a server that leaves on stdin closing is not killed early', async (t) => {
     const c = startMcpClient({ command: process.execPath, args: [SERVER, 'in-process'] });
     await c.request('initialize', {});
+    const timers = t.mock.method(globalThis, 'setTimeout');
     await c.stop(120_000);
+    // stop() leaves the timer of its grace period behind, which would hold this process for as long as it lasts.
+    for (const call of timers.mock.calls) clearTimeout(call.result);
     assert.deepEqual(await c.exited, { code: 0, signal: null });
   });
 });
