@@ -4,6 +4,7 @@
  * `specifier` is the path from where it starts and `callForm` says where that is: `'script-file'`, `'script-root'`, `'script-process'`, `'script-part'` or `'computed'`. A use without one of these has no known start and is never followed.
  */
 export interface ShellFiles {
+    /** Whether the project holds this file under exactly this case. */
     isFile(repoRelPosix: string): boolean;
     /** True when the caller excludes this repo-relative POSIX path. */
     isExcluded?(repoRelPosix: string): boolean;

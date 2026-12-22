@@ -20,7 +20,7 @@ function search(specifier, fromFile, callForm, files) {
         const target = callForm === 'script-file' ? beside : path.posix.normalize(specifier);
         if (climbsOut(target))
             return 'outside';
-        return specifier !== '' && files.isFile(target) && counts(target) ? { file: target } : 'unfollowed';
+        return !target.endsWith('/') && files.isFile(target) && counts(target) ? { file: target } : 'unfollowed';
     }
     if (callForm !== 'script-process' && callForm !== 'script-part')
         return 'unfollowed';
@@ -34,7 +34,7 @@ function search(specifier, fromFile, callForm, files) {
         const fits = files.filesNamed(name).filter((file) => counts(file) && (file === tail || file.endsWith(`/${tail}`)));
         if (fits.length === 1)
             return only(fits[0]);
-        return fits.length > 1 ? { split: [...fits].sort() } : 'unfollowed';
+        return fits.length > 1 ? { split: fits } : 'unfollowed';
     }
     if (callForm !== 'script-process')
         return 'unfollowed';
@@ -44,7 +44,7 @@ function search(specifier, fromFile, callForm, files) {
     if (places.length === 1)
         return only(places[0]);
     if (named.length > 1)
-        return { split: [...named].sort() };
+        return { split: named };
     return 'unfollowed';
 }
 function climbsOut(normalised) {

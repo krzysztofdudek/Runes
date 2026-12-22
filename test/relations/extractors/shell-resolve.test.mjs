@@ -3,7 +3,8 @@ import { describe, it, expect } from '../../helpers/expect.mjs';
 import { resolveShellPath, explainShellMiss } from '../../../dist/relations/extractors/shell-resolve.mjs';
 
 const project = (files, { excluded = [], asked = [] } = {}) => ({
-  isFile: (p) => files.includes(p),
+  // Both sources of Runes, the disk and a listed view, find a file under a name with a slash at its end too.
+  isFile: (p) => files.includes(p.replace(/\/$/, '')),
   isExcluded: (p) => excluded.includes(p),
   filesNamed: (name) => {
     asked.push(name);
@@ -23,6 +24,9 @@ describe('shell: the table under the steps', () => {
   });
   it('one file of the project ends in the path (step 3)', () => {
     expect(answer('lib/x.sh', 'script-part', ['lib/x.sh', 'tools/x.sh'])).toBe('lib/x.sh');
+  });
+  it('the whole name of the folder counts, not its end', () => {
+    expect(answer('lib/x.sh', 'script-part', ['mylib/x.sh'])).toBe('unfollowed');
   });
   it('several files end in the path (step 5)', () => {
     expect(answer('lib/x.sh', 'script-part', ['one/lib/x.sh', 'two/lib/x.sh'])).toEqual({ split: ['one/lib/x.sh', 'two/lib/x.sh'] });
@@ -67,7 +71,7 @@ describe('shell: a name alone', () => {
   it('is asked of filesNamed by its last name', () => {
     const asked = [];
     answer('./x.sh', 'script-process', ['app/x.sh'], { asked });
-    expect(asked[0]).toBe('x.sh');
+    expect(asked).toEqual(['x.sh']);
   });
 });
 
@@ -81,6 +85,7 @@ describe('shell: ../ in front', () => {
     expect(answer('../x.sh', 'script-process', ['x.sh'])).toBe('x.sh');
     expect(answer('../../x.sh', 'script-process', ['x.sh'], { from: 'app/b/a.sh' })).toBe('x.sh');
     expect(answer('../x.sh', 'script-process', ['deep/x.sh'])).toBe('unfollowed');
+    expect(answer('../x.sh', 'script-process', ['app/x.sh'])).toBe('unfollowed');
   });
   it('the script itself counts among the files of a name', () => {
     expect(answer('../x.sh', 'script-process', ['lib/ca/x.sh', 'lib/x.sh'], { from: 'lib/ca/x.sh' })).toEqual({ split: ['lib/ca/x.sh', 'lib/x.sh'] });
@@ -91,6 +96,7 @@ describe('shell: outside the repository', () => {
   it('a known start that climbs out', () => {
     expect(answer('../../lib/x.sh', 'script-file', ['lib/x.sh'])).toBe('outside');
     expect(answer('../x.sh', 'script-root', ['x.sh'])).toBe('outside');
+    expect(answer('..', 'script-root', ['x.sh'])).toBe('outside');
   });
   it('a path from / or ~, whatever its form', () => {
     expect(answer('/lib/x.sh', 'script-process', ['lib/x.sh'])).toBe('outside');
@@ -106,6 +112,12 @@ describe('shell: a start that is known', () => {
   it('counts from the folder of the script or from the root', () => {
     expect(answer('x.sh', 'script-file', ['app/x.sh', 'x.sh'])).toBe('app/x.sh');
     expect(answer('lib/x.sh', 'script-root', ['app/lib/x.sh', 'lib/x.sh'])).toBe('lib/x.sh');
+  });
+  it('names the script itself too', () => {
+    expect(answer('a.sh', 'script-file', ['app/a.sh'])).toBe('app/a.sh');
+  });
+  it('of a script whose path is written with backslashes', () => {
+    expect(answer('../lib/x.sh', 'script-file', ['lib/x.sh'], { from: 'app\\a.sh' })).toBe('lib/x.sh');
   });
   it('goes no further when the file is not there, and asks for no list', () => {
     const asked = [];
@@ -145,6 +157,7 @@ describe('shell: which files count', () => {
 describe('shell: a path nobody can follow', () => {
   it('computed, and a use without a form', () => {
     expect(answer('$f', 'computed', ['app/$f'])).toBe('unfollowed');
+    expect(answer('lib/*.sh', 'computed', ['lib/*.sh'])).toBe('unfollowed');
     expect(answer('lib/x.sh', undefined, ['lib/x.sh'])).toBe('unfollowed');
     expect(answer('/lib/x.sh', undefined, [])).toBe('unfollowed');
   });
@@ -152,5 +165,15 @@ describe('shell: a path nobody can follow', () => {
     for (const specifier of ['', '.', '..', 'lib/', 'lib']) expect(answer(specifier, 'script-process', ['app/lib/x.sh'])).toBe('unfollowed');
     expect(answer('lib/x.sh/', 'script-process', ['app/lib/x.sh'])).toBe('unfollowed');
     expect(answer('x.sh/', 'script-file', ['app/x.sh'])).toBe('unfollowed');
+    expect(answer('app/x.sh/', 'script-root', ['app/x.sh'])).toBe('unfollowed');
+    expect(answer('', 'script-file', ['app/x.sh'])).toBe('unfollowed');
+  });
+  it('a path without a last name asks for no list', () => {
+    const asked = [];
+    for (const specifier of ['', '.', '..', '../..', 'lib/']) answer(specifier, 'script-process', ['app/lib/x.sh'], { asked });
+    expect(asked).toEqual([]);
+  });
+  it('a path that has a file is no miss with a reason of its own', () => {
+    expect(explainShellMiss('x.sh', 'app/a.sh', 'script-file', project(['app/x.sh']))).toBe('unfollowed');
   });
 });

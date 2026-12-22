@@ -6,6 +6,7 @@ import path from 'node:path';
  * `specifier` is the path from where it starts and `callForm` says where that is: `'script-file'`, `'script-root'`, `'script-process'`, `'script-part'` or `'computed'`. A use without one of these has no known start and is never followed.
  */
 export interface ShellFiles {
+  /** Whether the project holds this file under exactly this case. */
   isFile(repoRelPosix: string): boolean;
   /** True when the caller excludes this repo-relative POSIX path. */
   isExcluded?(repoRelPosix: string): boolean;
@@ -36,7 +37,7 @@ function search(specifier: string, fromFile: string, callForm: string | undefine
   if (callForm === 'script-file' || callForm === 'script-root') {
     const target = callForm === 'script-file' ? beside : path.posix.normalize(specifier);
     if (climbsOut(target)) return 'outside';
-    return specifier !== '' && files.isFile(target) && counts(target) ? { file: target } : 'unfollowed';
+    return !target.endsWith('/') && files.isFile(target) && counts(target) ? { file: target } : 'unfollowed';
   }
   if (callForm !== 'script-process' && callForm !== 'script-part') return 'unfollowed';
 
@@ -49,7 +50,7 @@ function search(specifier: string, fromFile: string, callForm: string | undefine
   if (tail !== name) {
     const fits = files.filesNamed(name).filter((file) => counts(file) && (file === tail || file.endsWith(`/${tail}`)));
     if (fits.length === 1) return only(fits[0]!);
-    return fits.length > 1 ? { split: [...fits].sort() } : 'unfollowed';
+    return fits.length > 1 ? { split: fits } : 'unfollowed';
   }
 
   if (callForm !== 'script-process') return 'unfollowed';
@@ -57,7 +58,7 @@ function search(specifier: string, fromFile: string, callForm: string | undefine
   // Step 4 holds only while the project has one file of the name: with more, the two places are not asked.
   const places = named.length > 1 ? [] : [...new Set([beside, written])].filter((place) => named.includes(place));
   if (places.length === 1) return only(places[0]!);
-  if (named.length > 1) return { split: [...named].sort() };
+  if (named.length > 1) return { split: named };
   return 'unfollowed';
 }
 
