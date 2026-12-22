@@ -14,7 +14,8 @@ export type TsCallForm = 'require' | 'import' | 'esm';
  *
  *   0. A `?query` suffix (`./icon.svg?raw`, `./w.js?worker`) is a bundler loader hint,
  *      not part of the path — it is stripped.
- *   1. Relative ('./', '../') → joined onto the importing file's directory.
+ *   1. Relative ('./', '../') → joined onto the importing file's directory, and under its
+ *      tsconfig `rootDirs` onto the same place of each of the others.
  *   2. Root-absolute ('/src/x') → the bundler convention (Vite, Next.js public imports):
  *      joined onto the importing file's PACKAGE root (the nearest ancestor holding a
  *      package.json). No package root → undefined. Never joined onto the importer's own
@@ -35,6 +36,9 @@ export type TsCallForm = 'require' | 'import' | 'esm';
  *   .wasm) is probed literally; then each source extension is appended; then, for a
  *   directory holding a package.json, its `types`/`typings`/`module`/`main` entry; then
  *   the directory index (`index.ts|tsx|js|jsx|mjs|cjs`).
+ *   For `require()` in a JavaScript file, the file as it is named comes first and `.json`
+ *   follows `.js`, for the file and the index, as Node tries it. Under the importing file's `moduleSuffixes`
+ *   each candidate stands for the file of the first suffix that names one.
  */
 export declare function resolveTsPath(specifier: string, fromFile: string, existsAny: (repoRelPosix: string) => boolean, deps?: TsResolveDeps, callForm?: TsCallForm): string | undefined;
 /**
@@ -45,6 +49,8 @@ export declare function explainTsMiss(specifier: string, fromFile: string, deps?
 export interface TsResolveDeps {
     /** The tsconfig in effect for a file (its `extends` chain applied; for a solution-style config, the referenced config that holds the file), `'unknown'` when it cannot be read reliably (unparseable, a relative `extends` that does not exist, a referenced config that may hold the file and cannot be read), or undefined when the file has none. */
     tsconfigFor(fromFile: string): TsPathConfig | 'unknown' | undefined;
+    /** {@link tsconfigFor} that reports nothing: a relative import reads only `moduleSuffixes` and `rootDirs` of it, and resolves without them when it cannot be read. */
+    quietTsconfigFor?(fromFile: string): TsPathConfig | 'unknown' | undefined;
     /** The nearest ancestor package of a file: its directory and parsed package.json. */
     nearestPackage(fromFile: string): TsPackage | undefined;
     /** The in-repo package a bare package `name` imported from `fromFile` binds to (rule 4c); `'ambiguous'` when two candidates share the name. */
@@ -83,6 +89,10 @@ export interface TsPathConfig {
         base: string;
         map: Record<string, string[]>;
     };
+    /** `moduleSuffixes`, when set anywhere in the chain and not empty. */
+    moduleSuffixes?: string[];
+    /** `rootDirs` inside the repository, repo-rel, when set anywhere in the chain. */
+    rootDirs?: string[];
 }
 export interface TsPackage {
     /** Repo-rel POSIX package directory ('' = repo root). */

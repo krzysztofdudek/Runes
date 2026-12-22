@@ -10,6 +10,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
 - **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
 - **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
+- **New edges.** TypeScript and JavaScript imports that 1.2.0 left unbound can now give an edge, so a graph that passed may show new refusals: through the `paths`, `baseUrl` or `outDir` of a base that `"extends": ".."` or `"."` names at the repository root, of a tsconfig that writes `compilerOptions` twice, or of one holding a hexadecimal number, `.5` or a tab inside a string; through `moduleSuffixes` or `rootDirs`; and from `require()` in JavaScript to a `.json` file named without its extension, or to a file that has none. Declare the dependency, or change the code.
+- **Edges that go away or move.** Some edges of 1.2.0 named a file the import does not reach: the plain file where `moduleSuffixes` puts another first; `d/index.js`, `d.mjs` or `lib/index.js` where `require()` takes `d.json` or `lib.json`; a `paths` alias of a base where a repeated `compilerOptions` sets its own; and aliases of a base reached through `"extends": "../"`, `"../.."` or a directory such as `"../base"`, which the compiler reports as not found (TS6053). Files under a config with such an `extends` also lose their imports of workspace packages by name, until it names the file: `"../tsconfig.json"`. A relation you declared only for such an edge has no code behind it.
 
 ### Added
 
@@ -28,6 +30,13 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 ### Fixed
 
 - A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
+- `"extends": ".."` and `"."` find the base at the repository root, where 1.2.0 lost its `paths`, `baseUrl` and `outDir` without a message, and read the `tsconfig` field of that directory's `package.json` before its `tsconfig.json`.
+- A relative `extends` names a file, with or without `.json`, as in the compiler: a path to a directory, or one that ends with `/`, is a base that is not there, so nothing the config would resolve through it binds.
+- A tsconfig that writes `compilerOptions` twice has the options of both.
+- A tsconfig holding a hexadecimal number, a number that opens with its dot or a tab inside a string is read; 1.2.0 reported it as not parsing and resolved none of its aliases.
+- `moduleSuffixes` is read: `./b` names `b.ios.ts` under `[".ios", ""]`, also through `paths`, `baseUrl`, a directory index and a package's `main`, `exports` and `imports`. For an `exports`, `imports`, `main` or `types` entry that names a TypeScript or declaration file, TypeScript 6 reports the plain file; Runes follows TypeScript 7, which reports the one with the suffix.
+- `rootDirs` is read: a relative import that names nothing where it points is looked up at the same place under the other directories.
+- `require()` in a JavaScript file (`.js`, `.cjs`, `.mjs`, `.jsx`) takes a file named without an extension as it stands, and tries `.json` after `.js`, for the file and for a directory's index, as Node does. The TypeScript compiler picks a `d/index.js` beside `d.json` here; Runes follows Node, which runs the file. A `d.ts`, `d.tsx` or `d.d.ts` beside `d.json` still comes first, as in 1.2.0.
 
 ## [1.2.0] - 2026-11-17
 
