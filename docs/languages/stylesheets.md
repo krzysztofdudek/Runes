@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.css` and `.scss`, reads no use from them, and gives an edge to a stylesheet only from TypeScript, JavaScript, Vue and Svelte code.
+**(not built yet: everything about uses.)** The two languages and their grammars are there, so both kinds of file parse. Runes reads no use from a stylesheet, and gives an edge to a stylesheet only from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
@@ -162,7 +162,7 @@ For `'style-tool'`. `./p` and `../p` are the exact file beside the sheet, then t
 
 ## Styles inside Vue and Svelte components
 
-`embeddedViews(path, content)` returns a view for each piece of a component that Runes can read: first the script view that `sfcScriptView` gives, when there is one, then one view for each `<style>` element, in order. Each is `{ language, parsePath, content }`, every character outside the piece a space and every line end kept, so lines are the component's own. For any other file the list is empty.
+`embeddedViews(path, content)` returns a view for each piece of a component that Runes can read: first the script view that `sfcScriptView` gives, when there is one, then one view for each `<style>` element, in order. Each is `{ language, parsePath, content }`, every character outside the piece a space and every line end kept, so lines are the component's own. A page has views too: [HTML](html.md) says which. For any other file the list is empty.
 
 ```js
 for (const view of embeddedViews('src/Card.vue', text)) {
@@ -202,6 +202,6 @@ A stylesheet declares no keys, so nothing has to be read before it and a consume
 | styles in Astro files, in templates of JavaScript (``css`…` ``) and in `styles` of an Angular component | Runes has no view of the first, and the others are strings of a script |
 | tsconfig `paths` in a Sass load | the research read how Angular does it and did not run it. Such a name is `unfollowed` |
 | `additionalData` and `prependData` | the text belongs to the starting file, which the stylesheet does not name |
-| `styleUrl` and `styles` in Angular, `<link>` and `style=""` in HTML, `style` and `sass` of `package.json` as a use | these are uses of other languages. TypeScript would change its answers for every Angular project, and HTML has no reader |
+| `styles` in Angular, `style` and `sass` of `package.json` as a use | these are uses of other languages. `styleUrl` of Angular, `<link>` and `style=""` are in [HTML](html.md) |
 | an alias whose key ends in `/` (`'@/'` of Vite) | the alias reader refuses it today, for TypeScript too. Reading it changes TypeScript's edges, so it is a change of its own. Until then such an address is `unfollowed` |
 | `@import` that only webpack or Tailwind takes: after a rule, in `@media` | the browser drops it, and the tools disagree |

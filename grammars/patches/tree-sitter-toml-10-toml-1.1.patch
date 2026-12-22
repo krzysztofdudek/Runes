@@ -1,0 +1,40 @@
+Runes' own patch to tree-sitter-grammars/tree-sitter-toml at 64b56832c2cffe41758f28e05c756a3a98d16f41: TOML 1.1 (newlines, comments and a trailing comma in inline tables, times without seconds, \e and \xHH), and one gap in 1.0, spaces and tabs after a line-ending backslash. The hunks for 1.1 are upstream pull request 10 (head e56d0a4), restricted to grammar.js; the backslash is upstream issue 6, which no pull request answers.
+
+diff --git a/grammar.js b/grammar.js
+--- a/grammar.js
++++ b/grammar.js
+@@ -13,7 +13,7 @@
+ 
+ const rfc3339_date = /([0-9]+)-(0[1-9]|1[012])-(0[1-9]|[12][0-9]|3[01])/;
+ const rfc3339_delimiter = /[ tT]/;
+-const rfc3339_time = /([01][0-9]|2[0-3]):([0-5][0-9]):([0-5][0-9]|60)([.][0-9]+)?/;
++const rfc3339_time = /([01][0-9]|2[0-3]):([0-5][0-9])(:([0-5][0-9]|60)([.][0-9]+)?)?/;
+ const rfc3339_offset = /([zZ])|([+-]([01][0-9]|2[0-3]):[0-5][0-9])/;
+ 
+ module.exports = grammar({
+@@ -119,8 +119,8 @@
+         $._multiline_basic_string_end,
+       ),
+     escape_sequence: $ =>
+-      token.immediate(/\\([btnfr"\\]|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})/),
+-    _escape_line_ending: $ => token.immediate(seq(/\\/, newline)),
++      token.immediate(/\\([btnfre"\\]|x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8})/),
++    _escape_line_ending: $ => token.immediate(seq(/\\[ \t]*/, newline)),
+     _literal_string: $ =>
+       seq(
+         '\'',
+@@ -195,10 +195,13 @@
+     inline_table: $ =>
+       seq(
+         '{',
++        repeat(newline),
+         optional(
+           seq(
+             alias($._inline_pair, $.pair),
+-            repeat(seq(',', alias($._inline_pair, $.pair))),
++            repeat(newline),
++            repeat(seq(',', repeat(newline), alias($._inline_pair, $.pair), repeat(newline))),
++            optional(seq(',', repeat(newline))),
+           ),
+         ),
+         '}',

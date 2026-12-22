@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { isBuiltin } from 'node:module';
-import { diskFileView } from '../file-view.mjs';
 import { failureOffset, lineColumnAt, reportUnreadable, PACKAGE_ENTRY_MISSING } from '../diagnostics.mjs';
 import { satisfiesRange } from './semver-range.mjs';
 import { typeScriptSatisfies } from './typescript-version-range.mjs';
@@ -16,7 +15,8 @@ import { BUNDLER_CONFIG_FILES, makeAliasTable, readBundlerAliases } from './bund
  *
  *   0. A `?query` suffix (`./icon.svg?raw`, `./w.js?worker`) is a bundler loader hint,
  *      not part of the path — it is stripped.
- *   1. Relative ('./', '../') → joined onto the importing file's directory.
+ *   1. Relative ('./', '../') → joined onto the importing file's directory, and under its
+ *      tsconfig `rootDirs` onto the same place of each of the others.
  *   2. Root-absolute ('/src/x') → the bundler convention (Vite, Next.js public imports):
  *      joined onto the importing file's PACKAGE root (the nearest ancestor holding a
  *      package.json). No package root → undefined. Never joined onto the importer's own
@@ -37,6 +37,9 @@ import { BUNDLER_CONFIG_FILES, makeAliasTable, readBundlerAliases } from './bund
  *   .wasm) is probed literally; then each source extension is appended; then, for a
  *   directory holding a package.json, its `types`/`typings`/`module`/`main` entry; then
  *   the directory index (`index.ts|tsx|js|jsx|mjs|cjs`).
+ *   For `require()` in a JavaScript file, the file as it is named comes first and `.json`
+ *   follows `.js`, for the file and the index, as Node tries it. Under the importing file's `moduleSuffixes`
+ *   each candidate stands for the file of the first suffix that names one.
  */
 export function resolveTsPath(specifier, fromFile, existsAny, deps, callForm) {
     const spec = stripQuery(specifier);
@@ -46,14 +49,19 @@ export function resolveTsPath(specifier, fromFile, existsAny, deps, callForm) {
     // A file the caller excludes (git-ignored build output, a generated file) acts as though it does not exist, for every probe below: the answer is the one a clean checkout gives.
     const excluded = deps?.isExcluded;
     const exists = excluded === undefined ? existsAny : (p) => existsAny(p) && !excluded(p);
+    const nodeRequire = callForm === 'require' && /\.(?:[cm]?js|jsx)$/i.test(from);
+    // A bundler's conventions read no tsconfig; everything TypeScript resolves reads the importing file's.
+    const plain = lookupOf(exists, undefined, nodeRequire);
+    const typed = (config) => lookupOf(exists, config === 'unknown' ? undefined : config?.moduleSuffixes, nodeRequire);
     if (spec.startsWith('.')) {
-        return probe(path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)), exists, deps);
+        const config = deps?.quietTsconfigFor === undefined ? deps?.tsconfigFor(from) : deps.quietTsconfigFor(from);
+        return probeRelative(path.posix.normalize(path.posix.join(path.posix.dirname(from), spec)), config === 'unknown' ? undefined : config?.rootDirs, typed(config), deps);
     }
     if (spec.startsWith('/')) {
         const pkg = deps?.nearestPackage(from);
         if (pkg === undefined)
             return undefined;
-        return probe(joinUnder(pkg.dir, spec.slice(1)), exists, deps);
+        return probe(joinUnder(pkg.dir, spec.slice(1)), plain, deps);
     }
     if (deps === undefined)
         return undefined;
@@ -62,12 +70,12 @@ export function resolveTsPath(specifier, fromFile, existsAny, deps, callForm) {
         if (pkg === undefined)
             return undefined;
         return pickTarget(matchSubpathKey(pkg.manifest.imports, spec), exportConditions(from, deps, callForm), (target) => target.startsWith('./')
-            ? probeTarget(joinUnder(pkg.dir, target), exists)
+            ? probeTarget(joinUnder(pkg.dir, target), typed(deps.tsconfigFor(from)))
             : target.startsWith('#') || target.startsWith('/') || target.startsWith('.')
                 ? undefined
-                : resolveBare(target, from, exists, deps, callForm, false));
+                : resolveBare(target, from, typed(deps.tsconfigFor(from)), plain, deps, callForm, false));
     }
-    return resolveBare(spec, from, exists, deps, callForm, true);
+    return resolveBare(spec, from, typed(deps.tsconfigFor(from)), plain, deps, callForm, true);
 }
 /**
  * Why a specifier `resolveTsPath` bound no file came to nothing: `outside` when it names what lies outside the repository (a Node built-in, a package no workspace of the repository holds, which resolution takes from `node_modules`); `unfollowed` when it names a place of the repository (a relative or root-absolute path, a `#` import of the package, a `paths` alias the tsconfig sets, a path under `baseUrl` whose first name the repository holds, a package of the repository, a bundler alias to a path) or may name one (a bare specifier that names no declared dependency and no built-in, under a bundler configuration whose alias for it cannot be read); undefined when the project configuration cannot be read or no `deps` are given. A `#` import whose target is a bare specifier is told by that target.
@@ -121,15 +129,15 @@ function explainBare(spec, from, deps, aliases) {
 }
 /** What {@link TsResolveDeps.sourceOfOutput} answers when the tsconfigs of a package map an entry to different sources. */
 export const SOURCES_DISAGREE = Symbol('sources disagree');
-function resolveBare(spec, from, exists, deps, callForm, aliases) {
+function resolveBare(spec, from, lookup, plain, deps, callForm, aliases) {
     // A bundler applies its aliases to the specifier as written, not to the target a `#` import maps it to.
     const packages = () => {
         const aliased = aliases ? deps.bundlerAlias?.(spec, from) : undefined;
         if (aliased?.kind === 'path')
-            return probe(aliased.path, exists, deps);
+            return probe(aliased.path, plain, deps);
         if (aliased?.kind === 'request')
-            return resolveWorkspacePackage(aliased.request, from, exists, deps, callForm);
-        return resolveWorkspacePackage(spec, from, exists, deps, callForm);
+            return resolveWorkspacePackage(aliased.request, from, lookup, deps, callForm);
+        return resolveWorkspacePackage(spec, from, lookup, deps, callForm);
     };
     const config = deps.tsconfigFor(from);
     // A tsconfig that exists but cannot be read may remap this very specifier: resolving it
@@ -141,7 +149,7 @@ function resolveBare(spec, from, exists, deps, callForm, aliases) {
         if (substitutions !== undefined) {
             const hits = new Set();
             for (const sub of substitutions) {
-                const hit = probe(joinConfigPath(config.paths.base, sub), exists, deps);
+                const hit = probe(joinConfigPath(config.paths.base, sub), lookup, deps);
                 if (hit !== undefined)
                     hits.add(hit);
             }
@@ -154,7 +162,7 @@ function resolveBare(spec, from, exists, deps, callForm, aliases) {
         }
     }
     if (config?.baseUrl !== undefined) {
-        const hit = probe(joinUnder(config.baseUrl, spec), exists, deps);
+        const hit = probe(joinUnder(config.baseUrl, spec), lookup, deps);
         if (hit !== undefined)
             return hit;
     }
@@ -170,7 +178,7 @@ function splitPackageSpecifier(spec) {
     const rest = segs.slice(nameLen).join('/');
     return [name, rest === '' ? '.' : `./${rest}`];
 }
-function resolveWorkspacePackage(spec, from, exists, deps, callForm) {
+function resolveWorkspacePackage(spec, from, lookup, deps, callForm) {
     const split = splitPackageSpecifier(spec);
     if (split === undefined)
         return undefined;
@@ -189,17 +197,17 @@ function resolveWorkspacePackage(spec, from, exists, deps, callForm) {
     if (manifest.exports !== undefined && manifest.exports !== null) {
         // `exports` is the package's whole public surface: a subpath it does not list is not
         // importable, so no fallback to the directory layout.
-        return reported(pickTarget(matchSubpathKey(normalizeExports(manifest.exports), subpath), exportConditions(from, deps, callForm), (target) => target.startsWith('./') ? entryFile(pkg, joinUnder(dir, target), exists, deps, missing, true) : undefined));
+        return reported(pickTarget(matchSubpathKey(normalizeExports(manifest.exports), subpath), exportConditions(from, deps, callForm), (target) => target.startsWith('./') ? entryFile(pkg, joinUnder(dir, target), lookup, deps, missing, true) : undefined));
     }
     if (subpath !== '.')
-        return probe(joinUnder(dir, subpath), exists, deps);
-    return reported(entryOf(pkg, exists, deps, missing) ?? probe(joinUnder(dir, 'index'), exists));
+        return probe(joinUnder(dir, subpath), lookup, deps);
+    return reported(entryOf(pkg, lookup, deps, missing) ?? probe(joinUnder(dir, 'index'), lookup));
 }
 /** The file a package entry names: the file itself (probed as any path is), else the source it is compiled from ({@link TsResolveDeps.sourceOfOutput}). A target that gives neither is added to `missing`. */
-function entryFile(pkg, target, exists, deps, missing, exact = false) {
+function entryFile(pkg, target, lookup, deps, missing, exact = false) {
     if (target === undefined)
         return undefined;
-    const hit = (exact ? probeExact(target, exists) : probe(target, exists)) ?? deps?.sourceOfOutput?.(pkg.dir, target, exists);
+    const hit = (exact ? probeExact(target, lookup) : probe(target, lookup)) ?? deps?.sourceOfOutput?.(pkg.dir, target, lookup.exists);
     if (typeof hit === 'string')
         return hit;
     missing?.push({ target, sourcesDisagree: hit === SOURCES_DISAGREE });
@@ -227,7 +235,7 @@ const UNREAD_BUNDLER_MODULES = ['commonjs', 'esnext', 'preserve'];
 /**
  * The conditions TypeScript matches in a package's `exports` and `imports` for an import written in `from`, as its `getConditions` builds them: `import` or `require` by the importing file's module format, `types`, `node` except under `moduleResolution` Bundler, the config's `customConditions`, and `default`, which always matches. undefined when the settings in effect do not decide them, and the reading then is the one Runes gave before it read conditions: every target in declaration order, the first that names a file.
  *
- * The settings are read as TypeScript 6 computes them. `moduleResolution` `bundler`, `node16` or `nodenext` names the resolution. With no `moduleResolution` the `module` implies it: `node16`, `node18`, `node20` and `nodenext` imply their own, `amd`, `umd`, `system` and `none` imply Classic, and every other one Bundler. With no `module` the `target` implies it: `es5` gives `commonjs`, and any other target, or none, an ES module kind. Under Node10 or Classic, named or implied, `exports` is not read at all, a difference Runes does not model: the settings then decide nothing. A config that extends a base Runes cannot read (a preset that is installed, not committed) inherits settings that are unknown, not unset: the defaults do not apply to them. `module`, `moduleResolution` and `customConditions` are each known only where a later base or the config itself sets them. An unknown one is taken to be a value the compiler accepts beside the known one, since a project that compiles holds no pair it rejects: Bundler goes with `commonjs`, an ES kind from `es2015` on or `preserve` (error 5095 otherwise), and a Node resolution goes with a Node `module` and with no other (5109, 5110). So a Node `module` the config sets means a Node resolution and any other `module` it sets means Bundler; a Node resolution it sets means a Node `module`, and Bundler leaves `commonjs`, an ES kind or `preserve`; with neither set, all of these remain. Node10 and Classic are not among them: the compiler reports both as deprecated and still applies them, they read no `exports`, and counting them would leave every lookup under an unread preset undecided. A `module` that goes only with those two (`amd`, `umd`, `system`, `none`) decides nothing. Each pairing that remains gives one reading, the branch the file enters together with whether `node` is entered, so a `require()` call, `import x = require()`, a `.mts` or `.mjs` file and a `.cts` or `.cjs` file outside an `import()` keep one branch in every reading. A non-standard key is one that may be entered when the custom conditions are unknown. {@link pickTarget} binds the file all readings name, and where they differ the first listed target that one of them names.
+ * The settings are read as TypeScript 6 computes them. `moduleResolution` `bundler`, `node16` or `nodenext` names the resolution. With no `moduleResolution` the `module` implies it: `node16`, `node18`, `node20` and `nodenext` imply their own, `amd`, `umd`, `system` and `none` imply Classic, and every other one Bundler. A `null` unsets a setting, one of a base included. With no `module` the `target` implies it: `es5` gives `commonjs`, and any other target, or none, an ES module kind. Under Node10 or Classic, named or implied, `exports` is not read at all, a difference Runes does not model: the settings then decide nothing. A config that extends a base Runes cannot read (a preset that is installed, not committed) inherits settings that are unknown, not unset: the defaults do not apply to them. `module`, `moduleResolution` and `customConditions` are each known only where a later base or the config itself sets or unsets them. An unknown one is taken to be a value the compiler accepts beside the known one, since a project that compiles holds no pair it rejects: Bundler goes with `commonjs`, an ES kind from `es2015` on or `preserve` (error 5095 otherwise), and a Node resolution goes with a Node `module` and with no other (5109, 5110). So a Node `module` the config sets means a Node resolution and any other `module` it sets means Bundler; a Node resolution it sets means a Node `module`, and Bundler leaves `commonjs`, an ES kind or `preserve`; with neither set, all of these remain. Node10 and Classic are not among them: the compiler reports both as deprecated and still applies them, they read no `exports`, and counting them would leave every lookup under an unread preset undecided. A `module` that goes only with those two (`amd`, `umd`, `system`, `none`) decides nothing. Each pairing that remains gives one reading, the branch the file enters together with whether `node` is entered, so a `require()` call, `import x = require()`, a `.mts` or `.mjs` file and a `.cts` or `.cjs` file outside an `import()` keep one branch in every reading. A non-standard key is one that may be entered when the custom conditions are unknown. {@link pickTarget} binds the file all readings name, and where they differ the first listed target that one of them names.
  *
  * A file no tsconfig covers is read as Node reads it, whatever the compiler would default to: `import` or `require` by the file's format, `types`, `node` and `default`, so a key for a runtime or a bundler (`react-server`, `edge-light`, `worker`, `react-native`, `browser`) is passed over.
  *
@@ -251,29 +259,25 @@ function exportConditions(from, deps, callForm) {
         const format = esm ? 'import' : cjs ? 'require' : type() === 'module' ? 'import' : 'require';
         return { readings: [{ form: callForm === 'esm' ? 'import' : (callForm ?? format), node: true }], entered: new Set(['default', 'types']), maybeCustom: false };
     }
-    // undefined: set by a base that cannot be read.
-    const module = config.module === UNREAD_SETTING ? undefined : (config.module ?? (config.target === 'es5' ? 'commonjs' : 'esnext'));
+    // The kinds `module` may be: one, or both defaults where the `target` that chooses between them is unread. undefined: set by a base that cannot be read.
+    const modules = config.module === UNREAD_SETTING ? undefined
+        : config.module !== undefined ? [config.module]
+            : config.target === UNREAD_SETTING ? ['commonjs', 'esnext']
+                : [config.target === 'es5' ? 'commonjs' : 'esnext'];
     const resolution = config.moduleResolution;
     // Each pairing of a resolution and a `module` the settings leave possible. One when both are known, however the compiler judges the pair.
     let pairings;
-    if (resolution === UNREAD_SETTING) {
-        if (module === undefined)
-            pairings = [['node', 'nodenext'], ...UNREAD_BUNDLER_MODULES.map((mod) => ['bundler', mod])];
-        else if (CLASSIC_MODULE_KINDS.has(module))
+    if (resolution === UNREAD_SETTING || resolution === undefined) {
+        if (modules?.some((mod) => CLASSIC_MODULE_KINDS.has(mod)))
             return undefined;
-        else
-            pairings = [[NODE_MODULE_KINDS.has(module) ? 'node' : 'bundler', module]];
-    }
-    else if (resolution === undefined) {
-        // `module` is known here: an unread base leaves both settings unknown, and only an explicit value replaces either.
-        if (CLASSIC_MODULE_KINDS.has(module))
-            return undefined;
-        pairings = [[NODE_MODULE_KINDS.has(module) ? 'node' : 'bundler', module]];
+        pairings = modules === undefined
+            ? [['node', 'nodenext'], ...UNREAD_BUNDLER_MODULES.map((mod) => ['bundler', mod])]
+            : modules.map((mod) => [NODE_MODULE_KINDS.has(mod) ? 'node' : 'bundler', mod]);
     }
     else if (resolution === 'bundler')
-        pairings = module === undefined ? UNREAD_BUNDLER_MODULES.map((mod) => ['bundler', mod]) : [['bundler', module]];
+        pairings = (modules ?? UNREAD_BUNDLER_MODULES).map((mod) => ['bundler', mod]);
     else if (resolution === 'node16' || resolution === 'nodenext')
-        pairings = [['node', module ?? 'nodenext']];
+        pairings = (modules ?? ['nodenext']).map((mod) => ['node', mod]);
     else
         return undefined;
     // The format of the file under one resolution and one `module`.
@@ -468,39 +472,62 @@ function matchPattern(map, spec) {
  * that is itself a package (a package.json beside its files, `deps` given) — that
  * package.json's `types`/`typings`/`module`/`main` entry, then the directory index.
  */
-function probe(joined, exists, deps) {
+function probe(joined, lookup, deps) {
     if (joined === undefined)
         return undefined;
-    for (const cand of fileCandidates(joined)) {
-        if (exists(cand))
-            return cand;
+    for (const cand of fileCandidates(joined, lookup.nodeRequire)) {
+        const hit = lookup.find(cand);
+        if (hit !== undefined)
+            return hit;
     }
     const insideRepo = joined !== '..' && !joined.startsWith('../') && !path.posix.isAbsolute(joined);
     const dirPkg = insideRepo ? deps?.packageAt?.(joined) : undefined;
     if (dirPkg !== undefined) {
-        const hit = entryOf(dirPkg, exists, deps);
+        const hit = entryOf(dirPkg, lookup, deps);
         if (hit !== undefined)
             return hit;
     }
-    for (const cand of indexCandidates(joined)) {
-        if (exists(cand))
-            return cand;
+    for (const cand of indexCandidates(joined, lookup.nodeRequire)) {
+        const hit = lookup.find(cand);
+        if (hit !== undefined)
+            return hit;
+    }
+    return undefined;
+}
+/** A relative specifier under `rootDirs`, as tsc reads it: a path inside one of them (the longest that holds it) is tried where it is, then at the same place under each of the others, in their order. */
+function probeRelative(joined, rootDirs, lookup, deps) {
+    const holding = rootDirs?.filter((d) => (d === '' ? !joined.startsWith('..') : joined.startsWith(`${d}/`))).sort((a, b) => b.length - a.length)[0];
+    const own = probe(joined, lookup, deps);
+    if (own !== undefined || holding === undefined)
+        return own;
+    const rest = joined.slice(holding === '' ? 0 : holding.length + 1);
+    for (const dir of rootDirs) {
+        if (dir === holding)
+            continue;
+        const hit = probe(joinUnder(dir, rest), lookup, deps);
+        if (hit !== undefined)
+            return hit;
     }
     return undefined;
 }
 /**
  * The file an `exports` or `imports` target names. Node and TypeScript take the target as it is written: the file itself, or for a JavaScript extension the source it is compiled from (`./a.js` for `./a.ts`); a target without an extension names that file and no `.ts` or `.js` beside it, and a directory names no index.
  */
-function probeExact(joined, exists) {
+function probeExact(joined, lookup) {
     const ext = path.posix.extname(joined);
     const candidates = ext in JS_REWRITES || TS_EXTENSIONS.has(ext) ? fileCandidates(joined) : [joined];
-    return candidates.find((candidate) => exists(candidate));
+    for (const candidate of candidates) {
+        const hit = lookup.find(candidate);
+        if (hit !== undefined)
+            return hit;
+    }
+    return undefined;
 }
-function probeTarget(joined, exists) {
-    return joined === undefined ? undefined : probeExact(joined, exists);
+function probeTarget(joined, lookup) {
+    return joined === undefined ? undefined : probeExact(joined, lookup);
 }
 /** A package directory's own entry file from its `types`/`typings`/`module`/`main` fields. */
-function entryOf(pkg, exists, deps, missing) {
+function entryOf(pkg, lookup, deps, missing) {
     const { manifest, dir } = pkg;
     for (const field of [manifest.types, manifest.typings, manifest.module, manifest.main]) {
         if (typeof field !== 'string' || field === '')
@@ -508,7 +535,7 @@ function entryOf(pkg, exists, deps, missing) {
         const target = joinUnder(dir, field);
         if (target === undefined || target === dir)
             continue;
-        const hit = entryFile(pkg, target, exists, deps, missing);
+        const hit = entryFile(pkg, target, lookup, deps, missing);
         if (hit !== undefined)
             return hit;
     }
@@ -538,11 +565,23 @@ const JS_REWRITES = {
 const TS_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts']);
 const APPENDED_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'];
 const INDEX_EXTENSIONS = ['.ts', '.tsx', '.d.ts', '.js', '.jsx', '.mjs', '.cjs'];
+// The extensions tsc writes a module suffix in front of.
+const SUFFIXED_EXTENSION = /(?:\.d\.[cm]?ts|\.[cm]?[jt]s|\.[jt]sx|\.json)$/;
+function lookupOf(exists, suffixes, nodeRequire) {
+    const find = (candidate) => {
+        const ext = suffixes === undefined ? undefined : SUFFIXED_EXTENSION.exec(candidate)?.[0];
+        if (ext === undefined)
+            return exists(candidate) ? candidate : undefined;
+        const stem = candidate.slice(0, -ext.length);
+        return suffixes.map((suffix) => stem + suffix + ext).find(exists);
+    };
+    return { exists, find, nodeRequire };
+}
 /**
  * The direct-file candidates for a normalised joined path. They always precede the
  * directory candidates so that a file named `util.ts` beats a directory `util/index.ts`.
  */
-function fileCandidates(joined) {
+function fileCandidates(joined, nodeRequire = false) {
     const out = [];
     const ext = path.posix.extname(joined);
     if (ext in JS_REWRITES) {
@@ -558,16 +597,19 @@ function fileCandidates(joined) {
     else {
         // Any other explicit extension (.json, .css, .svg, .vue, .wasm, or a dotted stem such
         // as `./app.config`) is probed literally first, then each source extension appended.
-        if (ext !== '')
+        if (ext !== '' || nodeRequire)
             out.push(joined);
-        for (const e of APPENDED_EXTENSIONS)
+        for (const e of withJson(APPENDED_EXTENSIONS, nodeRequire))
             out.push(joined + e);
     }
     return out;
 }
 /** Directory index candidates — probed after the direct-file candidates. */
-function indexCandidates(joined) {
-    return INDEX_EXTENSIONS.map((e) => path.posix.join(joined, 'index' + e));
+function indexCandidates(joined, nodeRequire) {
+    return withJson(INDEX_EXTENSIONS, nodeRequire).map((e) => path.posix.join(joined, 'index' + e));
+}
+function withJson(extensions, addsJson) {
+    return addsJson ? extensions.flatMap((e) => (e === '.js' ? [e, '.json'] : [e])) : extensions;
 }
 /** Join a repo-rel base dir and a relative path; undefined when the result escapes the repo. */
 function joinUnder(baseDir, rel) {
@@ -689,6 +731,74 @@ function stripJsonc(text, track = false) {
         kept(k, k + 1);
     }
     return track ? { cleaned, cleanedFrom } : { cleaned };
+}
+/** A tsconfig as tsc reads it where that is wider than JSON: a hexadecimal number, a number that opens with its dot, a tab or another control character inside a string. undefined when the text is still not JSON. */
+function parseRelaxed(text) {
+    const relaxed = stripJsonc(text).cleaned.replace(/"(?:\\.|[^"\\\r\n])*"|\b0[xX][0-9a-fA-F]+\b|(?<![\w.])\.\d/g, (token) => {
+        if (token.startsWith('"'))
+            return token.replace(/[\x00-\x1f]/g, (c) => `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`);
+        return token.startsWith('.') ? `0${token}` : String(Number(token));
+    });
+    try {
+        return JSON.parse(relaxed);
+    }
+    catch {
+        return undefined;
+    }
+}
+/** The `compilerOptions` of a tsconfig that writes the key more than once, joined as tsc joins them, a later option over an earlier one; undefined when it writes it once or not at all. */
+function joinedOptions(text) {
+    if (text.indexOf('"compilerOptions"') === text.lastIndexOf('"compilerOptions"'))
+        return undefined;
+    const source = stripJsonc(text).cleaned;
+    const found = [];
+    let depth = 0;
+    let key;
+    let from = -1;
+    for (let i = 0; i < source.length; i++) {
+        const c = source[i];
+        if (c === '"') {
+            let j = i + 1;
+            while (j < source.length && source[j] !== '"')
+                j += source[j] === '\\' ? 2 : 1;
+            if (depth === 1 && from === -1)
+                key = source.slice(i + 1, j);
+            i = j;
+            continue;
+        }
+        if (depth === 1 && c === ':' && from === -1)
+            from = i + 1;
+        if (depth === 1 && (c === ',' || c === '}') && from !== -1) {
+            if (key === 'compilerOptions')
+                found.push(parseRelaxed(source.slice(from, i)));
+            from = -1;
+        }
+        if (c === '{' || c === '[')
+            depth++;
+        else if (c === '}' || c === ']')
+            depth--;
+    }
+    const set = found.filter((options) => options !== null);
+    return found.length > 1 && set.every(isRecord) ? Object.assign({}, ...set) : undefined;
+}
+/** The compiler options a {@link LoadedConfig} holds. */
+const PROJECT_OPTIONS = ['baseUrl', 'paths', 'moduleResolution', 'module', 'target', 'customConditions', 'moduleSuffixes', 'rootDirs', 'outDir', 'declarationDir', 'rootDir', 'allowJs', 'checkJs', 'noEmit'];
+/** `source` with each file read once and each directory listed once. */
+function readOnce(source) {
+    const texts = new Map();
+    const listings = new Map();
+    const once = (cache, key, ask) => {
+        if (!cache.has(key))
+            cache.set(key, ask());
+        return cache.get(key);
+    };
+    return {
+        exists: (p) => source.exists(p),
+        isFile: (p) => source.isFile(p),
+        isDirectory: (p) => source.isDirectory(p),
+        list: (dir) => once(listings, dir, () => source.list(dir)),
+        read: (p) => once(texts, p, () => source.read(p)),
+    };
 }
 const SKIPPED_DIRS = new Set(['node_modules', 'bower_components', 'jspm_packages']);
 const DEPENDENCY_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
@@ -839,10 +949,11 @@ function pnpmWorkspacePackages(text) {
     return globs;
 }
 /**
- * Build the {@link TsResolveDeps} for the files of one source: `source` when given (a caller's view), else the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
+ * Build the {@link TsResolveDeps} for the files of one source, a caller's view or the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
  */
-export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
-    const files = source ?? diskFileView(projectRoot, false);
+export function makeTsResolveDeps(source, isExcluded, report) {
+    // With a report there are two sets of caches, this one and that of `quietTsconfigFor`: what one has read or listed the other takes from here.
+    const files = report === undefined ? source : readOnce(source);
     const jsonCache = new Map();
     const readJson = (repoRel) => {
         if (jsonCache.has(repoRel))
@@ -852,6 +963,14 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
         const text = files.read(repoRel);
         if (text !== undefined)
             ({ value: parsed, failure } = parseJsoncAt(text, report !== undefined));
+        if (text !== undefined && parsed === undefined && path.posix.basename(repoRel) !== 'package.json') {
+            parsed = parseRelaxed(text);
+            if (parsed !== undefined)
+                failure = undefined;
+        }
+        const joined = text !== undefined && isRecord(parsed) ? joinedOptions(text) : undefined;
+        if (joined !== undefined)
+            parsed = { ...parsed, compilerOptions: joined };
         if (failure !== undefined && report !== undefined)
             reportUnreadable(report, repoRel, failure, 'the aliases and workspace packages it configures are not resolved');
         jsonCache.set(repoRel, parsed);
@@ -978,13 +1097,24 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
     const configCache = new Map();
     const resolveExtends = (configFile, ext) => {
         const fromDir = dirOf(configFile);
+        // tsc resolves `.` and `..` as a directory, as it resolves a package: the `tsconfig` field of its package.json, else its tsconfig.json.
+        if (ext === '.' || ext === '..') {
+            const dir = joinUnder(fromDir, ext);
+            if (dir === undefined)
+                return 'unknown';
+            const field = packageAt(dir)?.manifest.tsconfig;
+            const named = typeof field === 'string' ? joinUnder(dir, field) : undefined;
+            const cands = [...(named === undefined ? [] : [named, `${named}.json`, `${named}/tsconfig.json`]), joinUnder(dir, 'tsconfig.json')];
+            return cands.find(isFile) ?? 'unknown';
+        }
+        // Any other path names a file, with or without `.json`; a directory is TS6053.
         if (ext.startsWith('.') || ext.startsWith('/')) {
             if (ext.startsWith('/'))
                 return 'unknown';
             const joined = joinUnder(fromDir, ext);
-            if (joined === undefined)
+            if (joined === undefined || joined === '')
                 return 'unknown';
-            for (const cand of [joined, `${joined}.json`, `${joined}/tsconfig.json`])
+            for (const cand of [joined, `${joined}.json`])
                 if (isFile(cand))
                     return cand;
             return 'unknown'; // a relative base that is not there: its options are unknowable
@@ -1069,8 +1199,11 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
                 return 'unknown';
             const dir = dirOf(file);
             let merged = {};
-            const bases = json.extends === undefined ? [] : Array.isArray(json.extends) ? json.extends : [json.extends];
+            const bases = Array.isArray(json.extends) ? json.extends : [json.extends];
             for (const base of bases) {
+                // tsc reports a `null` base and reads on without it.
+                if (base === undefined || base === null)
+                    continue;
                 if (typeof base !== 'string')
                     return 'unknown';
                 const baseFile = resolveExtends(file, base);
@@ -1087,16 +1220,22 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
                     return 'unknown';
                 merged = { ...merged, ...inherited };
             }
-            const options = json.compilerOptions;
+            const options = json.compilerOptions ?? undefined;
             if (options !== undefined && !isRecord(options))
                 return 'unknown';
+            // `null` unsets an option. It stays as a key, so that it also covers an earlier entry of an `extends` list.
+            for (const field of PROJECT_OPTIONS)
+                if (options?.[field] === null)
+                    merged[field] = undefined;
+            if (options?.customConditions === null)
+                merged.customConditionsUnknown = false;
             if (options !== undefined && typeof options.baseUrl === 'string') {
                 const base = joinConfigPath(dir, withConfigDir(options.baseUrl, leafDir));
                 if (base === undefined)
                     return 'unknown';
                 merged.baseUrl = base;
             }
-            if (options !== undefined && options.paths !== undefined) {
+            if (options !== undefined && options.paths !== undefined && options.paths !== null) {
                 if (!isRecord(options.paths))
                     return 'unknown';
                 const map = {};
@@ -1117,6 +1256,17 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
             if (Array.isArray(custom)) {
                 merged.customConditions = custom.filter((c) => typeof c === 'string');
                 merged.customConditionsUnknown = false;
+            }
+            const suffixes = options?.moduleSuffixes;
+            if (Array.isArray(suffixes))
+                merged.moduleSuffixes = suffixes.length === 0 ? undefined : suffixes.filter((x) => typeof x === 'string');
+            const roots = options?.rootDirs;
+            if (Array.isArray(roots)) {
+                merged.rootDirs = roots
+                    .filter((x) => typeof x === 'string')
+                    .map((x) => joinConfigDir(dir, withConfigDir(x, leafDir)))
+                    .filter((x) => x !== undefined)
+                    .map((x) => (x === '.' ? '' : x));
             }
             // `outDir` and `declarationDir` resolve from the config that sets them, like every path option; one outside the repository excludes nothing in it.
             for (const field of ['outDir', 'declarationDir']) {
@@ -1178,6 +1328,8 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
         ...(config.customConditions !== undefined ? { customConditions: config.customConditions } : {}),
         ...(config.customConditionsUnknown === true ? { customConditionsUnknown: true } : {}),
         ...(config.paths !== undefined ? { paths: { base: config.baseUrl ?? config.paths.base, map: config.paths.map } } : {}),
+        ...(config.moduleSuffixes !== undefined ? { moduleSuffixes: config.moduleSuffixes } : {}),
+        ...(config.rootDirs !== undefined ? { rootDirs: config.rootDirs } : {}),
     });
     // Whether a referenced config whose options cannot be read may hold a file. tsc reads such a config without the bases it cannot read (a generated base absent from the commit), so it holds what the `files` and `include` of the configs in its chain it can read name, or by default what lies under its own directory; here its own directory always counts and every `exclude` is ignored, so the answer errs towards holding, which is towards silence. A referenced config that does not parse may hold anything.
     const mayHold = (file, fromFile) => {
@@ -1572,8 +1724,11 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
         const why = sourcesDisagree ? 'the tsconfigs of the package map it to different sources' : 'no tsconfig of the package maps it to a source';
         report(PACKAGE_ENTRY_MISSING, manifest, `${manifest} names ${target}, which is not in the repository, and ${why}; an import that resolves to this entry binds nothing`);
     };
+    let quiet;
+    const quietTsconfigFor = (fromFile) => report === undefined ? tsconfigFor(fromFile) : (quiet ??= makeTsResolveDeps(files, isExcluded)).tsconfigFor(fromFile);
     return {
         tsconfigFor,
+        quietTsconfigFor,
         nearestPackage,
         packageNamed,
         packageAt,

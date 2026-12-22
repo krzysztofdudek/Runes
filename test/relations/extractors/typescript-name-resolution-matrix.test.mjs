@@ -215,4 +215,42 @@ describe('MATRIX — JavaScript (no type syntax): the same path forms resolve, n
 
 describe('MATRIX — a file whose lines end with a lone CR reports the line an editor shows', () => {
   it('typescript-lone-cr-line-ends-edge', () => runCase('typescript-lone-cr-line-ends-edge'));
+  it('typescript-tsconfig-extends-parent-directory-root-edge', () => runCase('typescript-tsconfig-extends-parent-directory-root-edge'));
+  it('typescript-tsconfig-extends-dot-directory-edge', () => runCase('typescript-tsconfig-extends-dot-directory-edge'));
+  it('typescript-tsconfig-extends-parent-directory-package-field-edge', () => runCase('typescript-tsconfig-extends-parent-directory-package-field-edge'));
+  it('typescript-tsconfig-extends-trailing-slash-silence', () => runCase('typescript-tsconfig-extends-trailing-slash-silence'));
+  it('typescript-tsconfig-extends-two-directories-up-silence', () => runCase('typescript-tsconfig-extends-two-directories-up-silence'));
+  it('typescript-tsconfig-extends-directory-path-silence', () => runCase('typescript-tsconfig-extends-directory-path-silence'));
+  it('typescript-tsconfig-repeated-compiler-options-edge', () => runCase('typescript-tsconfig-repeated-compiler-options-edge'));
+  it('typescript-tsconfig-wider-than-json-edge', () => runCase('typescript-tsconfig-wider-than-json-edge'));
+  it('typescript-require-json-over-directory-edge', () => runCase('typescript-require-json-over-directory-edge'));
+  it('typescript-require-appends-json-edge', () => runCase('typescript-require-appends-json-edge'));
+  it('typescript-module-suffixes-edge', () => runCase('typescript-module-suffixes-edge'));
+  it('typescript-root-dirs-edge', () => runCase('typescript-root-dirs-edge'));
+  it('typescript-root-dirs-trailing-slash-edge', () => runCase('typescript-root-dirs-trailing-slash-edge'));
+  it('typescript-module-suffixes-package-exports-edge', () => runCase('typescript-module-suffixes-package-exports-edge'));
+  it('typescript-tsconfig-null-unsets-option-edge', () => runCase('typescript-tsconfig-null-unsets-option-edge'));
+  it('typescript-tsconfig-null-unsets-paths-edge', () => runCase('typescript-tsconfig-null-unsets-paths-edge'));
+  it('typescript-tsconfig-null-unsets-base-url-edge', () => runCase('typescript-tsconfig-null-unsets-base-url-edge'));
+  it('typescript-tsconfig-null-unsets-module-edge', () => runCase('typescript-tsconfig-null-unsets-module-edge'));
+  it('typescript-tsconfig-null-unsets-module-resolution-edge', () => runCase('typescript-tsconfig-null-unsets-module-resolution-edge'));
+  it('typescript-tsconfig-null-unsets-target-edge', () => runCase('typescript-tsconfig-null-unsets-target-edge'));
+  it('typescript-tsconfig-null-unsets-custom-conditions-edge', () => runCase('typescript-tsconfig-null-unsets-custom-conditions-edge'));
+  it('typescript-tsconfig-null-unsets-extends-list-edge', () => runCase('typescript-tsconfig-null-unsets-extends-list-edge'));
+  it('typescript-tsconfig-null-unsets-out-dir-silence', () => runCase('typescript-tsconfig-null-unsets-out-dir-silence'));
+  it('typescript-tsconfig-null-unsets-declaration-dir-edge', () => runCase('typescript-tsconfig-null-unsets-declaration-dir-edge'));
+  it('typescript-tsconfig-null-unsets-root-dir-edge', () => runCase('typescript-tsconfig-null-unsets-root-dir-edge'));
+  it('typescript-tsconfig-null-unsets-no-emit-edge', () => runCase('typescript-tsconfig-null-unsets-no-emit-edge'));
+  it('typescript-tsconfig-null-unsets-allow-js-silence', () => runCase('typescript-tsconfig-null-unsets-allow-js-silence'));
+  it('typescript-tsconfig-null-unsets-check-js-silence', () => runCase('typescript-tsconfig-null-unsets-check-js-silence'));
+  it('typescript-tsconfig-null-compiler-options-edge', () => runCase('typescript-tsconfig-null-compiler-options-edge'));
+  it('typescript-tsconfig-null-repeated-compiler-options-edge', () => runCase('typescript-tsconfig-null-repeated-compiler-options-edge'));
+  it('typescript-tsconfig-null-extends-edge', () => runCase('typescript-tsconfig-null-extends-edge'));
+  it('typescript-require-json-in-mjs-edge', () => runCase('typescript-require-json-in-mjs-edge'));
+});
+
+describe('MATRIX — a stylesheet TypeScript code imports is a dependency', () => {
+  it('typescript-css-side-effect-import-edge', () => runCase('typescript-css-side-effect-import-edge'));
+  it('typescript-css-module-import-edge', () => runCase('typescript-css-module-import-edge'));
+  it('typescript-css-inline-query-edge', () => runCase('typescript-css-inline-query-edge'));
 });

@@ -321,17 +321,21 @@
       "wasmFile": "tree-sitter-toml.wasm",
       "repo": "https://github.com/tree-sitter-grammars/tree-sitter-toml",
       "commit": "64b56832c2cffe41758f28e05c756a3a98d16f41",
-      "version": "0.7.0",
+      "version": "0.7.0 + TOML 1.1 (upstream PR #10) + blanks after a line-ending backslash, regenerated",
       "cli": "0.27.2",
-      "abi": 14,
+      "abi": 15,
+      "note": "The patch reads TOML 1.1 and blanks after a line-ending backslash. What it gives up: a { nobody closed no longer ends with its line, so a damaged file may lose a larger piece than before. Where 1.0 and 1.1 differ, a file for a tool that knows 1.0 alone passes all the same.",
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": true,
+        "patches": [
+          "patches/tree-sitter-toml-10-toml-1.1.patch"
+        ]
       },
       "sha256": {
-        "wasm": "057f48e81072cb0eb5969632a7cf032fc6d33cd4ba3198c3f58227346c012d97",
-        "nodeTypes": "db9ba87309dd4b5a3fe107ddb20858f869cf40c199cad3ae9d99029240ccf419"
+        "wasm": "029b508cf9e887ddab193fa3c89ec4135986d2850f3c073a6be2a6f507b6e452",
+        "nodeTypes": "6ec540df0718620efcd390ce6dd7e8422a3c955acc6e9ecdc5a3b9d2706f013a"
       }
     },
     {
@@ -443,6 +447,46 @@
       "sha256": {
         "wasm": "817743f1f33c15e315f10a59595127813806bbf7104dc1974feaabb9e38da908",
         "nodeTypes": "9c95590fe10ff394a4c5fdb1f6633ff2598e5a408051a76ec640f00c9de7b40c"
+      }
+    },
+    {
+      "language": "scss",
+      "wasmFile": "tree-sitter-scss.wasm",
+      "repo": "https://github.com/P233/tree-sitter-scss",
+      "commit": "5b999b4ae9279d668d74eae9780a4c02625b9cdc",
+      "version": "1.1.0",
+      "cli": "0.27.2",
+      "abi": 14,
+      "source": {
+        "kind": "source",
+        "dir": ".",
+        "generate": false
+      },
+      "sha256": {
+        "wasm": "8cb30d204ff423044d1e96180f9d83f9b148b8b949a25e599fc681339fb884a3",
+        "nodeTypes": "862555b7cbbce508900a15107d8147841c6d74da1f0c05921acaa28f2fd0e382"
+      }
+    },
+    {
+      "language": "css",
+      "wasmFile": "tree-sitter-css.wasm",
+      "repo": "https://github.com/P233/tree-sitter-scss",
+      "commit": "5b999b4ae9279d668d74eae9780a4c02625b9cdc",
+      "version": "1.1.0 + the CSS entry, regenerated",
+      "cli": "0.27.2",
+      "abi": 15,
+      "note": "The same repository and commit as scss, which holds one table and two entries, SCSS first. The runtime takes the first entry of a file, so CSS is a file of its own. The patch adds the folder css/ with the second entry and one line of grammar.js, so that .b&, && and b:hover& are read. The entry also accepts Sass syntax: a tree without errors does not prove a file is CSS.",
+      "source": {
+        "kind": "source",
+        "dir": "css",
+        "generate": true,
+        "patches": [
+          "patches/tree-sitter-scss-css-entry.patch"
+        ]
+      },
+      "sha256": {
+        "wasm": "51508b4db0ee041ed16f450323333e54168364a097a27d0c817cff88b27c7c71",
+        "nodeTypes": "862555b7cbbce508900a15107d8147841c6d74da1f0c05921acaa28f2fd0e382"
       }
     }
   ]

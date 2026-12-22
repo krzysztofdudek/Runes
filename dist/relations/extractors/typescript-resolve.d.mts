@@ -1,4 +1,4 @@
-import { type FileSource } from '../file-view.mjs';
+import type { FileSource } from '../file-view.mjs';
 import { type DiagnosticSink, type Failure } from '../diagnostics.mjs';
 import { type AliasAnswer } from './bundler-alias.mjs';
 /** How a specifier was written when its form decides the condition: `require('x')` and `import x = require('x')` read the `require` condition, a dynamic `import('x')` the `import` condition, whatever the format of the file that holds them. A type-only import or an import type whose `resolution-mode` attribute names `require` reads as a `require` does; one that names `import` is `'esm'`, the `import` condition wherever it stands, which a dynamic `import()` is not (the compiler may emit that as a `require`). */
@@ -14,7 +14,8 @@ export type TsCallForm = 'require' | 'import' | 'esm';
  *
  *   0. A `?query` suffix (`./icon.svg?raw`, `./w.js?worker`) is a bundler loader hint,
  *      not part of the path — it is stripped.
- *   1. Relative ('./', '../') → joined onto the importing file's directory.
+ *   1. Relative ('./', '../') → joined onto the importing file's directory, and under its
+ *      tsconfig `rootDirs` onto the same place of each of the others.
  *   2. Root-absolute ('/src/x') → the bundler convention (Vite, Next.js public imports):
  *      joined onto the importing file's PACKAGE root (the nearest ancestor holding a
  *      package.json). No package root → undefined. Never joined onto the importer's own
@@ -35,6 +36,9 @@ export type TsCallForm = 'require' | 'import' | 'esm';
  *   .wasm) is probed literally; then each source extension is appended; then, for a
  *   directory holding a package.json, its `types`/`typings`/`module`/`main` entry; then
  *   the directory index (`index.ts|tsx|js|jsx|mjs|cjs`).
+ *   For `require()` in a JavaScript file, the file as it is named comes first and `.json`
+ *   follows `.js`, for the file and the index, as Node tries it. Under the importing file's `moduleSuffixes`
+ *   each candidate stands for the file of the first suffix that names one.
  */
 export declare function resolveTsPath(specifier: string, fromFile: string, existsAny: (repoRelPosix: string) => boolean, deps?: TsResolveDeps, callForm?: TsCallForm): string | undefined;
 /**
@@ -45,6 +49,8 @@ export declare function explainTsMiss(specifier: string, fromFile: string, deps?
 export interface TsResolveDeps {
     /** The tsconfig in effect for a file (its `extends` chain applied; for a solution-style config, the referenced config that holds the file), `'unknown'` when it cannot be read reliably (unparseable, a relative `extends` that does not exist, a referenced config that may hold the file and cannot be read), or undefined when the file has none. */
     tsconfigFor(fromFile: string): TsPathConfig | 'unknown' | undefined;
+    /** {@link tsconfigFor} that reports nothing: a relative import reads only `moduleSuffixes` and `rootDirs` of it, and resolves without them when it cannot be read. */
+    quietTsconfigFor?(fromFile: string): TsPathConfig | 'unknown' | undefined;
     /** The nearest ancestor package of a file: its directory and parsed package.json. */
     nearestPackage(fromFile: string): TsPackage | undefined;
     /** The in-repo package a bare package `name` imported from `fromFile` binds to (rule 4c); `'ambiguous'` when two candidates share the name. */
@@ -76,13 +82,17 @@ export interface TsPathConfig {
     /** `target`, lower-cased, when set anywhere in the chain: what the compiler takes its default `module` from. */
     target?: string;
     customConditions?: string[];
-    /** Whether a base that cannot be read may have set `customConditions`, and nothing read since has set them. */
+    /** Whether a base that cannot be read may have set `customConditions`, and nothing read since has set or unset them. */
     customConditionsUnknown?: boolean;
     /** `paths`, when set anywhere in the chain, with the directory its substitutions resolve from. */
     paths?: {
         base: string;
         map: Record<string, string[]>;
     };
+    /** `moduleSuffixes`, when set anywhere in the chain and not empty. */
+    moduleSuffixes?: string[];
+    /** `rootDirs` inside the repository, repo-rel, when set anywhere in the chain. */
+    rootDirs?: string[];
 }
 export interface TsPackage {
     /** Repo-rel POSIX package directory ('' = repo root). */
@@ -119,6 +129,6 @@ export declare function parseJsoncAt(text: string, describe?: boolean): {
     failure?: Failure;
 };
 /**
- * Build the {@link TsResolveDeps} for the files of one source: `source` when given (a caller's view), else the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
+ * Build the {@link TsResolveDeps} for the files of one source, a caller's view or the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
  */
-export declare function makeTsResolveDeps(projectRoot: string, isExcluded?: (repoRelPosix: string) => boolean, source?: FileSource, report?: DiagnosticSink): TsResolveDeps;
+export declare function makeTsResolveDeps(source: FileSource, isExcluded?: (repoRelPosix: string) => boolean, report?: DiagnosticSink): TsResolveDeps;
