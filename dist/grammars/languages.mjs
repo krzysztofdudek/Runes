@@ -49,7 +49,7 @@ export const LANGUAGES = {
     },
     kotlin: { id: 'kotlin', extensions: ['.kt', '.kts'], wasmFile: 'tree-sitter-kotlin.wasm', externalScanner: true, commentTypes: ['line_comment', 'block_comment'], commentDelimiters: ['//', '/*'] },
     yaml: { id: 'yaml', extensions: ['.yaml', '.yml'], wasmFile: 'tree-sitter-yaml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
-    toml: { id: 'toml', extensions: ['.toml'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
+    toml: { id: 'toml', extensions: ['.toml'], fileNames: ['Cargo.lock', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
 };
 export const EXTENSION_TO_LANGUAGE = Object.fromEntries(Object.values(LANGUAGES).flatMap((def) => def.extensions.map((ext) => [ext, def.id])));
 const FILE_NAME_TO_EXTENSION = new Map(Object.values(LANGUAGES).flatMap((def) => (def.fileNames ?? []).map((name) => [name, def.extensions[0] ?? ''])));

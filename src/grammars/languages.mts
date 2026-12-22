@@ -64,7 +64,7 @@ export const LANGUAGES: Record<string, LanguageDef> = {
   },
   kotlin: { id: 'kotlin', extensions: ['.kt', '.kts'], wasmFile: 'tree-sitter-kotlin.wasm', externalScanner: true, commentTypes: ['line_comment', 'block_comment'], commentDelimiters: ['//', '/*'] },
   yaml: { id: 'yaml', extensions: ['.yaml', '.yml'], wasmFile: 'tree-sitter-yaml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
-  toml: { id: 'toml', extensions: ['.toml'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
+  toml: { id: 'toml', extensions: ['.toml'], fileNames: ['Cargo.lock', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
 };
 
 export const EXTENSION_TO_LANGUAGE: Record<string, string> = Object.fromEntries(
