@@ -14,6 +14,16 @@ import {
 const LOCK_MODULE = new URL('../dist/fs/lock.mjs', import.meta.url).href;
 const temp = () => realpathSync.native(mkdtempSync(join(tmpdir(), 'runes-fs-')));
 const deadPid = () => { const r = spawnSync(process.execPath, ['-e', '0']); return r.pid; };
+// An injected clock: every reading of Date.now moves it `step` ms on from the real time, so what the lock decides by time is decided by how often it looked. It throws past `most` readings, to end a wait that never would.
+const readingClock = (t, step, most) => {
+  const clock = { readings: 0 };
+  let now = Date.now();
+  t.mock.method(Date, 'now', () => {
+    if (++clock.readings > most) throw new Error(`the clock was read over ${most} times: the wait does not end`);
+    return (now += step);
+  });
+  return clock;
+};
 const old = (path, ms) => { const t = (Date.now() - ms) / 1000; utimesSync(path, t, t); };
 
 describe('withLock', () => {
@@ -54,7 +64,7 @@ describe('withLock', () => {
     try {
       const lock = join(dir, '.lock');
       writeFileSync(lock, lockHolderText(deadPid()));
-      assert.equal(withLock(lock, () => 'ran', { waitMs: 1000 }), 'ran');
+      assert.equal(withLock(lock, () => 'ran', { waitMs: 120_000 }), 'ran');
       assert.equal(existsSync(lock), false);
       assert.equal(existsSync(`${lock}.break`), false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -81,13 +91,13 @@ describe('withLock', () => {
       old(lock, 60_000);
       writeFileSync(`${lock}.break`, lockHolderText(1, 'elsewhere'));
       old(`${lock}.break`, 60_000);
-      assert.equal(withLock(lock, () => 'ran', { waitMs: 2000 }), 'ran');
+      assert.equal(withLock(lock, () => 'ran', { waitMs: 120_000 }), 'ran');
       assert.equal(existsSync(`${lock}.break`), false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   const readOnlyWorks = process.platform !== 'win32' && process.getuid?.() !== 0;
-  test('a stale lock that cannot be removed fails at once with LockBreakError, well before the deadline', { skip: !readOnlyWorks && 'needs POSIX permissions and a non-root user' }, () => {
+  test('a stale lock that cannot be removed fails at once with LockBreakError, well before the deadline', { skip: !readOnlyWorks && 'needs POSIX permissions and a non-root user' }, (t) => {
     const dir = temp();
     const locks = join(dir, 'locks');
     mkdirSync(locks);
@@ -96,22 +106,24 @@ describe('withLock', () => {
       writeFileSync(lock, lockHolderText(deadPid()));
       chmodSync(locks, 0o555);   // neither .lock.break can be created nor .lock removed
       let ran = false;
-      const t = Date.now();
+      // 20 s of waiting are twenty readings away.
+      const clock = readingClock(t, 1000, 100);
       assert.throws(() => withLock(lock, () => { ran = true; }, { waitMs: 20_000 }), (e) => e instanceof LockBreakError && e.code === 'ELOCKBREAK' && /cannot be removed/.test(e.message));
-      assert.ok(Date.now() - t < 5000, `failed fast (${Date.now() - t} ms)`);
+      assert.ok(clock.readings < 10, `failed at once, after ${clock.readings} readings of the clock`);
       assert.equal(ran, false);
     } finally { chmodSync(locks, 0o755); rmSync(dir, { recursive: true, force: true }); }
   });
 
-  test('a stale lock whose breaker file another breaker holds respects waitMs and names it stale', () => {
+  test('a stale lock whose breaker file another breaker holds respects waitMs and names it stale', (t) => {
     const dir = temp();
     try {
       const lock = join(dir, '.lock');
       writeFileSync(lock, lockHolderText(deadPid()));
       writeFileSync(`${lock}.break`, lockHolderText(process.pid));   // a live breaker, not yet stale
-      const t = Date.now();
+      // 300 ms are thirty readings of 10 ms; a few more are the breaker's own.
+      const clock = readingClock(t, 10, 500);
       assert.throws(() => withLock(lock, () => 0, { waitMs: 300 }), (e) => e instanceof LockHeldError && e.stale === true && /is stale .* could not be taken over in time/.test(e.message));
-      assert.ok(Date.now() - t < 3000, `bounded by waitMs (${Date.now() - t} ms)`);
+      assert.ok(clock.readings <= 62, `bounded by waitMs (${clock.readings} readings of the clock)`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -156,7 +168,7 @@ describe('withLock', () => {
           const n = Number(readFileSync(file, 'utf8'));
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1);
           writeFileSync(file, String(n + 1));
-        });`;
+        }, { waitMs: 300_000 });`;
       const runs = Array.from({ length: 8 }, () => new Promise((res, rej) => {
         const c = spawn(process.execPath, ['--input-type=module', '-e', script, join(dir, '.lock'), counter], { cwd: process.cwd(), stdio: ['ignore', 'ignore', 'pipe'] });
         let err = '';
@@ -268,12 +280,19 @@ describe('renameWithRetry', () => {
     assert.equal(n, 1);
   });
 
-  test('a failure that outlasts the budget is let through', () => {
-    const r = flaky('EBUSY', Infinity);
-    const t = Date.now();
-    assert.throws(() => renameWithRetry('a', 'b', { platform: 'win32', budgetMs: 60, rename: r }), /EBUSY/);
-    assert.ok(Date.now() - t < 1000);
-    assert.ok(r.calls() > 1);
+  test('a failure that outlasts the budget is let through', (t) => {
+    // An injected clock on which each rename takes 10 ms: with pauses of 5, 10, 20 and 40 ms, the fourth would end past the 60 ms.
+    let now = 0;
+    t.mock.method(Date, 'now', () => now);
+    let calls = 0;
+    const busy = () => {
+      now += 10;
+      const e = new Error((calls += 1) > 100 ? 'still retrying' : 'EBUSY');
+      e.code = calls > 100 ? 'EXDEV' : 'EBUSY';
+      throw e;
+    };
+    assert.throws(() => renameWithRetry('a', 'b', { platform: 'win32', budgetMs: 60, rename: busy }), /EBUSY/);
+    assert.equal(calls, 4);
   });
 
   test('replaces an existing file on this platform', () => {

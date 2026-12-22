@@ -6,6 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as TreeSitter from 'web-tree-sitter';
 import { createParserHost, fileSha256, walk, closest, destroyParseCache } from '@chrisdudek/runes/ast';
+import { assertCpuRatio, cheapest, cpu, SMALL, withinTreeSteps } from './helpers/work.mjs';
 import { kotlinExtractor } from './helpers/internal/relations.mjs';
 import { kotlinView } from './helpers/internal/relations.mjs';
 import { GRAMMAR_DIR, host } from './helpers/tree-sitter.mjs';
@@ -140,18 +141,20 @@ describe('walk and closest', () => {
     });
   });
 
-  // A node with 200 000 direct children, as a malformed file gives: unterminated strings, one per line, parse into one flat run under the root. (A well-formed list will not do: tree-sitter stores a repetition balanced, and an index loop reads that quickly.) An index loop over the run counts from the first child on every call, the square of their number: 2 s at 25 000 lines and 9 s at 50 000. The cursor takes one step per child, about half a second here.
+  // A node with 200 000 direct children, as a malformed file gives: unterminated strings, one per line, parse into one flat run under the root. (A well-formed list will not do: tree-sitter stores a repetition balanced, and an index loop reads that quickly.) An index loop over the run counts from the first child on every call, the square of their number; the walk moves a cursor and asks no accessor that steps over children. What the walk does beside the tree is held by the processor time of two sizes.
   test('walk reads a node with 200 000 children in time linear in their number', async () => {
-    const lines = 140_000;
-    await host.withParsedFile('wide.js', '"a(\n'.repeat(lines), (tree) => {
-      assert.ok(tree.rootNode.childCount >= 200_000, `the root has ${tree.rootNode.childCount} children`);
+    const read = (lines) => host.withParsedFile('wide.js', '"a(\n'.repeat(lines), (tree) => {
+      const root = tree.rootNode;
       let count = 0;
-      const start = performance.now();
-      walk(tree.rootNode, () => { count++; });
-      const elapsed = performance.now() - start;
-      assert.equal(count, tree.rootNode.descendantCount);
-      assert.ok(elapsed < 5_000, `took ${Math.round(elapsed)} ms`);
+      const { ms } = cpu(() => withinTreeSteps(root, root.descendantCount, () => walk(root, () => { count++; })));
+      assert.equal(count, root.descendantCount);
+      return { ms, children: root.childCount };
     });
+    const lines = 140_000;
+    const small = await cheapest(() => read(lines * SMALL));
+    const full = await cheapest(() => read(lines));
+    assert.ok(full.children >= 200_000, `the root has ${full.children} children`);
+    assertCpuRatio(small, full);
   });
 });
 

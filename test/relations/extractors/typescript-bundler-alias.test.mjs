@@ -2,6 +2,7 @@
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from '../../helpers/expect.mjs';
+import { assertCpuRatio, cheapest, cpu, SMALL } from '../../helpers/work.mjs';
 import { makeResolver, makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
 import { readBundlerAliases, applyBundlerAliases, combineAliasAnswers } from '../../helpers/internal/relations.mjs';
 
@@ -436,46 +437,68 @@ describe('makeResolvePathToFile — a later member the reader cannot read gives 
       expect(r.explainMiss(spec, 'app/a.js', 'javascript')).toBe('unfollowed');
     }
   });
-  it('a configuration of 20000 configuration objects inside 100000 brackets is read in linear time', () => {
-    const configs = Array.from({ length: 20000 }, () => "{ resolve: { alias: { a: '/x' } } }").join(',');
-    const r = resolverWith(`const c = ${'('.repeat(100000)}[${configs}]${')'.repeat(100000)};\nexport default c;`);
-    const start = performance.now();
-    expect(r.explainMiss('@first/x', 'app/a.ts', 'typescript')).toBe('unfollowed');
-    expect(performance.now() - start).toBeLessThan(3_000);
+  // The reader of aliases works on text and tables of its own, so nothing of it can be counted: each guard compares the processor time of two sizes.
+  it('a configuration of 20000 configuration objects inside 100000 brackets is read in linear time', async () => {
+    const timed = (scale) => cheapest(() => {
+      const configs = Array.from({ length: 20000 * scale }, () => "{ resolve: { alias: { a: '/x' } } }").join(',');
+      const r = resolverWith(`const c = ${'('.repeat(100000 * scale)}[${configs}]${')'.repeat(100000 * scale)};\nexport default c;`);
+      return cpu(() => r.explainMiss('@first/x', 'app/a.ts', 'typescript'));
+    });
+    const small = await timed(SMALL);
+    const full = await timed(1);
+    expect(full.value).toBe('unfollowed');
+    assertCpuRatio(small, full);
   });
-  it('a specifier of 5000 segments under 64 alias lists costs a bounded time', () => {
+  it('a specifier of 5000 segments under 64 alias lists costs a bounded time', async () => {
     const lists = Array.from({ length: 64 }, (_, k) => `{ resolve: { alias: { k${k}: '/src', 'a/a': '/src' } } }`).join(',');
-    const r = resolverWith(`module.exports = [${lists}];`, 'webpack.config.js');
-    const start = performance.now();
-    for (let k = 0; k < 4; k++) expect(r(`${'a/'.repeat(5000)}x${k}`, 'app/a.js', 'javascript')).toBeUndefined();
-    expect(performance.now() - start).toBeLessThan(500);
-  });
-  it('a configuration of 131072 alias lists, or one list of 131072 keys, costs each import a bounded time', () => {
-    const lists = Array.from({ length: 131072 }, (_, k) => `{ resolve: { alias: { k${k}: '/src' } } }`).join(',');
-    const keys = Array.from({ length: 131072 }, (_, k) => `k${k}: '/src'`).join(',');
-    for (const config of [`module.exports = [${lists}];`, `module.exports = { resolve: { alias: { ${keys} } } };`]) {
-      const r = resolverWith(config, 'webpack.config.js');
+    const timed = (segments) => cheapest(() => {
+      const r = resolverWith(`module.exports = [${lists}];`, 'webpack.config.js');
       r('@first/x', 'app/a.js', 'javascript');
-      const start = performance.now();
-      for (let k = 0; k < 2000; k++) r.explainMiss(`spec${k}/x`, 'app/a.js', 'javascript');
-      expect(performance.now() - start).toBeLessThan(2_000);
+      return cpu(() => Array.from({ length: 4 }, (_, k) => r(`${'a/'.repeat(segments)}x${k}`, 'app/a.js', 'javascript')));
+    });
+    const small = await timed(5000 * SMALL);
+    const full = await timed(5000);
+    expect(full.value).toEqual([undefined, undefined, undefined, undefined]);
+    assertCpuRatio(small, full);
+  });
+  it('a configuration of 131072 alias lists, or one list of 131072 keys, costs each import a bounded time', async () => {
+    const shapes = [
+      (n) => `module.exports = [${Array.from({ length: n }, (_, k) => `{ resolve: { alias: { k${k}: '/src' } } }`).join(',')}];`,
+      (n) => `module.exports = { resolve: { alias: { ${Array.from({ length: n }, (_, k) => `k${k}: '/src'`).join(',')} } } };`,
+    ];
+    for (const shape of shapes) {
+      const timed = async (n) => {
+        const r = resolverWith(shape(n), 'webpack.config.js');
+        r('@first/x', 'app/a.js', 'javascript');
+        // Each read asks for specifiers of its own: the resolver remembers the answers it has given.
+        let asked = 0;
+        return cheapest(() => cpu(() => { for (let k = 0; k < 2000; k++) r.explainMiss(`spec${asked++}/x`, 'app/a.js', 'javascript'); }));
+      };
+      // An import costs the same however many lists there are: 64 times the configuration may take a few times as long (colder caches), where a search of the lists takes 64 times.
+      assertCpuRatio(await timed(131072 / 64), await timed(131072), 8);
     }
   });
-  it('a table of long keys costs memory in proportion to their text, and an import time in proportion to its specifier', () => {
+  it('a table of long keys costs memory in proportion to their text, and an import time in proportion to its specifier', async () => {
     // 2048 keys of 1024 characters, each its own from the fourth character on: 2 MB of keys.
-    const keys = Array.from({ length: 2048 }, (_, k) => `${k.toString(36).padStart(3, '0')}${'k'.repeat(1021)}`);
-    const r = resolverWith(`export default { resolve: { alias: { ${keys.map((key) => `'${key}': '/src'`).join(', ')} } } };`);
-    gc();
-    const before = process.memoryUsage().heapUsed;
-    const start = performance.now();
-    expect(r(`${keys[7]}/x`, 'app/a.ts', 'typescript')).toBe('src/x.ts');
-    for (const key of keys) expect(r.explainMiss(`${key.slice(0, -1)}/x`, 'app/a.ts', 'typescript')).toBe('outside');
-    const ms = performance.now() - start;
-    gc();
-    const grown = (process.memoryUsage().heapUsed - before) / 2 ** 20;
-    expect(r(`${keys[2047]}/x`, 'app/a.ts', 'typescript')).toBe('src/x.ts');
-    expect(grown).toBeLessThan(64);
-    expect(ms).toBeLessThan(3_000);
+    const keysOf = (count) => Array.from({ length: count }, (_, k) => `${k.toString(36).padStart(3, '0')}${'k'.repeat(1021)}`);
+    // One import of each key, so eight times the keys is eight times the specifiers' text.
+    const lookups = (keys) => {
+      const r = resolverWith(`export default { resolve: { alias: { ${keys.map((key) => `'${key}': '/src'`).join(', ')} } } };`);
+      gc();
+      const before = process.memoryUsage().heapUsed;
+      const timed = cpu(() => {
+        expect(r(`${keys[7]}/x`, 'app/a.ts', 'typescript')).toBe('src/x.ts');
+        for (const key of keys) expect(r.explainMiss(`${key.slice(0, -1)}/x`, 'app/a.ts', 'typescript')).toBe('outside');
+      });
+      gc();
+      const grown = (process.memoryUsage().heapUsed - before) / 2 ** 20;
+      expect(r(`${keys.at(-1)}/x`, 'app/a.ts', 'typescript')).toBe('src/x.ts');
+      return { ms: timed.ms, grown };
+    };
+    const small = lookups(keysOf(2048 * SMALL));
+    const full = lookups(keysOf(2048));
+    expect(full.grown).toBeLessThan(64);
+    assertCpuRatio(small, full);
   });
   it('a key outside the Basic Multilingual Plane matches, beside one that shares its first code unit', () => {
     const r = resolverWith(`export default { resolve: { alias: { '\u{1F600}': '/src', '\u{1F601}': '/other' } } };`);

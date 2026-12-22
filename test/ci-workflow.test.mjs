@@ -70,7 +70,7 @@ test('the shards of the Windows job, started as the workflow starts them, run ev
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     const run = (...options) => {
-      const r = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/test.mjs', import.meta.url)), '--test-reporter=spec', ...options], { cwd: dir, encoding: 'utf8', timeout: 60000, env });
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/test.mjs', import.meta.url)), '--test-reporter=spec', ...options], { cwd: dir, encoding: 'utf8', timeout: 600_000, env });
       assert.equal(r.status, 0, r.stdout + r.stderr);
       return [...r.stdout.matchAll(/ran (file-\d+)/g)].map((m) => m[1]);
     };

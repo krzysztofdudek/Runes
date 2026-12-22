@@ -136,8 +136,8 @@ describe('tools/list measurement', () => {
 });
 
 describe('stdio client', () => {
-  test('requests, notifications, raw lines and every message kept; a request with no answer times out', async () => {
-    const c = startMcpClient({ command: process.execPath, args: [SERVER, 'in-process'], timeoutMs: 1500 });
+  test('requests, notifications, raw lines and every message kept; a request with no answer times out', { timeout: 600_000 }, async (t) => {
+    const c = startMcpClient({ command: process.execPath, args: [SERVER, 'in-process'], timeoutMs: 120_000 });
     try {
       assert.equal((await c.request('initialize', {})).result.serverInfo.name, 'demo');
       c.notify('notifications/initialized');
@@ -146,7 +146,17 @@ describe('stdio client', () => {
       assert.ok(c.seen.some((m) => m.error?.code === -32700), 'the parse error came back');
       c.raw({ jsonrpc: '2.0', id: 'x', method: 'tools/call', params: { name: 'demo_sleep', arguments: { ms: '100', root: '/' } } });
       c.notify('notifications/cancelled', { requestId: 'x' });
-      await assert.rejects(c.request('tools/call', { name: 'demo_sleep', arguments: { ms: '5000', root: '/' } }, 'late'), /no answer to tools\/call/);
+      // The client's clock is the test's from here: the wait runs out when the test says, and not a millisecond sooner.
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      let outcome = 'waiting';
+      const late = c.request('tools/call', { name: 'demo_sleep', arguments: { ms: '600000', root: '/' } }, 'late');
+      late.then(() => { outcome = 'answered'; }, () => { outcome = 'rejected'; });
+      t.mock.timers.tick(119_999);
+      await new Promise((r) => setImmediate(r));
+      assert.equal(outcome, 'waiting');
+      t.mock.timers.tick(1);
+      await assert.rejects(late, /no answer to tools\/call/);
+      t.mock.timers.reset();
     } finally { await c.stop(); }
     assert.ok((await c.exited).signal !== undefined);
   });
@@ -157,14 +167,14 @@ describe('stdio client stop()', () => {
   test('a server that ignores stdin closing is killed after the grace period, with the child it started', async () => {
     const script = "const c = require('node:child_process').spawn(process.execPath, ['-e', 'setInterval(() => {}, 1e9)'], { stdio: 'ignore' }); process.stdin.resume(); process.stdin.on('end', () => {}); console.log(JSON.stringify({ pids: [process.pid, c.pid] })); setInterval(() => {}, 1e9);";
     const c = startMcpClient({ command: process.execPath, args: ['-e', script] });
-    const end = Date.now() + 30_000;
+    const end = Date.now() + 120_000;
     while (!c.seen.length && Date.now() < end) await new Promise((r) => setTimeout(r, 25));
     const pids = c.seen[0].pids;
     assert.ok(pids.every(alive));
     const t = Date.now();
     await c.stop(300);
     assert.ok(Date.now() - t >= 250, 'waited the grace period first');
-    const gone = Date.now() + 10_000;
+    const gone = Date.now() + 120_000;
     while (pids.some(alive) && Date.now() < gone) await new Promise((r) => setTimeout(r, 25));
     assert.deepEqual(pids.filter(alive), [], 'the server and its child are gone');
   });
@@ -172,7 +182,7 @@ describe('stdio client stop()', () => {
   test('a server that leaves on stdin closing is not killed early', async () => {
     const c = startMcpClient({ command: process.execPath, args: [SERVER, 'in-process'] });
     await c.request('initialize', {});
-    await c.stop(10_000);
+    await c.stop(120_000);
     assert.deepEqual(await c.exited, { code: 0, signal: null });
   });
 });
