@@ -12,7 +12,7 @@ import {
 } from '@chrisdudek/runes/grammars';
 import { makeTempRepo } from './helpers/internal/testkit.mjs';
 import {
-  validateGrammarManifest, parseGrammarManifest, GRAMMAR_MANIFEST_SCHEMA, shippedGrammarsDir, syntaxNodeTypesFile,
+  validateGrammarManifest, parseGrammarManifest, GRAMMAR_MANIFEST_SCHEMA, shippedGrammarsDir, syntaxNodeTypesFile, sparseParseTable,
 } from './helpers/internal/grammars.mjs';
 
 const require = createRequire(import.meta.url);
@@ -70,6 +70,22 @@ describe('the shipped manifest', () => {
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
     assert.equal(named.size, 10);
+  });
+
+  test('every pin has its licence text in grammars/licenses/, and no other file is there', () => {
+    const dir = path.join(shippedGrammarsDir(), 'licenses');
+    assert.deepEqual(readdirSync(dir).sort(), manifest.grammars.map((g) => `${g.language}.txt`).sort());
+    const text = (language) => readFileSync(path.join(dir, `${language}.txt`), 'utf8');
+    for (const g of manifest.grammars) {
+      assert.match(text(g.language), /Permission is hereby granted, free of charge/, g.language);
+      if (g.license !== undefined) assert.ok(existsSync(path.join(shippedGrammarsDir(), g.license.file)), `${g.language}: ${g.license.file}`);
+    }
+    for (const language of ['typescript', 'tsx']) {
+      assert.match(text(language), /Copyright \(c\) 2017 Max Brunsfeld/, `${language}: tree-sitter-typescript`);
+      assert.ok(text(language).includes(text('javascript')), `${language}: tree-sitter-javascript, whose grammar it is built from`);
+    }
+    assert.equal(text('css'), text('scss'));
+    assert.match(text('groovy'), /hold no licence file[\s\S]*Copyright \(c\) Amaan Qureshi\n/);
   });
 
   test('CSS and SCSS are two files of one commit: SCSS as the repository stands, CSS generated with one patch', () => {
@@ -148,8 +164,126 @@ describe('validateGrammarManifest', () => {
     assert.deepEqual(validateGrammarManifest(m), ["manifest.grammars[0].cli: a source build must name the manifest's cli.version (0.27.0)"]);
   });
 
+  const pinned = (source, extra = {}) => ({ ...base, grammars: [{ language: 'toy', wasmFile: 't.wasm', repo: 'https://x/y', commit: '0'.repeat(40), cli: '0.27.0', source: { kind: 'source', dir: '.', generate: true, ...source }, sha256: { wasm: hex('a'), nodeTypes: hex('b') }, ...extra }] });
+
+  test('a source may ask for the sparse table of a generated parser, and a pin may name its licence', () => {
+    assert.deepEqual(validateGrammarManifest(pinned({ sparseTable: true }, { license: { spdx: 'MIT AND Unicode-3.0', file: 'licenses/toy.txt' } })), []);
+    assert.deepEqual(validateGrammarManifest(pinned({ generate: false, sparseTable: false })), []);
+  });
+
+  test('sparseTable without generate, and a licence that is not an SPDX expression with a file under licenses/, are refused', () => {
+    const errorsOf = (source, extra) => validateGrammarManifest(pinned(source, extra));
+    assert.deepEqual(errorsOf({ sparseTable: 'yes' }), ['manifest.grammars[0].source.sparseTable: expected a boolean']);
+    assert.deepEqual(errorsOf({ generate: false, sparseTable: true }), ['manifest.grammars[0].source.sparseTable: needs generate, which writes the parser.c it changes']);
+    assert.deepEqual(errorsOf({}, { license: 'MIT' }), ['manifest.grammars[0].license: expected spdx and file']);
+    assert.deepEqual(errorsOf({}, { license: { spdx: '', file: 'patches/toy.txt', url: 'x' } }), ["manifest.grammars[0].license: unknown key 'url'", 'manifest.grammars[0].license.spdx: missing', 'manifest.grammars[0].license.file: expected a path under licenses/']);
+    for (const file of ['licenses/../toy.txt', '/licenses/toy.txt', 'licenses/']) assert.deepEqual(errorsOf({}, { license: { spdx: 'MIT', file } }), ['manifest.grammars[0].license.file: expected a path under licenses/'], file);
+  });
+
   test('syntaxNodeTypesFile names the node-types.json beside a grammar', () => {
     assert.equal(syntaxNodeTypesFile('tree-sitter-c_sharp.wasm'), 'tree-sitter-c_sharp.node-types.json');
+  });
+});
+
+const DENSE_PARSER = `#define STATE_COUNT 6
+#define LARGE_STATE_COUNT 4
+
+static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
+  [STATE(0)] = {
+    [ts_builtin_sym_end] = ACTIONS(1),
+  },
+  [STATE(1)] = {
+    [sym_source] = STATE(5),
+    [anon_sym_a] = ACTIONS(3),
+  },
+  [STATE(2)] = {
+    [anon_sym_a] = ACTIONS(5),
+    [anon_sym_b] = ACTIONS(7),
+    [sym_item] = STATE(3),
+    [ts_builtin_sym_end] = ACTIONS(7),
+  },
+  [STATE(3)] = {
+    [anon_sym_a] = ACTIONS(9),
+  },
+};
+
+static const uint16_t ts_small_parse_table[] = {
+  [0] = 1,
+    ACTIONS(11), 1,
+      anon_sym_b,
+  [4] = 1,
+    ACTIONS(13), 1,
+      anon_sym_a,
+};
+
+static const uint32_t ts_small_parse_table_map[] = {
+  [SMALL_STATE(4)] = 0,
+  [SMALL_STATE(5)] = 4,
+};
+
+static const TSParseActionEntry ts_parse_actions[] = {
+  [0] = {.entry = {.count = 0, .reusable = false}},
+};
+`;
+
+const SPARSE_PARSER = `#define STATE_COUNT 6
+#define LARGE_STATE_COUNT 2
+
+static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
+  [STATE(0)] = {
+    [ts_builtin_sym_end] = ACTIONS(1),
+  },
+  [STATE(1)] = {
+    [sym_source] = STATE(5),
+    [anon_sym_a] = ACTIONS(3),
+  },
+};
+
+static const uint16_t ts_small_parse_table[] = {
+  [0] = 3,
+    ACTIONS(7), 2, anon_sym_b, ts_builtin_sym_end,
+    ACTIONS(5), 1, anon_sym_a,
+    STATE(3), 1, sym_item,
+  [11] = 1,
+    ACTIONS(9), 1, anon_sym_a,
+  [15] = 1,
+    ACTIONS(11), 1,
+      anon_sym_b,
+  [19] = 1,
+    ACTIONS(13), 1,
+      anon_sym_a,
+};
+
+static const uint32_t ts_small_parse_table_map[] = {
+  [SMALL_STATE(2)] = 0,
+  [SMALL_STATE(3)] = 11,
+  [SMALL_STATE(4)] = 15,
+  [SMALL_STATE(5)] = 19,
+};
+
+static const TSParseActionEntry ts_parse_actions[] = {
+  [0] = {.entry = {.count = 0, .reusable = false}},
+};
+`;
+
+describe('the sparse parse table', () => {
+  test('every dense row but the first two moves into the sparse table with its entries, and the rows already there move behind them', () => {
+    assert.equal(sparseParseTable(DENSE_PARSER, 'toy'), SPARSE_PARSER);
+  });
+
+  test('a parser.c of another shape is refused with the name of the pin', () => {
+    const refused = (from, to, why) => {
+      const changed = DENSE_PARSER.replace(from, to);
+      assert.notEqual(changed, DENSE_PARSER, String(from));
+      assert.throws(() => sparseParseTable(changed, 'toy'), (err) => err.message.startsWith('grammar toy: ') && why.test(err.message), why.source);
+    };
+    refused('  [STATE(3)] = {\n    [anon_sym_a] = ACTIONS(9),\n  },\n', '', /3 rows .* LARGE_STATE_COUNT is 4/);
+    refused('[STATE(2)]', '[STATE(7)]', /row 2 of the parse table is of state 7/);
+    refused('#define LARGE_STATE_COUNT 4\n', '', /no LARGE_STATE_COUNT/);
+    refused('static const uint16_t ts_parse_table[', 'static const uint16_t other[', /no ts_parse_table/);
+    refused('static const uint16_t ts_small_parse_table[]', 'static const uint16_t other[]', /no ts_small_parse_table/);
+    refused('static const uint32_t ts_small_parse_table_map[]', 'static const uint32_t other[]', /no ts_small_parse_table_map/);
+    refused('[sym_item] = STATE(3),', '[sym_item] = SHIFT(3),', /row 2 .* an entry that is neither ACTIONS nor STATE/);
   });
 });
 
@@ -321,6 +455,27 @@ describe('buildGrammars and verifyGrammarFiles', () => {
       await assert.rejects(buildGrammars({ outDir: path.join(out, 'g5'), manifest: m, patchesRoot: out, resolveFrom: path.join(out, 'bare'), cacheDir: path.join(out, 'cold') }), /needs tree-sitter-cli 0\.27\.2 installed/);
     } finally {
       grammar.cleanup(); dep.cleanup();
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  test('sparseTable rewrites the generated parser.c before the build', { skip: process.platform === 'win32' && 'the stand-in CLI is a shell script, and Windows refuses source builds anyway' }, async () => {
+    const out = tmp();
+    const grammar = makeTempRepo({ files: { 'dense.c': DENSE_PARSER } });
+    try {
+      const cliDir = path.join(out, 'proj', 'node_modules', 'tree-sitter-cli');
+      mkdirSync(cliDir, { recursive: true });
+      writeFileSync(path.join(cliDir, 'package.json'), JSON.stringify({ name: 'tree-sitter-cli', version: manifest.cli.version }));
+      writeFileSync(path.join(cliDir, 'tree-sitter'), `#!/bin/sh\ncase "$1" in\n  --version) echo "tree-sitter ${manifest.cli.version}";;\n  generate) mkdir -p src && cp dense.c src/parser.c && echo '[]' > src/node-types.json;;\n  build) cat "$5/src/parser.c" > "$4";;\nesac\n`, { mode: 0o755 });
+      const m = { ...structuredClone(manifest), grammars: [{
+        language: 'toy', wasmFile: 'tree-sitter-toy.wasm', repo: grammar.dir, commit: grammar.git('rev-parse', 'HEAD').trim(), cli: manifest.cli.version,
+        source: { kind: 'source', dir: '.', generate: true, sparseTable: true },
+        sha256: { wasm: sha(SPARSE_PARSER), nodeTypes: sha('[]\n') },
+      }] };
+      await buildGrammars({ outDir: path.join(out, 'g'), manifest: m, resolveFrom: path.join(out, 'proj'), cacheDir: path.join(out, 'cache'), shippedDir: path.join(out, 'none-shipped') });
+      assert.equal(readFileSync(path.join(out, 'g', 'tree-sitter-toy.wasm'), 'utf8'), SPARSE_PARSER);
+    } finally {
+      grammar.cleanup();
       rmSync(out, { recursive: true, force: true });
     }
   });

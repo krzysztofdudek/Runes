@@ -34,6 +34,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language.
 - **SCSS files give edges to the files Sass loads.** Runes reads `@use`, `@forward`, `@import`, `meta.load-css()` and `meta.load()`, and finds the file in Sass's own order, beside the file that loads it. A name that Sass finds in a package or on a load path gives no edge.
 - `.html` and `.htm` files parse, with a grammar the package carries. `.xhtml` and `.shtml` still have no language. Runes reads no edge from a page. `parser.parse(text, oldTree)` throws with this grammar and leaves the parser unusable, so parse a page from the start.
+- The package carries the licence text of every grammar, in `grammars/licenses/<language>.txt`. A tool that vendors the grammar pins adds `grammars/licenses` to `paths` of its pin and ships the texts with the grammars. The manifest and its schema are extended: a pin may carry `license` (`spdx` and `file`), and a `source` pin may ask for `sparseTable`, a smaller parse table. A tool that validates the manifest against its own copy of the schema takes the new one.
 
 ### Changed
 
