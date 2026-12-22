@@ -10,6 +10,78 @@ const run = (code, ext = '.ts', lang = 'typescript') =>
 const importsOf = async (view) =>
   (await run(view.content, '.js', 'javascript')).uses.map((u) => [u.candidates[0].specifier, u.line]);
 
+describe('typescript extractor — the files an Angular component names', () => {
+  const named = async (code, ext, lang) => (await run(code, ext, lang)).uses
+    .filter((u) => u.candidates[0].callForm === 'new-url')
+    .map((u) => [u.candidates[0].specifier, u.line]);
+  const component = (object) => `@Component(${object})\nclass X {}`;
+
+  it('reads templateUrl, styleUrl and each plain string of styleUrls, each on its own line, with `./` added', async () => {
+    const code = component(`{
+  selector: 'app-x',
+  templateUrl: 'x.html',
+  'styleUrl': \`../y.css\`,
+  styleUrls: [
+    './a.css',
+    base + 'b.css',
+    \`\${dir}/c.css\`,
+    'd\\u002e.css',
+    ...more,
+    '/e.css',
+  ],
+}`);
+    expect(await named(code)).toEqual([['./x.html', 3], ['../y.css', 4], ['./a.css', 6], ['./d..css', 9], ['/e.css', 11]]);
+    expect(await named(code, '.js', 'javascript')).toEqual(await named(code));
+  });
+
+  it('reads the call named Component, wherever it is imported from, and no other', async () => {
+    expect(await named(`import { Component } from '@stencil/core';\n` + component(`{ styleUrl: 'x.css' }`))).toEqual([['./x.css', 2]]);
+    expect(await named(`import { Component as C } from '@angular/core';\n@C({ templateUrl: 'x.html' })\nclass X {}`)).toEqual([]);
+    expect(await named(`@core.Component({ templateUrl: 'x.html' })\nclass X {}`)).toEqual([]);
+    expect(await named(`@Directive({ templateUrl: 'x.html' })\nclass X {}`)).toEqual([]);
+    expect(await named(`Component({ templateUrl: 'x.html' });\nconst o = { templateUrl: 'y.html' };`)).toEqual([]);
+  });
+
+  it('reads the decorator of a class, however the class is written, and not one of a member or a parameter', async () => {
+    const decorator = `@Component({ templateUrl: 'x.html' })`;
+    for (const code of [
+      `${decorator} export class X {}`, `export ${decorator} class X {}`, `${decorator} export default class extends B {}`, `${decorator} export abstract class X {}`,
+      `${decorator} abstract class X {}`, `const X = ${decorator} class {};`, `@Other() ${decorator} class X {}`,
+      `${decorator} export class X {`, `${decorator} export class X { a( { }`,
+    ]) expect(await named(code)).toEqual([['./x.html', 1]]);
+    for (const code of [`class A { ${decorator} m() {} }`, `class A { ${decorator} p = 1; }`, `class A { ${decorator} get p() { return 1; } }`]) {
+      expect(await named(code)).toEqual([]);
+      expect(await named(code, '.js', 'javascript')).toEqual([]);
+    }
+    expect(await named(`class A { constructor(${decorator} p) {} }`)).toEqual([]);
+  });
+
+  it('says nothing of a value it cannot read, of a key elsewhere than in the first argument, or of an address that is no path', async () => {
+    for (const object of [
+      `{ templateUrl: url }`, `{ templateUrl: 'a' + '.html' }`, `{ styleUrls: 'x.css' }`, `{ styleUrls: { ios: 'x.ios.css' } }`, `{ styleUrl: ['x.css'] }`,
+      `{ host: { templateUrl: 'x.html' } }`, `{ ['templateUrl']: 'x.html' }`, `{}, { templateUrl: 'x.html' }`, `options`,
+      `{ templateUrl: '' }`, `{ templateUrl: 'https://x.dev/a.html' }`, `{ templateUrl: '//x.dev/a.html' }`, `{ templateUrl: '#a' }`, `{ template: '<p></p>', styles: ['p {}'] }`,
+    ]) expect(await named(component(object))).toEqual([]);
+  });
+
+  it('reads thousands of components in one file in work that grows with the file', async () => {
+    const read = async (size) => {
+      const code = Array.from({ length: Math.round(size * 9000) }, (_, i) => `@Component({ selector: 'x-${i}', templateUrl: './t${i}.html', styleUrls: ['s${i}.css'] })\nexport class X${i} {}\n`).join('');
+      return withParsedFile('c/x.ts', code, (tree) => cpu(() => typescriptExtractor.uses(parsedFile('c/x.ts', code, tree, 'typescript'))));
+    };
+    await assertLinear(() => read(SMALL), () => read(1));
+  });
+
+  it('reads a long list of stylesheets in work that grows with its length', async () => {
+    const list = (n) => component(`{ styleUrls: [${Array.from({ length: n }, (_, i) => `'s${i}.css'`).join(', ')}] }`);
+    const read = async (size) => {
+      const code = list(size * 20000);
+      return withParsedFile('c/x.ts', code, (tree) => cpu(() => typescriptExtractor.uses(parsedFile('c/x.ts', code, tree, 'typescript'))));
+    };
+    await assertLinear(() => read(SMALL), () => read(1));
+  });
+});
+
 describe('typescript extractor — uses()', () => {
   it('detects relative ESM imports as path hints', async () => {
     const { uses } = await run(`import { svc } from './svc';\nimport * as u from '../util/u';`);

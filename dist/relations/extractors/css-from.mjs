@@ -25,8 +25,8 @@ export function cssFromUses(file) {
     const sass = file.language === 'scss';
     const root = file.tree.rootNode;
     const nodes = root.descendantsOfType(['at_rule', 'property_declaration', 'call_expression']);
-    // What a tool reads only at the top level of the sheet. One broken place turns a whole Sass sheet into one error.
-    const top = root.children.flatMap((child) => (child.isError ? child.children : [child]));
+    // What a tool reads only at the top level of the sheet. One broken place turns a whole Sass sheet into one error. The level is listed only where such a form stands, since a sheet of unclosed blocks has thousands of nodes there.
+    const top = /:import\(|@config|@plugin/.test(file.content) ? root.children.flatMap((child) => (child.isError ? child.children : [child])) : [];
     const atTop = new Set(top.filter((child) => child.type === 'at_rule').map((child) => child.startIndex));
     const imports = top.filter((child) => child.type === 'rule_set');
     const lineOf = lineReader(file.content);
