@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: everything about uses.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads only what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`), and finds it only beside the file that loads it.
+**(not built yet: every other use, and of the search everything but the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
@@ -68,6 +68,8 @@ The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dep
 | `@import` after a rule that counts | that `@import`. Counting are every style rule, `@namespace`, `@media`, `@supports`, `@container`, `@layer` with a block, `@scope`, `@starting-style`, `@font-face`, `@font-feature-values`, `@font-palette-values`, `@keyframes` with any prefix, `@counter-style`, `@property`, `@page`, `@position-try`, `@view-transition`, `@function`, `@custom-media`, `@mixin` and `@when` |
 | `@layer a, b;` or a stray `;` between two `@import` | the second. Before the first `@import`, `@layer a, b;`, `@charset` and `@supports-condition` do no harm |
 | `@import "a.css", "b.css"` | both |
+| `@import` with anything after its address that is no layer, condition or media, such as `)` or the next at-rule when the `;` between them is missing | that `@import`: a browser takes it for media that never match |
+| a rule whose keyword is written with an escape (`@m\65 dia`) | every `@import` after it: the keyword is not read |
 | `@import` with no `;` and something after it (the grammar adds a `MISSING` node) | that `@import` |
 
 `@theme`, `@tailwind`, `@source`, `@value` and any other rule a browser does not know do not count. webpack and Tailwind take some imports of this table that a browser does not; Runes gives none.
@@ -79,7 +81,7 @@ A `.scss` file has other rules, because Sass writes the CSS anew. Runes takes a 
 For `'style-import'` and `'style-from'`. The first step that answers ends the search. A file is found only under the exact case of its name.
 
 1. **Outside.** A scheme (`https:`, any other) or `//` at the start: `outside`. A scheme before a relative path (`data-url:./a.png`, a pipeline of Parcel): `unfollowed`. `npm:` is taken off and the rest goes to step 7.
-2. **The name.** `?` and `#` end it, except a `#` at the start, which step 6 reads. `%20` is a space. A `%` without two hex digits stays as written. A pattern (`*`) is `unfollowed`.
+2. **The name.** `?` and `#` end it, except a `#` at the start, which step 6 reads. `%20` is a space. A `%` without two hex digits stays as written. A pattern (`*`) is `unfollowed`, and so is an address with a space at its start or end: a browser and webpack take the space off, postcss-import and esbuild do not.
 3. **Beside the sheet.** `./a.css`, `../a.css` and a bare `a.css` are joined to the sheet's folder: that very file, then the name with `.css` added. A path that climbs out of the repository is `outside`.
    - A bare address whose first name is also a package (`@import "ui"`, `@import "ui/a.css"`, `@reference "ui"`): Tailwind takes the package and the others the file. A package of the repository makes it `ambiguous`, a declared dependency `unfollowed`. `tailwindcss` is always the package. `'style-from'` has no such exception.
    - A bare address that an alias of step 6 takes to another file: `ambiguous`. Vite and esbuild ask the alias first, webpack and the browser the folder.

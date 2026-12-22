@@ -1,0 +1,48 @@
+import { describe, it } from '../../helpers/expect.mjs';
+import { runCase } from '../reference-case-runner.mjs';
+
+// The cases under reference/relations/css/ of `@import` and of the names that give no use.
+describe('CSS name resolution: @import', () => {
+  it('css-class-same-name-silence', () => runCase('css-class-same-name-silence'));
+  it('css-font-family-declared-elsewhere-silence', () => runCase('css-font-family-declared-elsewhere-silence'));
+  it('css-import-after-layer-block-silence', () => runCase('css-import-after-layer-block-silence'));
+  it('css-import-after-layer-statement-edge', () => runCase('css-import-after-layer-statement-edge'));
+  it('css-import-after-line-comment-silence', () => runCase('css-import-after-line-comment-silence'));
+  it('css-import-after-namespace-silence', () => runCase('css-import-after-namespace-silence'));
+  it('css-import-after-stray-brace-silence', () => runCase('css-import-after-stray-brace-silence'));
+  it('css-import-after-stray-semicolon-edge', () => runCase('css-import-after-stray-semicolon-edge'));
+  it('css-import-after-style-rule-silence', () => runCase('css-import-after-style-rule-silence'));
+  it('css-import-after-tool-rule-edge', () => runCase('css-import-after-tool-rule-edge'));
+  it('css-import-after-unknown-rule-edge', () => runCase('css-import-after-unknown-rule-edge'));
+  it('css-import-bare-is-relative-edge', () => runCase('css-import-bare-is-relative-edge'));
+  it('css-import-comma-list-silence', () => runCase('css-import-comma-list-silence'));
+  it('css-import-comment-before-path-edge', () => runCase('css-import-comment-before-path-edge'));
+  it('css-import-crlf-and-bom-edge', () => runCase('css-import-crlf-and-bom-edge'));
+  it('css-import-cycle-edge', () => runCase('css-import-cycle-edge'));
+  it('css-import-data-url-silence', () => runCase('css-import-data-url-silence'));
+  it('css-import-empty-silence', () => runCase('css-import-empty-silence'));
+  it('css-import-escaped-path-edge', () => runCase('css-import-escaped-path-edge'));
+  it('css-import-escapes-repo-root-silence', () => runCase('css-import-escapes-repo-root-silence'));
+  it('css-import-http-outside-silence', () => runCase('css-import-http-outside-silence'));
+  it('css-import-in-comment-silence', () => runCase('css-import-in-comment-silence'));
+  it('css-import-interrupted-by-layer-edge', () => runCase('css-import-interrupted-by-layer-edge'));
+  it('css-import-layer-supports-media-edge', () => runCase('css-import-layer-supports-media-edge'));
+  it('css-import-lone-cr-line-ends-edge', () => runCase('css-import-lone-cr-line-ends-edge'));
+  it('css-import-missing-file-unfollowed-silence', () => runCase('css-import-missing-file-unfollowed-silence'));
+  it('css-import-missing-semicolon-silence', () => runCase('css-import-missing-semicolon-silence'));
+  it('css-import-nested-in-media-silence', () => runCase('css-import-nested-in-media-silence'));
+  it('css-import-no-semicolon-at-eof-edge', () => runCase('css-import-no-semicolon-at-eof-edge'));
+  it('css-import-percent-encoded-space-edge', () => runCase('css-import-percent-encoded-space-edge'));
+  it('css-import-query-and-fragment-edge', () => runCase('css-import-query-and-fragment-edge'));
+  it('css-import-scope-edge', () => runCase('css-import-scope-edge'));
+  it('css-import-src-function-edge', () => runCase('css-import-src-function-edge'));
+  it('css-import-src-with-var-silence', () => runCase('css-import-src-with-var-silence'));
+  it('css-import-string-relative-edge', () => runCase('css-import-string-relative-edge'));
+  it('css-import-uppercase-keyword-edge', () => runCase('css-import-uppercase-keyword-edge'));
+  it('css-import-url-modifier-edge', () => runCase('css-import-url-modifier-edge'));
+  it('css-import-url-quoted-edge', () => runCase('css-import-url-quoted-edge'));
+  it('css-import-url-unquoted-edge', () => runCase('css-import-url-unquoted-edge'));
+  it('css-keyframes-declared-elsewhere-silence', () => runCase('css-keyframes-declared-elsewhere-silence'));
+  it('css-layer-same-name-silence', () => runCase('css-layer-same-name-silence'));
+  it('css-var-declared-elsewhere-silence', () => runCase('css-var-declared-elsewhere-silence'));
+});
