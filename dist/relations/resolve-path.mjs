@@ -9,6 +9,11 @@ import { declarationCount } from './symbol-table.mjs';
 import { explainIncludeMiss, resolveIncludePath } from './extractors/include-resolve.mjs';
 import { explainRubyRequireMiss, explainRubyRequireRelativeMiss, resolveRubyRequire, resolveRubyRequireRelative } from './extractors/ruby-resolve.mjs';
 import { makeRepoLayout } from './repo-layout.mjs';
+import { resolveCssPath } from './extractors/css-resolve.mjs';
+import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
+import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
+import { resolveScssLoad } from './extractors/scss-resolve.mjs';
+import { makeStyleProject } from './extractors/style-project.mjs';
 import { diskFileView, joinRel } from './file-view.mjs';
 import { makeDiagnosticSink, reportUnreadable, strictJsonFailure } from './diagnostics.mjs';
 /** Production resolvePathToFile: dispatches by language to the per-language path resolver.
@@ -141,9 +146,31 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     // non-relative specifiers read tsconfig `paths`/`baseUrl` and in-repo package.json files.
     const isFile = (repoRelPosix) => probe.isFile(repoRelPosix);
     const tsDeps = makeTsResolveDeps(plain, isExcluded, report);
+    const styleDeps = { files: probe, isExcluded, packages: tsDeps, project: makeStyleProject(plain, isExcluded, report) };
+    const styleAnswer = (specifier, fromFile, language, callForm) => {
+        const use = { specifier, fromFile, language, callForm };
+        switch (callForm) {
+            case 'style-import':
+            case 'style-from':
+                return resolveCssPath(use, styleDeps);
+            case 'url':
+                return resolveCssUrl(use, styleDeps);
+            case 'style-tool':
+                return resolveCssToolModule(use, styleDeps);
+            case 'sass-use':
+            case 'sass-import':
+                return resolveScssLoad(use, styleDeps);
+            case 'computed':
+                return { miss: 'unfollowed' };
+        }
+    };
     const resolvePathToFile = (specifier, fromFile, language, isPackage = false, symbolTable = undefined, callForm = undefined) => {
         if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
             return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm);
+        }
+        if (language === 'css' || language === 'scss') {
+            const answer = styleAnswer(specifier, fromFile, language, callForm);
+            return answer !== undefined && 'file' in answer ? answer.file : undefined;
         }
         if (language === 'python') {
             return python(specifier, fromFile);
@@ -217,6 +244,10 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     const explainMiss = (specifier, fromFile, language, _isPackage, symbolTable, callForm) => {
         if (language === 'typescript' || language === 'tsx' || language === 'javascript')
             return explainTsMiss(specifier, fromFile, tsDeps);
+        if (language === 'css' || language === 'scss') {
+            const answer = styleAnswer(specifier, fromFile, language, callForm);
+            return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
+        }
         if (language === 'python')
             return python.explain(specifier, fromFile);
         if (language === 'go')

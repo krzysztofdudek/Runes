@@ -1,4 +1,5 @@
 import { type SymbolTable } from './symbol-table.mjs';
+import type { StyleCallForm } from './extractors/types.mjs';
 import { type FileView } from './file-view.mjs';
 import { type RelationDiagnostic } from './diagnostics.mjs';
 /** What `makeResolvePathToFile` takes besides the root and the owner and exclusion lookups. Every field is optional; a minor release may add more. */
@@ -39,8 +40,8 @@ export interface ResolvePathOptions {
  *  the surviving, non-excluded, fully enforced candidate.
  *
  *  The function it returns takes the pass's `SymbolTable` as an optional fifth argument, which `makeResolver` passes. Rust reads it for two questions, both answered by what the Rust extractor declares from each file's parse tree: whether a crate-root file binds a name at its top level, which a `crate::` path, a path into a dependency and an edition 2015 `use` path from the crate root need (`rustTopLevelItemKey`, `rustExternNameKey`), and which files a file declares as its modules by name alone, which tells the crate roots that compile a file where a package has several in one tree (`rustModuleFileKey`). Without the table no parse tree is at hand: an edition 2015 `use` path stays silent, a `crate::` path or a path into a dependency binds the root file when the file's text, with comments blanked, declares the name anywhere (`rustFileDeclares`, which a word in a string or an item nested in a function also satisfies), and no module is known to be declared, so no root is preferred. */
-export declare function makeResolvePathToFile(projectRoot: string, ownerOf?: (repoRelPosix: string) => string | undefined, isExcluded?: (repoRelPosix: string) => boolean, options?: ResolvePathOptions): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm') => string | undefined) & {
-    explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm') => 'outside' | 'unfollowed' | {
+export declare function makeResolvePathToFile(projectRoot: string, ownerOf?: (repoRelPosix: string) => string | undefined, isExcluded?: (repoRelPosix: string) => boolean, options?: ResolvePathOptions): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm' | StyleCallForm) => string | undefined) & {
+    explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm' | StyleCallForm) => 'outside' | 'unfollowed' | {
         split: string[];
     } | undefined;
 };

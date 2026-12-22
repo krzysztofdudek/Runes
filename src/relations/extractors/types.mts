@@ -32,8 +32,17 @@ export type CsharpCondition =
  */
 export type CsharpArgType = string | { type: TargetHint[] } | { member: TargetHint[]; unless?: { types: string[]; name: string } } | null;
 
+/** How a stylesheet writes an address, which decides who resolves it. `computed` is an address the sheet alone cannot settle. */
+export type StyleCallForm = 'style-import' | 'style-from' | 'url' | 'style-tool' | 'sass-use' | 'sass-import' | 'computed';
+
+/** One address of a stylesheet, as a resolver is asked about it. */
+export interface StyleUse { specifier: string; fromFile: string; language: 'css' | 'scss'; callForm: StyleCallForm }
+
+/** The file a stylesheet's address names, or why there is none (`split`: the files it could name). undefined: the resolver cannot say. */
+export type StyleAnswer = { file: string } | { miss: 'outside' | 'unfollowed' | { split: string[] } } | undefined;
+
 export type TargetHint =
-  | { kind: 'path'; specifier: string; isPackage?: boolean; callForm?: 'require' | 'import' | 'esm' }
+  | { kind: 'path'; specifier: string; isPackage?: boolean; callForm?: 'require' | 'import' | 'esm' | StyleCallForm }
   | {
       kind: 'symbol';
       /** The candidate's OWN display key — what `groupContaining`/`symbolKeys` read, and what
