@@ -1,6 +1,7 @@
 // Parser-host behaviour moved from Yggdrasil's tests/unit/ast (parser.test.ts, parser-concurrency.test.ts, grammar-pins.test.ts): every grammar of the language table loads and finds its comments by the table's commentTypes, loads with the ABI its pin records, a scanner trap poisons neither the next file nor concurrent callers, and a failed grammar load is evicted so a later call retries.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import v8 from 'node:v8';
 import vm from 'node:vm';
@@ -191,9 +192,9 @@ describe('what the YAML reader reads (docs/languages/yaml.md)', () => {
   });
 
   // 510 and 602 bytes: the reader of 0.7.2 wrote past its buffer from 254 levels on.
-  it('reads 252 levels of nesting, reports 300 as an error, and reads the next file cleanly', async () => {
+  it('reads 252 levels of nesting, reports more as an error, and reads the next file cleanly', async () => {
     assert.equal(await hasError(`${'- '.repeat(252)}x\n`), false);
-    assert.equal(await hasError(`${'- '.repeat(300)}x\n`), true);
+    for (const levels of [253, 254, 300, 100000]) assert.equal(await hasError(`${'- '.repeat(levels)}x\n`), true);
     assert.equal(await hasError('a: 1\nb: [x]\n'), false);
   });
 
@@ -201,8 +202,87 @@ describe('what the YAML reader reads (docs/languages/yaml.md)', () => {
     for (const [open, close] of [['[', ']'], ['{a: ', '}']]) assert.equal(await hasError(`${open.repeat(5000)}x${close.repeat(5000)}\n`), false);
   });
 
-  it('loses the file after a bad line that comes before its first entry', async () => {
-    await read(`{{- if .x }}\n${lines(64, '\n')}`, (root) => {
+  // The runtime makes no call to progressCallback inside one token, so nothing in this process could stop a reader that stalls in one. These texts are read in a process of their own, which is killed when it hangs.
+  const readApart = (texts) => {
+    const child = `
+      const { host } = await import(${JSON.stringify(new URL('./helpers/tree-sitter.mjs', import.meta.url).href)});
+      const found = {};
+      for (const [name, src, type] of ${texts}) {
+        found[name] = await host.withParsedFile('a.yaml', src, ({ rootNode }) => [rootNode.hasError, ...rootNode.descendantsOfType(type).map((node) => node.startPosition.column + ' ' + node.text.replace(/([ \\t\\n1])\\1{8,}|(\\r\\n ){9,}/g, '<run>'))]);
+      }
+      console.log(JSON.stringify(found));
+    `;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', child], { encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+    assert.equal(run.signal, null, 'the reader hangs');
+    assert.equal(run.status, 0, run.stderr);
+    return JSON.parse(run.stdout);
+  };
+
+  for (const column of [32767, 32768, 65536, 100000]) {
+    it(`reads what stands at column ${column}`, () => {
+      const found = readApart(`((at) => [
+        ['mapping', 'a:\\n' + at + 'b: 1\\n' + at + 'c: 2\\nd: 3\\n', 'block_mapping_pair'],
+        ['list', 'a:\\n' + at + '- 1\\n' + at + '- 2\\nd: 3\\n', 'block_sequence_item'],
+        ['flow', 'a:\\n' + at + '[b]\\nd: 3\\n', 'flow_sequence'],
+        ['plain', 'a:\\n' + at + 'b\\nd: 3\\n', 'string_scalar'],
+        ['quoted', 'a: "x\\n' + at + 'y"\\nd: 3\\n', 'double_quote_scalar'],
+        ['block', 'a: |\\n' + at + 'b\\nd: 3\\n', 'block_scalar'],
+      ])(' '.repeat(${column}))`);
+      assert.deepEqual(found, {
+        mapping: [false, `0 a:\n<run>b: 1\n<run>c: 2`, `${column} b: 1`, `${column} c: 2`, '0 d: 3'],
+        list: [false, `${column} - 1`, `${column} - 2`],
+        flow: [false, `${column} [b]`],
+        plain: [false, '0 a', `${column} b`, '0 d'],
+        quoted: [false, '3 "x\n<run>y"'],
+        block: [false, '3 |\n<run>b'],
+      });
+    });
+  }
+
+  // 950272 is 32768 more than a multiple of 65536: a 16-bit count of it is negative.
+  for (const [name, src] of [
+    ['spaces after an error', `'a: b: ' + ' '.repeat(950272) + 'c\\nd: 1\\n'`],
+    ['tabs after an error', `'a: b: ' + '\\t'.repeat(950272) + 'c\\nd: 1\\n'`],
+    ['digits after an error', `'a: b: ' + '1'.repeat(950272) + '\\nd: 1\\n'`],
+    ['blank lines before a wrong indentation', `'a:\\n    b: 1' + '\\n'.repeat(950272) + '  c: 1\\nd: 1\\n'`],
+    ['CRLF lines of blanks before a wrong indentation', `'a:\\n    b: 1' + '\\r\\n '.repeat(316757) + '\\r\\n  c: 1\\nd: 1\\n'`],
+  ]) {
+    it(`passes a long run of ${name} in one go, not a character at a time`, () => {
+      assert.deepEqual(readApart(`[['text', ${src}, 'comment']]`), { text: [true] });
+    });
+  }
+
+  it('reads a version and a tag handle of 65536 characters', async () => {
+    assert.equal(await hasError(`%YAML ${'1'.repeat(65536)}.2\n---\na: 1\n`), false);
+    assert.equal(await hasError(`a: !${'h'.repeat(65536)}!t 1\n`), false);
+  });
+
+  for (const bad of ['{{- if .x }}', '{{/* c */}}\n{{- if .x }}', '<<<<<<< HEAD', '\tx: 1', '@x', '# c\n{{- if .x }}', '---\n{{- if .x }}', '{{- if .x }}\n---', "x: 'y"]) {
+    it(`reads the file after a bad line before its first entry: ${JSON.stringify(bad)}`, async () => {
+      await read(`${bad}\n${lines(64, '\n')}`, (root) => {
+        assert.equal(root.hasError, true);
+        const found = new Set(keys(root));
+        const lost = Array.from({ length: 64 }, (_, i) => `k${i}`).filter((k) => !found.has(k));
+        assert.ok(lost.length <= 1, `lost ${lost.join(' ')}`);
+      });
+    });
+  }
+
+  it('loses the pairs after a bad line with 200 characters after the mistake, unless it is the first line', async () => {
+    const long = 'word '.repeat(40);
+    const entries = (root) => root.descendantsOfType('block_mapping_pair').filter((pair) => /^k\d+: 1$/.test(pair.text)).length;
+    await read(`a: 1\nb: c: ${long}\n${lines(64, '\n')}`, (root) => {
+      assert.equal(root.hasError, true);
+      assert.equal(entries(root), 0);
+    });
+    await read(`{{- if ${long}}}\n${lines(64, '\n')}`, (root) => {
+      assert.equal(root.hasError, true);
+      assert.equal(entries(root), 64);
+    });
+  });
+
+  it('loses the file after a double quote that opens before its first entry and never closes', async () => {
+    await read(`"x\n${lines(64, '\n')}`, (root) => {
       assert.equal(root.hasError, true);
       assert.deepEqual(keys(root), []);
     });

@@ -10,9 +10,10 @@ One grammar reads YAML. Runes reads YAML files; it gives no edges from them, so 
 | up to 252 levels of block nesting | a tree without errors |
 | deeper block nesting | an error |
 | `[…]` and `{…}` nested in one another, 5,000 levels deep | a tree without errors |
-| a bad line after the first entry of the file, such as `x: -` | an error, and the lines after it are still read |
-| a bad line before the first entry, such as `{{- if .x }}` or `<<<<<<< HEAD` on line 1 | an error. Nothing after it may have a node, as before the patch |
-| a line indented by 32,768 spaces or more | it can take tens of seconds, and no time budget stops it |
+| a line of any length, indented by any number of spaces | a tree |
+| a bad line, such as `x: -`, or `{{- if .x }}` and `<<<<<<< HEAD` on line 1 | an error, and the lines after it are still read. The line right after a bad one can be lost with it |
+| a bad line after the first entry with more than about 100 characters after the mistake | an error. The keys and values after it have nodes inside an error, but no `block_mapping_pair` holds them |
+| a double quote that opens before the first entry and never closes | an error. No entry after it has a node: to the reader the whole file is one text |
 | a null byte | an error. Nothing after the byte has a node |
 
 **A tree without errors does not prove valid YAML.** The grammar does not report:
@@ -34,7 +35,7 @@ It reports an error for text that is valid, or that PyYAML and go-yaml load all 
 
 **Ask for an error before asking what is missing.** A file with an error was not read as written.
 
-**Give a parse a time budget.** To read past an error the grammar tries many readings of the line, and the time grows about with the square of its length: a damaged line of 8 KB with many colons takes about 2 to 6 seconds of processor time. Pass `progressCallback` ([api.md](../api.md), "Stopping a parse").
+**Give a parse a time budget.** To read past an error the grammar tries many readings of the line: a damaged line with many colons takes under 0.1 seconds of processor time at 8 KB and about 1 to 3 seconds at 256 KB. Pass `progressCallback` ([api.md](../api.md), "Stopping a parse"). The runtime calls it every hundred steps, and each step can read to the end of the line or of the blanks, so the calls come further apart as a text grows: at most 0.9 seconds apart in 25,000 random texts of up to 300,000 characters. On a million characters 250 nested levels before a million blank lines took 1.3 seconds from one call to the next. Cap the size of the files you parse as well.
 
 The pin is `tree-sitter-grammars/tree-sitter-yaml` at `7708026449bed86239b1cd5bce6e3c34dbca6415` (0.7.2) with one patch, `patches/tree-sitter-yaml-long-deep-broken.patch`, and `generate: false`: the patch changes the generated `parser.c`, which generating again would undo. A file that had no error under the unpatched grammar has the same tree, node by node.
 

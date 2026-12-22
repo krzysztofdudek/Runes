@@ -1,110 +1,374 @@
 diff --git a/src/parser.c b/src/parser.c
-index 34fe31b..a197819 100644
+index 34fe31b..a9ba826 100644
 --- a/src/parser.c
 +++ b/src/parser.c
-@@ -3824,7 +3824,6 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
+@@ -3824,12 +3824,24 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
    eof = lexer->eof(lexer);
    switch (state) {
      case 0:
 -      ACCEPT_TOKEN(ts_builtin_sym_end);
        if (eof) ADVANCE(1);
++      if (lookahead == ' ' || lookahead == '\t' || lookahead == '\r' || lookahead == '\n') ADVANCE(2);
++      if ('0' <= lookahead && lookahead <= '9') ADVANCE(3);
++      if (lookahead != 0) ADVANCE(4);
        END_STATE();
      case 1:
+       ACCEPT_TOKEN(ts_builtin_sym_end);
+       END_STATE();
++    // After an error tree-sitter asks the scanner again from where this function stops. On the line of the error the scanner knows only a number, and it reads all blanks or digits ahead before it refuses. So the function passes them, and other text, in one go: a stop at each character took the square of their length.
++    case 2:
++      if (lookahead == ' ' || lookahead == '\t' || lookahead == '\r' || lookahead == '\n') ADVANCE(2);
++      END_STATE();
++    case 3:
++      if ('0' <= lookahead && lookahead <= '9') ADVANCE(3);
++      END_STATE();
++    case 4:
++      if (lookahead != 0 && lookahead != '\r' && lookahead != '\n' && !('0' <= lookahead && lookahead <= '9')) ADVANCE(4);
++      END_STATE();
+     default:
+       return false;
+   }
 diff --git a/src/scanner.c b/src/scanner.c
-index 7168d53..3f2807e 100644
+index 7168d53..a8ddc56 100644
 --- a/src/scanner.c
 +++ b/src/scanner.c
-@@ -121,7 +121,7 @@ typedef enum {
+@@ -71,10 +71,15 @@ typedef enum {
+ #define SCN_STOP 0
+ #define SCN_FAIL (-1)
+ 
+-#define IND_ROT 'r'
+-#define IND_MAP 'm'
+-#define IND_SEQ 'q'
+-#define IND_STR 's'
++#define IND_ROT 0
++#define IND_MAP 1
++#define IND_SEQ 2
++#define IND_STR 3
++
++// A level is saved in 32 bits: its type in the low 2, its indentation plus one in the rest.
++#define IND_LEN_MAX ((1 << 30) - 2)
++#define SER_HDR_SIZE (4 * sizeof(uint32_t))
++#define IND_CNT_MAX ((TREE_SITTER_SERIALIZATION_BUFFER_SIZE - SER_HDR_SIZE) / sizeof(uint32_t))
+ 
+ #define RET_SYM(RESULT_SYMBOL)                                                                                         \
+     {                                                                                                                  \
+@@ -92,13 +97,17 @@ typedef enum {
+         pop_ind(scanner);                                                                                              \
+     }
+ 
+-#define PUSH_IND(TYP, LEN) push_ind(scanner, TYP, LEN)
++#define PUSH_IND(TYP, LEN)                                                                                             \
++    {                                                                                                                  \
++        if (!push_ind(scanner, TYP, LEN))                                                                              \
++            return false;                                                                                              \
++    }
+ 
+ #define PUSH_BGN_IND(TYP)                                                                                              \
+     {                                                                                                                  \
+         if (has_tab_ind)                                                                                               \
+             return false;                                                                                              \
+-        push_ind(scanner, TYP, bgn_col);                                                                               \
++        PUSH_IND(TYP, bgn_col);                                                                                        \
+     }
+ 
+ #define MAY_PUSH_IMP_IND(TYP)                                                                                          \
+@@ -106,14 +115,14 @@ typedef enum {
+         if (cur_ind != scanner->blk_imp_col) {                                                                         \
+             if (scanner->blk_imp_tab)                                                                                  \
+                 return false;                                                                                          \
+-            push_ind(scanner, IND_MAP, scanner->blk_imp_col);                                                          \
++            PUSH_IND(IND_MAP, scanner->blk_imp_col);                                                                   \
+         }                                                                                                              \
+     }
+ 
+ #define MAY_PUSH_SPC_SEQ_IND()                                                                                         \
+     {                                                                                                                  \
+         if (cur_ind_typ == IND_MAP) {                                                                                  \
+-            push_ind(scanner, IND_SEQ, bgn_col);                                                                       \
++            PUSH_IND(IND_SEQ, bgn_col);                                                                                \
+         }                                                                                                              \
+     }
+ 
+@@ -121,7 +130,7 @@ typedef enum {
      {                                                                                                                  \
          if (scanner->blk_imp_row != bgn_row) {                                                                         \
              scanner->blk_imp_row = bgn_row;                                                                            \
 -            scanner->blk_imp_col = bgn_col;                                                                            \
-+            scanner->blk_imp_col = (int16_t)(bgn_col > INT16_MAX ? INT16_MAX : bgn_col);                               \
++            scanner->blk_imp_col = bgn_col > IND_LEN_MAX ? IND_LEN_MAX + 1 : (int32_t)bgn_col;                         \
              scanner->blk_imp_tab = has_tab_ind;                                                                        \
          }                                                                                                              \
      }
-@@ -144,19 +144,19 @@ typedef enum {
+@@ -144,46 +153,36 @@ typedef enum {
  #endif
  
  typedef struct {
 -    int16_t row;
 -    int16_t col;
 -    int16_t blk_imp_row;
-+    int32_t row;
-+    int32_t col;
-+    int32_t blk_imp_row;
-     int16_t blk_imp_col;
-     int16_t blk_imp_tab;
+-    int16_t blk_imp_col;
+-    int16_t blk_imp_tab;
++    // A row or a column is below 2^32, the most bytes tree-sitter counts.
++    int64_t row;
++    int64_t col;
++    int64_t blk_imp_row;
++    int32_t blk_imp_col;
++    bool blk_imp_tab;
      Array(int16_t) ind_typ_stk;
-     Array(int16_t) ind_len_stk;
+-    Array(int16_t) ind_len_stk;
++    Array(int32_t) ind_len_stk;
  
      // temp
 -    int16_t end_row;
 -    int16_t end_col;
 -    int16_t cur_row;
 -    int16_t cur_col;
-+    int32_t end_row;
-+    int32_t end_col;
-+    int32_t cur_row;
-+    int32_t cur_col;
++    int64_t end_row;
++    int64_t end_col;
++    int64_t cur_row;
++    int64_t cur_col;
      int32_t cur_chr;
      int8_t sch_stt;
      ResultSchema rlt_sch;
-@@ -164,12 +164,12 @@ typedef struct {
+ } Scanner;
  
  static unsigned serialize(Scanner *scanner, char *buffer) {
-     size_t size = 0;
+-    size_t size = 0;
 -    *(int16_t *)&buffer[size] = scanner->row;
 -    size += sizeof(int16_t);
 -    *(int16_t *)&buffer[size] = scanner->col;
 -    size += sizeof(int16_t);
 -    *(int16_t *)&buffer[size] = scanner->blk_imp_row;
 -    size += sizeof(int16_t);
-+    *(int32_t *)&buffer[size] = scanner->row;
-+    size += sizeof(int32_t);
-+    *(int32_t *)&buffer[size] = scanner->col;
-+    size += sizeof(int32_t);
-+    *(int32_t *)&buffer[size] = scanner->blk_imp_row;
-+    size += sizeof(int32_t);
-     *(int16_t *)&buffer[size] = scanner->blk_imp_col;
-     size += sizeof(int16_t);
-     *(int16_t *)&buffer[size] = scanner->blk_imp_tab;
-@@ -177,7 +177,7 @@ static unsigned serialize(Scanner *scanner, char *buffer) {
-     int16_t *typ_itr = scanner->ind_typ_stk.contents + 1;
-     int16_t *typ_end = scanner->ind_typ_stk.contents + scanner->ind_typ_stk.size;
-     int16_t *len_itr = scanner->ind_len_stk.contents + 1;
+-    *(int16_t *)&buffer[size] = scanner->blk_imp_col;
+-    size += sizeof(int16_t);
+-    *(int16_t *)&buffer[size] = scanner->blk_imp_tab;
+-    size += sizeof(int16_t);
+-    int16_t *typ_itr = scanner->ind_typ_stk.contents + 1;
+-    int16_t *typ_end = scanner->ind_typ_stk.contents + scanner->ind_typ_stk.size;
+-    int16_t *len_itr = scanner->ind_len_stk.contents + 1;
 -    for (; typ_itr != typ_end && size < TREE_SITTER_SERIALIZATION_BUFFER_SIZE; ++typ_itr, ++len_itr) {
-+    for (; typ_itr != typ_end && size + 2 * sizeof(int16_t) <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE; ++typ_itr, ++len_itr) {
-         *(int16_t *)&buffer[size] = *typ_itr;
-         size += sizeof(int16_t);
-         *(int16_t *)&buffer[size] = *len_itr;
-@@ -198,12 +198,12 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
+-        *(int16_t *)&buffer[size] = *typ_itr;
+-        size += sizeof(int16_t);
+-        *(int16_t *)&buffer[size] = *len_itr;
+-        size += sizeof(int16_t);
+-    }
+-    return size;
++    uint32_t *out = (uint32_t *)buffer;
++    *out++ = (uint32_t)scanner->row;
++    *out++ = (uint32_t)scanner->col;
++    *out++ = (uint32_t)scanner->blk_imp_row;
++    *out++ = (uint32_t)(scanner->blk_imp_col + 1) << 1 | scanner->blk_imp_tab;
++    // push_ind keeps the stack within the buffer
++    for (uint32_t i = 1; i < scanner->ind_typ_stk.size; i++) {
++        *out++ = (uint32_t)(scanner->ind_len_stk.contents[i] + 1) << 2 | (uint32_t)scanner->ind_typ_stk.contents[i];
++    }
++    return (unsigned)((char *)out - buffer);
+ }
+ 
+ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
+@@ -191,30 +190,23 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
+     scanner->col = 0;
+     scanner->blk_imp_row = -1;
+     scanner->blk_imp_col = -1;
+-    scanner->blk_imp_tab = 0;
+-    array_delete(&scanner->ind_typ_stk);
++    scanner->blk_imp_tab = false;
++    array_clear(&scanner->ind_typ_stk);
+     array_push(&scanner->ind_typ_stk, IND_ROT);
+-    array_delete(&scanner->ind_len_stk);
++    array_clear(&scanner->ind_len_stk);
      array_push(&scanner->ind_len_stk, -1);
      if (length > 0) {
-         size_t size = 0;
+-        size_t size = 0;
 -        scanner->row = *(int16_t *)&buffer[size];
 -        size += sizeof(int16_t);
 -        scanner->col = *(int16_t *)&buffer[size];
 -        size += sizeof(int16_t);
 -        scanner->blk_imp_row = *(int16_t *)&buffer[size];
 -        size += sizeof(int16_t);
-+        scanner->row = *(int32_t *)&buffer[size];
-+        size += sizeof(int32_t);
-+        scanner->col = *(int32_t *)&buffer[size];
-+        size += sizeof(int32_t);
-+        scanner->blk_imp_row = *(int32_t *)&buffer[size];
-+        size += sizeof(int32_t);
-         scanner->blk_imp_col = *(int16_t *)&buffer[size];
-         size += sizeof(int16_t);
-         scanner->blk_imp_tab = *(int16_t *)&buffer[size];
-@@ -885,8 +885,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+-        scanner->blk_imp_col = *(int16_t *)&buffer[size];
+-        size += sizeof(int16_t);
+-        scanner->blk_imp_tab = *(int16_t *)&buffer[size];
+-        size += sizeof(int16_t);
+-        while (size < length) {
+-            array_push(&scanner->ind_typ_stk, *(int16_t *)&buffer[size]);
+-            size += sizeof(int16_t);
+-            array_push(&scanner->ind_len_stk, *(int16_t *)&buffer[size]);
+-            size += sizeof(int16_t);
+-        }
+-        assert(size == length);
++        const uint32_t *in = (const uint32_t *)buffer;
++        const uint32_t *end = in + length / sizeof(uint32_t);
++        scanner->row = *in++;
++        scanner->col = *in++;
++        scanner->blk_imp_row = *in++;
++        scanner->blk_imp_col = (int32_t)(*in >> 1) - 1;
++        scanner->blk_imp_tab = *in++ & 1;
++        for (; in < end; in++) {
++            array_push(&scanner->ind_typ_stk, (int16_t)(*in & 3));
++            array_push(&scanner->ind_len_stk, (int32_t)(*in >> 2) - 1);
++        }
+     }
+ }
+ 
+@@ -268,9 +260,13 @@ static inline void pop_ind(Scanner *scanner) {
+     array_pop(&scanner->ind_typ_stk);
+ }
+ 
+-static inline void push_ind(Scanner *scanner, int16_t typ, int16_t len) {
+-    array_push(&scanner->ind_len_stk, len);
++static inline bool push_ind(Scanner *scanner, int16_t typ, int64_t len) {
++    if (len > IND_LEN_MAX || scanner->ind_len_stk.size > IND_CNT_MAX) {
++        return false;
++    }
++    array_push(&scanner->ind_len_stk, (int32_t)len);
+     array_push(&scanner->ind_typ_stk, typ);
++    return true;
+ }
+ 
+ static inline bool is_wsp(int32_t c) { return c == ' ' || c == '\t'; }
+@@ -326,7 +322,7 @@ static inline bool is_ns_tag_char(int32_t c) {
+ 
+ static inline bool is_ns_anchor_char(int32_t c) { return is_ns_char(c) && !is_c_flow_indicator(c); }
+ 
+-static char scn_uri_esc(Scanner *scanner, TSLexer *lexer) {
++static int scn_uri_esc(Scanner *scanner, TSLexer *lexer) {
+     if (lexer->lookahead != '%') {
+         return SCN_STOP;
+     }
+@@ -343,7 +339,7 @@ static char scn_uri_esc(Scanner *scanner, TSLexer *lexer) {
+     return SCN_SUCC;
+ }
+ 
+-static char scn_ns_uri_char(Scanner *scanner, TSLexer *lexer) {
++static int scn_ns_uri_char(Scanner *scanner, TSLexer *lexer) {
+     if (is_ns_uri_char(lexer->lookahead)) {
+         adv(scanner, lexer);
+         return SCN_SUCC;
+@@ -351,7 +347,7 @@ static char scn_ns_uri_char(Scanner *scanner, TSLexer *lexer) {
+     return scn_uri_esc(scanner, lexer);
+ }
+ 
+-static char scn_ns_tag_char(Scanner *scanner, TSLexer *lexer) {
++static int scn_ns_tag_char(Scanner *scanner, TSLexer *lexer) {
+     if (is_ns_tag_char(lexer->lookahead)) {
+         adv(scanner, lexer);
+         return SCN_SUCC;
+@@ -403,11 +399,11 @@ static bool scn_dir_bgn(Scanner *scanner, TSLexer *lexer) {
+ }
+ 
+ static bool scn_dir_yml_ver(Scanner *scanner, TSLexer *lexer, TSSymbol result_symbol) {
+-    uint16_t n1 = 0;
+-    uint16_t n2 = 0;
++    bool has_n1 = false;
++    bool has_n2 = false;
+     while (is_ns_dec_digit(lexer->lookahead)) {
+         adv(scanner, lexer);
+-        n1++;
++        has_n1 = true;
+     }
+     if (lexer->lookahead != '.') {
+         return false;
+@@ -415,9 +411,9 @@ static bool scn_dir_yml_ver(Scanner *scanner, TSLexer *lexer, TSSymbol result_sy
+     adv(scanner, lexer);
+     while (is_ns_dec_digit(lexer->lookahead)) {
+         adv(scanner, lexer);
+-        n2++;
++        has_n2 = true;
+     }
+-    if (n1 == 0 || n2 == 0) {
++    if (!has_n1 || !has_n2) {
+         return false;
+     }
+     mrk_end(scanner, lexer);
+@@ -429,12 +425,12 @@ static bool scn_tag_hdl_tal(Scanner *scanner, TSLexer *lexer) {
+         adv(scanner, lexer);
+         return true;
+     }
+-    uint16_t n = 0;
++    bool has_n = false;
+     while (is_ns_word_char(lexer->lookahead)) {
+         adv(scanner, lexer);
+-        n++;
++        has_n = true;
+     }
+-    if (n == 0) {
++    if (!has_n) {
+         return true;
+     }
+     if (lexer->lookahead == '!') {
+@@ -691,8 +687,8 @@ static bool scn_blk_str_bgn(Scanner *scanner, TSLexer *lexer, TSSymbol result_sy
+         return false;
+     }
+     adv(scanner, lexer);
+-    int16_t cur_ind = *array_back(&scanner->ind_len_stk);
+-    int16_t ind = -1;
++    int32_t cur_ind = *array_back(&scanner->ind_len_stk);
++    int64_t ind = -1;
+     if (lexer->lookahead >= '1' && lexer->lookahead <= '9') {
+         ind = lexer->lookahead - '1';
+         adv(scanner, lexer);
+@@ -778,7 +774,7 @@ static bool scn_blk_str_cnt(Scanner *scanner, TSLexer *lexer, TSSymbol result_sy
+     RET_SYM(result_symbol);
+ }
+ 
+-static char scn_pln_cnt(Scanner *scanner, TSLexer *lexer, bool (*is_plain_safe)(int32_t)) {
++static int scn_pln_cnt(Scanner *scanner, TSLexer *lexer, bool (*is_plain_safe)(int32_t)) {
+     bool is_cur_wsp = is_wsp(scanner->cur_chr);
+     bool is_cur_saf = is_plain_safe(scanner->cur_chr);
+     bool is_lka_wsp = is_wsp(lexer->lookahead);
+@@ -828,14 +824,14 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+ 
+     bool allow_comment = !(valid_symbols[R_DQT_STR_CTN] || valid_symbols[BR_DQT_STR_CTN] ||
+                            valid_symbols[R_SQT_STR_CTN] || valid_symbols[BR_SQT_STR_CTN]);
+-    int16_t *ind_ptr = scanner->ind_len_stk.contents + scanner->ind_len_stk.size - 1;
+-    int16_t *ind_end = scanner->ind_len_stk.contents - 1;
+-    int16_t cur_ind = *ind_ptr--;
+-    int16_t prt_ind = ind_ptr == ind_end ? -1 : *ind_ptr;
++    int32_t *ind_ptr = scanner->ind_len_stk.contents + scanner->ind_len_stk.size - 1;
++    int32_t *ind_end = scanner->ind_len_stk.contents - 1;
++    int32_t cur_ind = *ind_ptr--;
++    int32_t prt_ind = ind_ptr == ind_end ? -1 : *ind_ptr;
+     int16_t cur_ind_typ = *array_back(&scanner->ind_typ_stk);
+ 
+     bool has_tab_ind = false;
+-    int16_t leading_spaces = 0;
++    int64_t leading_spaces = 0;
+ 
+     for (;;) {
+         if (lexer->lookahead == ' ') {
+@@ -885,8 +881,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
          return false;
      }
  
 -    int16_t bgn_row = scanner->cur_row;
 -    int16_t bgn_col = scanner->cur_col;
-+    int32_t bgn_row = scanner->cur_row;
-+    int32_t bgn_col = scanner->cur_col;
++    int64_t bgn_row = scanner->cur_row;
++    int64_t bgn_col = scanner->cur_col;
      int32_t bgn_chr = lexer->lookahead;
  
      if (valid_symbols[BL] && bgn_col <= cur_ind && !has_tab_ind) {
+@@ -915,17 +911,20 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+     if (valid_symbols[R_DIR_RSV_PRM] && is_r) {
+         return scn_dir_rsv_prm(scanner, lexer, R_DIR_RSV_PRM);
+     }
+-    if (valid_symbols[BR_BLK_STR_CTN] && is_br && scn_blk_str_cnt(scanner, lexer, BR_BLK_STR_CTN)) {
++    // Outside every collection each line is deeper than the indentation, so after an error the content of a text would take all lines to the end of the file.
++    bool may_ctn = !(valid_symbols[ERR_REC] && cur_ind_typ == IND_ROT);
++
++    if (valid_symbols[BR_BLK_STR_CTN] && is_br && may_ctn && scn_blk_str_cnt(scanner, lexer, BR_BLK_STR_CTN)) {
+         return true;
+     }
+ 
+     if ((valid_symbols[R_DQT_STR_CTN] && is_r && scn_dqt_str_cnt(scanner, lexer, R_DQT_STR_CTN)) ||
+-        (valid_symbols[BR_DQT_STR_CTN] && is_br && scn_dqt_str_cnt(scanner, lexer, BR_DQT_STR_CTN))) {
++        (valid_symbols[BR_DQT_STR_CTN] && is_br && may_ctn && scn_dqt_str_cnt(scanner, lexer, BR_DQT_STR_CTN))) {
+         return true;
+     }
+ 
+     if ((valid_symbols[R_SQT_STR_CTN] && is_r && scn_sqt_str_cnt(scanner, lexer, R_SQT_STR_CTN)) ||
+-        (valid_symbols[BR_SQT_STR_CTN] && is_br && scn_sqt_str_cnt(scanner, lexer, BR_SQT_STR_CTN))) {
++        (valid_symbols[BR_SQT_STR_CTN] && is_br && may_ctn && scn_sqt_str_cnt(scanner, lexer, BR_SQT_STR_CTN))) {
+         return true;
+     }
+ 
