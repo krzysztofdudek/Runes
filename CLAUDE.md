@@ -4,6 +4,10 @@ Runes is shared code for the Yggdrasil tool family (Yggdrasil, Grain, Jarl). It 
 
 Issues, releases, research and the family canon live in Althing: https://github.com/krzysztofdudek/Althing
 
+## Design and architecture
+
+Design: `docs/api.md` and `docs/languages/`. Architecture: `docs/architecture.md`. Law: none. Changes start there, with the skill `drawing-board`. What is designed and has no code is marked `(not built yet)`; the change that builds it removes the mark.
+
 ## Check command
 
 `npm run check` runs everything CI runs: the TypeScript build, the grammar build into `.grammars/` (the recipe, from the cache in `~/.cache/runes/grammars` when warm), the test suite (which includes the guard over this repository's own `src/`, `tools/` and `scripts/`, the 1053-case relation catalogue, and the vendor tool's end-to-end tests), and the dist freshness check. Run it before every commit. `npm test` alone builds and tests without the freshness check, for use while `dist/` changes are still uncommitted.
