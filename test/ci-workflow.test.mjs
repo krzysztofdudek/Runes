@@ -108,3 +108,25 @@ test('the release builds and verifies every pinned grammar and checks the packed
   assert.doesNotMatch(publish, /actions\/cache/, 'the job that holds id-token: write restores no cache');
   assert.match(publish.slice(publish.lastIndexOf('- ', artifact), artifact), /uses: actions\/download-artifact@/);
 });
+
+test('a push and a pull request run on Linux alone: every job that is not Linux, and the grammars job that feeds them, needs all_systems', () => {
+  const jobs = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]);
+  const gated = jobs.filter((name) => /^ {4}if: inputs\.all_systems$/m.test(job(name)));
+  assert.deepEqual(gated.sort(), ['grammars', 'test-macos', 'test-windows']);
+  for (const name of jobs.filter((n) => !gated.includes(n))) assert.match(job(name), /^ {4}runs-on: ubuntu-latest$/m, `the ${name} job runs on every push, so on Linux`);
+  assert.doesNotMatch(job('test'), /^ {4}(if|needs):/m, 'the Linux suite runs always and waits for nothing');
+});
+
+test('all_systems is off unless the release workflow or a run by hand asks for it', () => {
+  const triggers = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\npermissions:'));
+  for (const trigger of ['workflow_call', 'workflow_dispatch']) {
+    const block = triggers.slice(triggers.indexOf(`\n  ${trigger}:\n`) + 1).split(/\n {2}(?=\w)/)[0];
+    assert.match(block, /^ {6}all_systems:\n {8}description: [^\n]+\n {8}type: boolean\n {8}default: false$/m, trigger);
+  }
+});
+
+test('a release waits for Linux, Windows and macOS', () => {
+  const release = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  assert.match(release, /^ {2}verify:\n {4}uses: \.\/\.github\/workflows\/ci\.yml\n {4}with:\n {6}all_systems: true$/m);
+  assert.match(release, /^ {2}publish:\n {4}needs: verify$/m);
+});
