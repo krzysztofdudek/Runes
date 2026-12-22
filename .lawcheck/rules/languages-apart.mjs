@@ -7,8 +7,8 @@ const SHARED_SETTINGS = ['bundler-alias', 'semver-range'];
 
 /** What stylesheets take from others, by the first word of the file's name: SCSS builds on CSS, and both ask the TypeScript resolver about packages. */
 const ALSO = {
-  css: ['style-project', 'typescript-resolve'],
-  scss: ['style-project', 'typescript-resolve'],
+  css: ['style-package', 'style-project', 'typescript-resolve'],
+  scss: ['style-package', 'style-project', 'typescript-resolve'],
   style: ['typescript-resolve'],
 };
 

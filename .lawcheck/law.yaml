@@ -32,7 +32,7 @@ types:
     rules: [built-ins-only]
     may_use: [grammars]
   source:
-    about: All else that ships; each file has a kind below.
+    about: All else that ships; each has a kind below.
     paths: ["src/**/*.mts", "!src/grammars/build.mts"]
     rules: [known-part, built-ins-only, no-network]
     types:
@@ -96,7 +96,7 @@ types:
             may_use: [reader, shared-reading]
           reader:
             about: Reads one file from its tree and opens no other.
-            paths: ["src/relations/extractors/*.mts", "!src/relations/extractors/{registry,types,lines,scope-walk,jvm-same-package,style-project,css-tool-module,scss-package,csharp-*,*-shared,*-resolve,*-alias,*-range}.mts"]
+            paths: ["src/relations/extractors/*.mts", "!src/relations/extractors/{registry,types,lines,scope-walk,jvm-same-package,style-*,css-tool-module,csharp-*,*-shared,*-resolve,*-alias,*-range}.mts"]
             rules: [languages-apart]
             may_use: [reader, shared-reading, ast]
             types:
@@ -125,9 +125,14 @@ types:
             may_use: [settings, file-source]
           style-resolver:
             about: Finds the file a stylesheet names, or why there is none.
-            paths: ["src/relations/extractors/{css-*resolve,scss-*resolve,css-tool-module,scss-package}.mts"]
+            paths: ["src/relations/extractors/{css-*resolve,scss-*resolve,css-tool-module}.mts"]
             rules: [languages-apart, no-tree]
-            may_use: [style-resolver, style-project, path-resolver, shared-reading, symbol-table, file-source]
+            may_use: [style-resolver, style-package, style-project, path-resolver, shared-reading, file-source]
+          style-package:
+            about: The stylesheet a package gives.
+            paths: ["src/relations/extractors/style-package.mts"]
+            rules: [languages-apart, no-tree]
+            may_use: [path-resolver, file-source]
           style-project:
             about: The settings that govern a stylesheet.
             paths: ["src/relations/extractors/style-project.mts"]

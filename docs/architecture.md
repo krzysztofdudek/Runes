@@ -136,7 +136,8 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
 | `settings` | `*-alias`, `*-range`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
-| `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-package` in `extractors/` (not built yet) | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
+| `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve` in `extractors/` (not built yet) | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
+| `style-package` | `extractors/style-package.mts` (not built yet) | the one reader of the stylesheet a package gives. What CSS and Sass ask differently comes as arguments, so it uses neither `style-project` nor a resolver of stylesheets |
 | `style-project` | `extractors/style-project.mts` (not built yet) | the one reader of a build tool's configuration for stylesheets |
 | `cli`, `mcp`, `testkit`, `fs` | the folder of that name in `src/` | subpaths that a consumer vendors one by one. `mcp` uses `cli`; `testkit` uses both |
 | `runtime-pins` | `src/testkit/runtime/` | the one part of `testkit` that reads the grammar manifest |
@@ -161,8 +162,8 @@ A list of types says which part uses which. These rules hold what a list cannot 
 | `no-disk` | no file loads `node:fs`, in any form of loading | `relations` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
 | `no-network` | no file loads a network module or calls `fetch` or `WebSocket` | `source` | the promise in the README, no network at run time |
 | `no-program` | no file loads `node:child_process` | `version`, `grammars`, `ast`, `file-source`, `relations`, `cli` | reading code would start a program on the consumer's machine |
-| `no-tree` | no import of `web-tree-sitter`, a type included | `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-project` | an answer about a path could not be tested without a parser |
-| `languages-apart` | in `extractors/`, a file uses only files of its own language, by the first word of its name, and what several share | `reader`, `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-project` | a fix in one language would move the edges of another |
+| `no-tree` | no import of `web-tree-sitter`, a type included | `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-package`, `style-project` | an answer about a path could not be tested without a parser |
+| `languages-apart` | in `extractors/`, a file uses only files of its own language, by the first word of its name, and what several share | `reader`, `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-package`, `style-project` | a fix in one language would move the edges of another |
 | `resolver-languages` | the resolver takes `csharp`, `csharp-reach`, `csharp-resolve`, `java-resolve` and `ruby-resolve` from `extractors/`, and no other language | `resolver` | a new language would be spread over the resolver |
 | `law-in-document` | this page names each type and each rule | `architecture` | nobody dares to change what nobody explained |
 
