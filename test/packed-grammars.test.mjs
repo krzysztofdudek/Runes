@@ -89,7 +89,7 @@ function packedPackage() {
 test('the packed package carries every pinned grammar, and buildGrammars installs all of them from it offline', { timeout: 900_000 }, async () => {
   const { files, pkg } = await packedPackage();
   const shipped = files.filter((p) => p.startsWith('grammars/built/')).sort();
-  assert.equal(manifest.grammars.length, 25);
+  assert.equal(manifest.grammars.length, 26);
   assert.deepEqual(shipped, manifest.grammars.flatMap((g) => [`grammars/built/${g.wasmFile}`, `grammars/built/${nodeTypesFile(g.wasmFile)}`]).sort(), 'the tarball holds exactly the two files of each pin');
   assert.deepEqual(files.filter((p) => p.startsWith('grammars/npm/')), [], 'the grammar packages folder is not packed');
   const installed = await import(pathToFileURL(path.join(pkg, 'dist', 'grammars', 'index.mjs')).href);

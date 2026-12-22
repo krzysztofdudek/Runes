@@ -492,6 +492,29 @@
         "wasm": "51508b4db0ee041ed16f450323333e54168364a097a27d0c817cff88b27c7c71",
         "nodeTypes": "862555b7cbbce508900a15107d8147841c6d74da1f0c05921acaa28f2fd0e382"
       }
+    },
+    {
+      "language": "html",
+      "wasmFile": "tree-sitter-html.wasm",
+      "repo": "https://github.com/WillBooster/tree-sitter-html",
+      "commit": "825bd9b4eaa24429b1d0a178dc83819615b3bc62",
+      "version": "master at 825bd9b + standard runtime + comments as the HTML Standard ends them, regenerated",
+      "cli": "0.27.2",
+      "abi": 15,
+      "note": "The first patch takes out a shortcut that only the runtime of the grammar's authors has, so web-tree-sitter loads it. The second ends a comment where a browser ends it (<!-->, <!--->, --!> and one nobody closed). Never hand this grammar an old tree: parser.parse(text, oldTree) throws and leaves the parser unusable. Licence: MIT, Copyright (c) 2014 Max Brunsfeld.",
+      "source": {
+        "kind": "source",
+        "dir": ".",
+        "generate": true,
+        "patches": [
+          "patches/tree-sitter-html-standard-runtime.patch",
+          "patches/tree-sitter-html-comments.patch"
+        ]
+      },
+      "sha256": {
+        "wasm": "4ff4cf8317a9086494e9f0a1acdab89d2bbd006653522ee6044de62102f20c88",
+        "nodeTypes": "4ca298450d5e98a3cfb13c1025498de749ef9e6fb09356e0a20a9dac7d27e469"
+      }
     }
   ]
 }
