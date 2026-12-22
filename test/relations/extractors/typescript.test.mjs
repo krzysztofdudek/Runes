@@ -42,12 +42,34 @@ describe('typescript extractor — the files an Angular component names', () => 
     expect(await named(`Component({ templateUrl: 'x.html' });\nconst o = { templateUrl: 'y.html' };`)).toEqual([]);
   });
 
+  it('reads the decorator of a class, however the class is written, and not one of a member or a parameter', async () => {
+    const decorator = `@Component({ templateUrl: 'x.html' })`;
+    for (const code of [
+      `${decorator} export class X {}`, `export ${decorator} class X {}`, `${decorator} export default class extends B {}`, `${decorator} export abstract class X {}`,
+      `${decorator} abstract class X {}`, `const X = ${decorator} class {};`, `@Other() ${decorator} class X {}`,
+      `${decorator} export class X {`, `${decorator} export class X { a( { }`,
+    ]) expect(await named(code)).toEqual([['./x.html', 1]]);
+    for (const code of [`class A { ${decorator} m() {} }`, `class A { ${decorator} p = 1; }`, `class A { ${decorator} get p() { return 1; } }`]) {
+      expect(await named(code)).toEqual([]);
+      expect(await named(code, '.js', 'javascript')).toEqual([]);
+    }
+    expect(await named(`class A { constructor(${decorator} p) {} }`)).toEqual([]);
+  });
+
   it('says nothing of a value it cannot read, of a key elsewhere than in the first argument, or of an address that is no path', async () => {
     for (const object of [
       `{ templateUrl: url }`, `{ templateUrl: 'a' + '.html' }`, `{ styleUrls: 'x.css' }`, `{ styleUrls: { ios: 'x.ios.css' } }`, `{ styleUrl: ['x.css'] }`,
       `{ host: { templateUrl: 'x.html' } }`, `{ ['templateUrl']: 'x.html' }`, `{}, { templateUrl: 'x.html' }`, `options`,
       `{ templateUrl: '' }`, `{ templateUrl: 'https://x.dev/a.html' }`, `{ templateUrl: '//x.dev/a.html' }`, `{ templateUrl: '#a' }`, `{ template: '<p></p>', styles: ['p {}'] }`,
     ]) expect(await named(component(object))).toEqual([]);
+  });
+
+  it('reads thousands of components in one file in work that grows with the file', async () => {
+    const read = async (size) => {
+      const code = Array.from({ length: Math.round(size * 9000) }, (_, i) => `@Component({ selector: 'x-${i}', templateUrl: './t${i}.html', styleUrls: ['s${i}.css'] })\nexport class X${i} {}\n`).join('');
+      return withParsedFile('c/x.ts', code, (tree) => cpu(() => typescriptExtractor.uses(parsedFile('c/x.ts', code, tree, 'typescript'))));
+    };
+    await assertLinear(() => read(SMALL), () => read(1));
   });
 
   it('reads a long list of stylesheets in work that grows with its length', async () => {

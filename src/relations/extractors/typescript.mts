@@ -175,7 +175,10 @@ function isJestChain(node: Node, chains: Map<number, boolean>): boolean {
   return answer;
 }
 
-/** The literals a `@Component(…)` decorator names its template and stylesheets with: `templateUrl` and `styleUrl`, and each entry of a `styleUrls` array, among the keys of the first argument itself. The decorator is known by the name of the call alone, so Stencil's counts as Angular's does. */
+// The nodes a decorator of a class stands in: the class, or the `export` it is written before. In a class the reader could not read whole it stands in an ERROR node.
+const HOLDS_CLASS_DECORATOR = new Set(['class_declaration', 'abstract_class_declaration', 'class', 'export_statement', 'ERROR']);
+
+/** The literals a `@Component(…)` decorator of a class names its template and stylesheets with: `templateUrl` and `styleUrl`, and each entry of a `styleUrls` array, among the keys of the first argument itself. The decorator is known by the name of the call alone, so Stencil's counts as Angular's does. */
 function componentFiles(decorator: Node): Node[] {
   const call = decorator.namedChildren.find((c) => c !== null && c.type !== 'comment');
   if (call === null || call === undefined || call.type !== 'call_expression') return [];
@@ -429,7 +432,7 @@ function uses(file: ParsedFile): DetectedDep[] {
 
   // Whether a node lies in a type, carried down the walk: an import('x') there is an import type, which TypeScript resolves by the format of its file as an import statement is, not a dynamic import() call.
   const typeSide = new Set<number>();
-  walkScoped(file.tree.rootNode, false, (node, inheritedInType) => {
+  walkScoped(file.tree.rootNode, false, (node, inheritedInType, parent) => {
     const inType = inheritedInType || typeSide.has(node.id);
     if (TYPE_ON_THE_RIGHT.has(node.type)) for (const c of node.namedChildren.slice(1)) if (c !== null) typeSide.add(c.id);
     for (const call of misreadImportTypes(node)) typeSide.add(call.id);
@@ -496,7 +499,7 @@ function uses(file: ParsedFile): DetectedDep[] {
       }
       case 'decorator': {
         // Angular reads the file at the address, from the folder of the component, and tries no ending: the call form of `new URL`, which resolves the same way.
-        for (const literal of componentFiles(node)) emit(relativeAddress(specifierFromCallArg(literal)), literal, 'new-url');
+        if (HOLDS_CLASS_DECORATOR.has(parent()?.type ?? '')) for (const literal of componentFiles(node)) emit(relativeAddress(specifierFromCallArg(literal)), literal, 'new-url');
         break;
       }
       default:
@@ -553,7 +556,7 @@ export const typescriptExtractor: DependencyExtractor = {
   // import(), `import type = require`) and a module augmentation names its module.
   // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
   // `new URL(…, import.meta.url)`; ERROR-region recovery.
-  // rev 13: `templateUrl`, `styleUrl` and the strings of `styleUrls` of a `@Component(…)` decorator give uses with the call form `new-url`.
+  // rev 13: `templateUrl`, `styleUrl` and the strings of `styleUrls` of a `@Component(…)` decorator of a class give uses with the call form `new-url`.
   // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use; any other specifier written with an escape is its whole value.
   // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
   // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.
