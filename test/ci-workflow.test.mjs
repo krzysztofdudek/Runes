@@ -113,8 +113,25 @@ test('without options the suite runs every file it finds, one that fails turns t
     assert.match(red.stdout, /ran later/);
     assert.equal(run('--test-reporter=dot').status, 1, 'with options too');
     write(3, '');
-    writeFileSync(file(4), 'process.exit(3);');
-    assert.equal(run().status, 1, 'a file that dies turns the run red');
+    for (const [body, what] of [
+      ['process.exit(3);', 'a file that dies'],
+      ["process.kill(process.pid, 'SIGKILL');", 'a file killed by a signal'],
+      ["throw new Error('load');", 'a file that throws while loading'],
+      ['export {};', 'a file with no test in it'],
+      ["import { describe } from 'node:test'; describe('nothing', () => {});", 'a file of empty suites'],
+    ]) {
+      writeFileSync(file(4), body);
+      assert.equal(run().status, 1, `${what} turns the run red`);
+    }
+    write(4, '');
+    writeFileSync(path.join(dir, 'node_modules', '.cache', 'runes', 'test-times.json'), 'null');
+    const damaged = run();
+    assert.equal(damaged.status, 0, `damaged times change the order alone\n${damaged.stdout}${damaged.stderr}`);
+    writeFileSync(file(4), "import test from 'node:test'; test('never ends', () => new Promise(() => setInterval(() => {}, 100)));");
+    env.RUNES_TEST_HUNG_MS = '10000';
+    const hung = run();
+    assert.equal(hung.status, 1, 'a file that never ends turns the run red');
+    assert.match(hung.stderr, /did not end\. Unfinished: .*test\/file-4\.test\.mjs/);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -63,8 +63,9 @@ describe('a node with very many children is read in time linear in their number'
     assert.deepEqual(declarations[count - 1], { symbolKey: `handler_${count - 1}`, line: 3 * count - 1 });
   });
 
-  it('a Ruby file of 40 000 top-level constant references gives each its edge', async () => {
-    const count = 40_000;
+  // The count is what makes a comparison of every reference with every other one show: at 40 000 it stayed under the limit beside the linear work.
+  it('a Ruby file of 160 000 top-level constant references gives each its edge', async () => {
+    const count = 160_000;
     const make = (scale) => {
       let code = '';
       for (let i = 0; i < count * scale; i++) code += `Billing::Invoice${i}.post\n`;
