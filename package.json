@@ -50,6 +50,8 @@
     "grammars/built",
     "skills",
     "docs/api.md",
+    "docs/architecture.md",
+    "docs/languages",
     "CHANGELOG.md"
   ],
   "sideEffects": false,
