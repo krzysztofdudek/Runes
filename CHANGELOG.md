@@ -6,6 +6,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Before you upgrade
 
+- **A misspelt language is an error.** `parseFile(path, text, 'bahs')` and `withParsedFile` read the file by its ending and said nothing. They now reject with the code `EUNKNOWNLANGUAGE`. This reaches you if you pass a language that is not in the language table of your parser host, such as a name your user typed. Pass an id of that table, or no language.
 - **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath` or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
 - **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
 - **Imports such as `node:fs`, `bun:test` or `https://…` are uses now.** 1.2.0 gave none; each answers `outside` in `classifyUse`, so a count or a list of the uses that leave the repository grows a lot.

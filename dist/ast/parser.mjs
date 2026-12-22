@@ -39,7 +39,7 @@ export function createParserHost(options) {
         const id = extToLanguage.get(extension.toLowerCase());
         return id !== undefined && Object.hasOwn(languages, id) ? languages[id]?.wasmFile : undefined;
     };
-    const primaryExtension = (language) => (Object.hasOwn(languages, language) ? languages[language]?.extensions[0] : undefined);
+    const rowOf = (language) => (Object.hasOwn(languages, language) ? languages[language] : undefined);
     let initPromise = null;
     let initialized = false;
     const langCache = new Map();
@@ -130,9 +130,8 @@ export function createParserHost(options) {
         return parser;
     };
     const loadedLanguages = new Map();
-    const parserFor = async (extension) => {
+    const parserFor = async (wasmFile, extension) => {
         await init();
-        const wasmFile = grammarFor(extension);
         if (wasmFile === undefined)
             throw new Error(`no parser for extension '${extension}'`);
         const lang = await loadLanguage(wasmFile);
@@ -148,7 +147,7 @@ export function createParserHost(options) {
     };
     const getParser = async (extension) => {
         try {
-            return await parserFor(extension);
+            return await parserFor(grammarFor(extension), extension);
         }
         catch (error) {
             failOnAbort(extension, error, 'getting the parser for');
@@ -170,7 +169,14 @@ export function createParserHost(options) {
     const parseFile = async (filePath, content, language, options) => {
         if (typeof language === 'object' && language !== null)
             throw new TypeError(`parseFile of ${filePath}: the language is a string, null or undefined, and the options go after it`);
-        const ext = (language !== undefined ? primaryExtension(language) : undefined) ?? grammarExtensionForPath(filePath);
+        const given = language ?? undefined;
+        const row = given === undefined ? undefined : rowOf(given);
+        if (given !== undefined && row === undefined) {
+            failIfAborted(filePath);
+            throw Object.assign(new Error(`cannot parse ${filePath}: the language table holds no language '${given}'`), { code: 'EUNKNOWNLANGUAGE' });
+        }
+        const ext = grammarExtensionForPath(filePath);
+        const wasmFile = row === undefined ? grammarFor(ext) : row.wasmFile;
         const progress = options?.progressCallback;
         let stop;
         const run = (parser) => {
@@ -198,7 +204,7 @@ export function createParserHost(options) {
         };
         let tree;
         try {
-            const first = await parserFor(ext);
+            const first = await parserFor(wasmFile, ext);
             // A grammar's external scanner can trap on one pathological input (tree-sitter-ruby on a heredoc delimiter of 256+ characters). The trap leaves that parser unusable while a fresh parser over the same language parses normally, so a throwing parse drops its parser from the cache and retries once on a private fresh parser, made from the language already loaded. The retry follows the trap with no wait, so no other call runs between them. The poisoned parser is not freed: a concurrent caller may still hold it and would hit freed memory instead of a clean throw.
             try {
                 tree = run(first);
@@ -212,7 +218,7 @@ export function createParserHost(options) {
                     if (cached === first)
                         parserCache.delete(key);
                 dropped.push(first);
-                const fresh = makeParser(loadedLanguages.get(grammarFor(ext)));
+                const fresh = makeParser(loadedLanguages.get(wasmFile));
                 try {
                     tree = run(fresh);
                 }
@@ -241,25 +247,30 @@ export function createParserHost(options) {
             throw new Error(`tree-sitter failed to parse file: ${filePath}`);
         return tree;
     };
-    const grammarWasmHash = (extension) => {
-        const cached = wasmHashCache.get(extension);
-        if (cached !== undefined)
-            return cached;
+    const wasmHash = (wasmFile) => {
+        let hash = wasmHashCache.get(wasmFile);
+        if (hash === undefined) {
+            hash = fileSha256(resolveWasm(wasmFile));
+            wasmHashCache.set(wasmFile, hash);
+        }
+        return hash;
+    };
+    const digestOf = (wasmFile) => {
+        let digest = digestCache.get(wasmFile);
+        if (digest === undefined) {
+            digest = createHash('sha256').update(`web-tree-sitter:${runtimeIdentity()}\ngrammar:${wasmHash(wasmFile)}`).digest('hex');
+            digestCache.set(wasmFile, digest);
+        }
+        return digest;
+    };
+    const wasmFileOf = (extension) => {
         const wasmFile = grammarFor(extension);
         if (wasmFile === undefined)
             throw new Error(`no grammar for extension '${extension}'`);
-        const hash = fileSha256(resolveWasm(wasmFile));
-        wasmHashCache.set(extension, hash);
-        return hash;
+        return wasmFile;
     };
-    const grammarDigest = (extension) => {
-        const cached = digestCache.get(extension);
-        if (cached !== undefined)
-            return cached;
-        const digest = createHash('sha256').update(`web-tree-sitter:${runtimeIdentity()}\ngrammar:${grammarWasmHash(extension)}`).digest('hex');
-        digestCache.set(extension, digest);
-        return digest;
-    };
+    const grammarWasmHash = (extension) => wasmHash(wasmFileOf(extension));
+    const grammarDigest = (extension) => digestOf(wasmFileOf(extension));
     return {
         runtimeIdentity,
         getParser,
@@ -296,8 +307,8 @@ export function createParserHost(options) {
         grammarWasmHash,
         grammarDigest,
         grammarDigestForLanguage(languageId) {
-            const ext = primaryExtension(languageId);
-            return ext === undefined ? undefined : grammarDigest(ext);
+            const row = rowOf(languageId);
+            return row === undefined ? undefined : digestOf(row.wasmFile);
         },
     };
 }
