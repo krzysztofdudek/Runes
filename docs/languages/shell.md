@@ -1,0 +1,209 @@
+# Shell scripts
+
+**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.sh` and reads no use from it. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
+
+What Runes reads in a shell script, which file each path leads to, and what a consumer does to get it.
+
+A shell counts a path from the folder somebody stands in when they start the script. The script does not say which folder that is. So Runes asks another question: **how many files of the whole project can this path mean?** One file gives an edge. Several files, or none, and Runes says that it does not know.
+
+The counts on this page come from a trial of these rules on 34 public projects, 17 861 scripts, among them Kubernetes, the Linux kernel, Kibana, git and OpenZFS:
+
+| | Uses | One file | Several | Not known | Outside |
+|---|---|---|---|---|---|
+| `source` and `.` | 9949 | 82% | 4 uses | 17% | 1% |
+| `load` of bats | 647 | 90% | none | 10% | none |
+| programs and scripts that a script runs | 5435 | 41% | 2 uses | 58% | 1% |
+
+The trial ran with two rules that have changed since, so the shares of one file and of several in the rows of `source` and of runs no longer hold. A name alone, or a path with a folder, that several files fit got one of them when that one lay beside the script or at the root. Such a use answers `ambiguous` now: 658 uses with a name alone and 3 with a folder, counted over these 34 projects and 14 more. Runs of `ruby`, `perl` and `php` were uses then: one use in those 48 projects, a Perl one. The rows have not been counted again. The row of `load` holds.
+
+Most of what is not known does not lie in the project: `./configure`, a program the script has just built, a file in a temporary folder. 105 of the answers the rules guess at were read by eye, 59 of `source` and 46 of runs. One was wrong, and four named the script itself, which steps 3 and 4 now refuse.
+
+## The languages
+
+| | bash | zsh |
+|---|---|---|
+| id | `bash` | `zsh` |
+| endings | `.sh`, `.bash`, `.bats`, `.ksh`, `.command`, `.ebuild`, `.eclass` | `.zsh`, `.zsh-theme` |
+| whole names, with or without the dot in front | `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.bash_aliases`, `.bash_functions`, `.profile`, `.kshrc`, `.xinitrc`, `.xsession` | `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout` |
+| whole names, as they stand | `.envrc`, `PKGBUILD`, `APKBUILD` | |
+| display name | Bash | Zsh |
+| grammar file | `tree-sitter-bash.wasm` | the same |
+| comment node | `comment` | `comment` |
+| comment mark | `#` | `#` |
+
+`bash` stands for the whole family of `sh`, `dash`, `ksh` and bats. The ending `.sh` does not say which shell runs the file, and all of them give the same tree. `zsh` has an id of its own because the grammar does not know much of its syntax: 247 of 601 zsh files give a tree with errors.
+
+**Runes never reads the first line of a file to find its language.** One script in three has no ending. A consumer whose user names the language of such a file passes it on: see [What a consumer does](#what-a-consumer-does).
+
+### The grammar
+
+The pin is the npm package `@willbooster/tree-sitter-bash` 2.1.9 (its source is the commit `d60ac397733811881a47e96fb72485268126ceff`), taken as it is, without a patch: 1 105 746 bytes, 137 KB packed. The licence is MIT, `Copyright (c) 2017 Max Brunsfeld`; the notice goes where the notices of all grammars go.
+
+It takes the place of `tree-sitter-bash` 0.25.1, which loses commands and does not say so. The judge was bash 5.3, changed to print each command its own parser found in 5288 files:
+
+| | `tree-sitter-bash` 0.25.1 | this one |
+|---|---|---|
+| files read without an error that lost a command | 461 | 0 |
+| errors in files that bash accepts | 110 | 8 |
+| 16 KB of `)` or `\|` | more than 1.5 s | 0.13 s |
+
+The known gap is a base glued to an expansion, `$((0x${a}))` and `$((8#$(b)))`. It gives an error.
+
+### What a rule meets in the tree
+
+A rule or a tool that read the old trees of `bash` meets other names:
+
+| Written | Old tree | New tree |
+|---|---|---|
+| `a=1` alone | `variable_assignment` | a `command` without a `name`, with the assignment in its field `assignment` |
+| `a=1 b=2` | `variable_assignments` | one `command` with two fields `assignment` |
+| `[ -f x ]` | `test_command` | a `command` named `[`. `test_command` stays for `[[ … ]]` |
+| `((a++))` | `compound_statement` | `arithmetic_command` |
+| `time a`, `coproc a` | a `command` named `time` or `coproc` | `timed_command`, `coproc_command` |
+| `unset a` | `unset_command` | a `command` named `unset` |
+| `{1..3}` | `brace_expression` | a `word` |
+| `a <<E` | `heredoc_body` inside the `redirected_statement` | `heredoc_body` beside the command |
+| `a) b;;` | the pattern in the field `value` | the pattern in the field `pattern` |
+
+- A `command` can have no name, so a rule asks for the name before it reads it.
+- `@test "x" {` of bats is a command named `@test`, and the closing `}` is another command. What stands between them is on the same level.
+- `\r` shows as bash sees it. A script with Windows line ends gives an error where it has an `if` or a loop, and bash refuses it there too. The byte order mark leaves no trace in the tree.
+- A missing `fi` or `done` turns the whole file into one `ERROR`. The commands are still in it.
+
+## What is a use
+
+The line of a use is the line its path starts on. The kind is `'import'`.
+
+| Written | What it means |
+|---|---|
+| `source x`, `. x` | the first argument is the file, the rest are its arguments. `--` before it is skipped |
+| `load x` in a `.bats` or `.bash` file | bats: `x.bash`, then `x` |
+| `# shellcheck source=x` above a `source` | the author names the file. It goes first, and the path in the command after it. `/dev/null` names nothing, and Runes reads the command as if the line were not there |
+| `./x`, `a/x`, `"$D/x"` as a command | a program or a script of the project, in any language |
+| `bash x`, also with `sh`, `dash`, `ash`, `ksh`, `mksh`, `zsh` | the first argument that is no option |
+| `python x.py`, `node x.mjs` | the first argument that is no option, when it ends as a file of that language does |
+| `install=x` in a `PKGBUILD` | the script of the package, beside the `PKGBUILD` |
+
+Words that run another command do not hide it: `builtin`, `command`, `exec`, `sudo`, `env`, `time`, `timeout`, `nohup`, `nice`, `xargs`, and `run` in bats. Neither does the folder of a system program, `/usr/bin/env bash x`.
+
+A use stands wherever the shell runs it: in a condition, a loop, a function, brackets, `$( … )`, and in a here-document whose mark has no quotes.
+
+**No use at all:**
+
+- **A command by its name alone,** `grep` or `x.sh`: the shell looks in `PATH`. A program by its full path, `/usr/bin/x` or `~/bin/x`, is a program of the machine in the same way.
+- **A command that is only a variable,** `$CC`: most of them are programs.
+- **Code in a string:** `eval "…"`, `bash -c "…"`, `trap "…"`, `ssh h "…"`, `python -c`, `python -m`.
+- **Data:** `cat x`, `cp x y`, `[ -f x ]`, `awk -f x`, `docker build -f x`, `make -C x`, `source <(x)`.
+- **Text:** a comment, a string, a here-document whose mark has quotes.
+- `source`, `.` or `load` in a file that defines a function of that name.
+- **Names:** a function, a variable, an alias, `autoload` of zsh. The script does not say which file they come from.
+
+## Where a path starts
+
+Before Runes looks for a file it works out where the path starts, from the text of the script alone.
+
+| Start | Written | `callForm` | `specifier` |
+|---|---|---|---|
+| the folder of the script | `$(dirname "$0")`, `${0%/*}`, the same with `${BASH_SOURCE[0]}`, `$BASH_SOURCE`, `${BASH_SOURCE[0]:-$0}`, `$BATS_TEST_DIRNAME` and `load` in a `.bats` file and in `setup_suite.bash`; zsh `${0:h}`, `${0:a:h}`, `${0:A:h}`; `install=` | `'script-file'` | the path from that folder, `../lib/x.sh` |
+| the root of the repository | `$(git rev-parse --show-toplevel)` | `'script-root'` | the path from the root |
+| the folder the shell stands in | `./x`, `../x`, `a/x`, `x`, `$PWD/x`, `$(pwd)/x`; a ShellCheck line | `'script-process'` | the path from there |
+| a variable with an unknown value | `$ROOT/lib/x.sh`, `${D:-…}/lib/x.sh`; `load ../lib/x` in any other `.bash` file | `'script-part'` | what is left after the unknown start, `lib/x.sh` |
+| nothing to go by | `$f`, `$D/x.sh`, `$(brew --prefix)/lib/x.sh`, `lib/*.sh`, `lib/{a,b}.sh`, `source -p` | `'computed'` | as it is written |
+
+A path that starts with `/`, `~` or `$HOME` is `'script-process'` and keeps that start: `~/x`. A tilde in quotes is a plain character: `./~/x`.
+
+bats counts `load` and `$BATS_TEST_DIRNAME` from the folder of the test, also inside a helper that lies elsewhere. So in a helper the start is not known: `load ../lib/x` leads to a file when one file of the project fits, `load x` alone is `unfollowed`, and `$BATS_TEST_DIRNAME` is an unknown variable. `setup_suite.bash` runs for the folder it lies in, so there both are known. No `cd` moves a `load`.
+
+`'script-part'` needs a folder and a name. After an unknown start `..` goes away with what stands before it, so `$ROOT/../lib/x.sh` is `lib/x.sh` too.
+
+**The commands Runes works out:** `dirname`, `realpath`, `readlink -f`, `cd … && pwd`, `echo`, one inside the other, with `$( … )` or backquotes, with `--` or without. Symbolic links are not followed. `${x%/}` and `${x:?…}` are `x`. Every other expansion has an unknown value.
+
+In zsh `$0` inside a function is the name of the function, so there it is unknown.
+
+What another program prints is nothing to go by, also when a variable carries it. `brew --prefix`, `nix-build` and `bazel info` name folders outside the project: of 63 such paths in the trial, one led to a file of the project.
+
+**A variable** has the value the script gave it last, read from top to bottom.
+
+- What a branch, a loop, the right side of `||`, or of `&&` after a test, gives it holds inside. After that the value is unknown. So `[ -n "$X" ] && D=/opt` makes `D` unknown for the lines below.
+- A name that a loop gives a value is unknown from the start of the loop: its second round begins with what the first one left. The folder is unknown there in the same way when the loop moves it.
+- What brackets, `$( … )` or a pipe give it is gone after them.
+- A test of bats, from `@test` to its `}`, runs as a process of its own, once the top level of the file has run. It reads what a function reads, and what it sets, or a folder it moves to, is gone after its `}`. In the tree its commands stand on the level of the file, so the reader has to look for the two words.
+- A function reads the value of a name the top level of the file gives one value, and then its own. When the top level gives a name several values, a function does not know which one holds when it is called. A name that a function sets without `local` is unknown everywhere else.
+- `read`, `for`, `getopts`, `printf -v`, `mapfile`, `unset`, `+=` and an array make the name unknown in the whole file.
+
+**`cd` moves the folder** for what comes after it, by the same rules:
+
+- `cd ..` moves it by that path. `cd "$(dirname "$0")/.."` makes it known. `cd "$X"` makes it unknown, and `cd "$X/t"` followed by `./a.sh` reads as `t/a.sh` after an unknown start.
+- `pushd` and `popd` do the same and go back.
+- `cd a || exit` counts as done. A `cd` in a branch, a loop or after a test makes the folder unknown below it. A test is every command before `&&` but an assignment, `cd`, `pushd`, `popd`, `mkdir`, `pwd`, `export`, `source`, `.`, `echo`, `printf`, `true` and `:`. So `mkdir -p x && cd x` moves the folder, and `grep -q x f && cd ..` makes it unknown. The same list decides what a variable is worth after `&&`.
+- A function starts in the folder the script starts in, as long as the top level of the file never moves it. When it does, the folder is unknown at the start of a function, and of a test of bats.
+
+## Which file a path names
+
+The first step that answers ends the search. A file is found only under the exact case of its name, a folder is never a target, and no ending is added but bats' `.bash`. The target needs no grammar: any file the `FileView` lists can be one.
+
+1. **Outside.** A path that starts with `/` or `~`, or a path with a known start (`'script-file'`, `'script-root'`) that climbs out of the repository: `outside`. `../lib/x.sh` from an unknown folder is not outside: steps 3 and 4 read it.
+2. **The start is known** (`'script-file'`, `'script-root'`): that very file, also when it is the script itself. When it is not there, `unfollowed`, and the search does not go on. The file is made by a build, or lies outside git.
+3. **One file in the project.** The path has a folder and a name, and exactly one file of the project ends in them: that file. Whoever starts the script from whatever folder, the shell can read no other file of the project. A path that starts with `../` is compared without it, so `../x.sh` is a name alone. When that file is the script itself, `unfollowed`.
+4. **A name alone, in one of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `../` the path starts with, its own or that of a `cd ..` before it. So `../x.sh` in `app/a.sh` is `x.sh` at the root. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens. **This step holds only while the project has one file of that name**, the script itself counted; with more, step 5 answers.
+5. **Several files** end in a path with a folder, or have the name of a name alone for `'script-process'`: `ambiguous`, with all of them. A path with a folder does not prefer the file beside the script.
+6. **Nothing found:** `unfollowed`. A name alone after an unknown start ends here, however many files have it.
+
+| In `app/a.sh` | The project holds | Answer |
+|---|---|---|
+| `. "$(dirname "$0")/../lib/x.sh"` | `lib/x.sh`, `two/lib/x.sh` | `lib/x.sh`, step 2 |
+| `. "$ROOT/lib/x.sh"` | `lib/x.sh`, `tools/x.sh` | `lib/x.sh`, step 3 |
+| `. "$ROOT/lib/x.sh"` | `one/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
+| `. ./lib/x.sh` | `app/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
+| `. common.sh` | `app/common.sh` | `app/common.sh`, step 4 |
+| `. common.sh` | `app/common.sh`, `two/common.sh` | `ambiguous`, step 5 |
+| `. "$TMP/common.sh"` | `app/common.sh` | `unfollowed`: a name alone after an unknown start |
+| `./configure` | `third/configure` | `unfollowed`: a name alone is looked for in the two places and nowhere else |
+
+**Which files count.** Every file the `FileView` lists counts, vendored and generated ones too, whatever the language: a second file of the same ending makes the answer `ambiguous`. Files the consumer excludes (`isExcluded`) do not count, as in every other language, and neither does anything under `.git` or `node_modules`. Without a `FileView` Runes reads the disk, and build output on it counts as well. So a consumer that wants the same answer on every machine passes a view.
+
+**Known limits.** Steps 3 and 4 judge by what lies in the project. The edge is wrong when the script reads something from outside the project, or a file made while it runs, and the project holds a file that ends the same way. The one wrong answer of the trial is of this kind: a test of Bazel runs `../../bin/bazel`, a stand-in it has just made, and the project holds a `bin/bazel`. The research found the same in its 122 projects: of 122 variables read by eye, none of the 63 with a folder and a name was wrong, and 5 of the 59 with a name alone were.
+
+The edge is wrong in two more cases. The shell reads a file that does not count, one the consumer excludes or one under `node_modules`, and another file of the project ends the same way. Or the path goes through a symbolic link to a folder, which Runes does not follow: `. ./link/x.sh` leads to `other/link/x.sh` when that is the only file that ends so, and `link/../x.sh` is read as `x.sh`.
+
+Three more places where the text of one script is not enough:
+
+- `$0` is the script somebody started. In a file that another script reads with `source`, it names the folder of that other script. Runes takes the folder of the file itself.
+- A file read with `source` may set the same variable or move the folder. Runes does not follow what it does.
+- A function of the script may move the folder for its caller, and `setup` of bats does it for every test. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
+
+## What a consumer does
+
+| To get | Do |
+|---|---|
+| any tree of a script | ship the grammar `bash`; `zsh` uses the same file. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first script until it does** |
+| edges | parse the script as any language; nothing else to call |
+| scripts without a telling name | let your user name the language and pass the id on: `parseFile(path, text, 'bash')`, then `extractorForLanguage('bash')` and the same id to the resolver. Do not ask `getLanguageForExtension`, `grammarExtensionForPath` or `relationLanguageForPath` about such a file: they know the path alone |
+| an error for a misspelt language | nothing: `parseFile` and `withParsedFile` reject an id that is not in the language table, with the `code` `EUNKNOWNLANGUAGE` |
+
+A script declares no keys, so nothing has to be read before it. A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` on: without it Runes cannot tell where a path starts, and answers `unfollowed`.
+
+`specifier` is the path from its start and not always what the script wrote: `./x.sh` after `cd ..` is `../x.sh`, and `"$ROOT/lib/x.sh"` is `lib/x.sh`. A message that shows it names the line too.
+
+**A misspelt language.** Runes 1.2.0 reads `deploy.json` as JSON when it is asked for `'bahs'`, and for a file without an ending it complains about the ending. Now a given id is taken at its word: the grammar of that language, or the error. `undefined` and `null` still mean "go by the path".
+
+**Cost,** measured on one core. The 299 scripts of Kubernetes take 3.6 s, the start of the program included; `acme.sh`, the longest script at 337 KB, takes 0.3 to 0.8 s. The list of files by name is made once for a pass, when the first path asks for it: 0.26 s for the 142 675 files of Kibana in a listed view, 0.09 s for the 98 111 of Linux. From a disk it costs a read of every folder, 4 s for 4259 folders on a busy machine.
+
+## Left out
+
+| What | Why |
+|---|---|
+| the language from the first line, `#!/bin/bash` | the owner's decision: the user names it |
+| `.install`, `.cgi`, `.fcgi`, `.tool`, `.trigger`, `.sh.in`, `gradlew`, `mvnw`, `configure`, git hooks | the name does not tell the language, or a tool writes the file. In Drupal `.install` is PHP. A consumer names the language where it knows it |
+| fish, csh, PowerShell | other languages. This grammar gives errors or made-up commands for them |
+| a better grammar for zsh | the one that is maintained, `georgeharker/tree-sitter-zsh`, ends the Node process with an out-of-memory error, 6 times out of 6 |
+| functions and variables of another file | the last definition wins, and a name can be a program too. Runes would first have to know which files are loaded |
+| code after an `exit` at the top level, and in `if false` | read like any other code. The trial holds four `if false` and a dozen such `exit`, and no answer changes when Runes passes over what follows. One of them is `git-gui.sh`, which goes on in Tcl |
+| `source=(…)` and `changelog=` of a `PKGBUILD` | patches and data, as for `cp` |
+| `bats_load_library`, `autoload` of zsh, `FPATH` of ksh | a name looked up in folders that the environment lists. In the sample only bats' own tests write the first one |
+| `source_env` and `source_up` of direnv | nobody in the sample writes them |
+| `source-path=` and `.shellcheckrc` of ShellCheck | one file that fits is found by steps 3 and 4 without them, and among several Runes does not choose by a folder |
+| runs of `ruby`, `perl` and `php` | one edge in 48 projects |
+| scripts named in `package.json`, a `Makefile`, a `Dockerfile` or a workflow | uses written in other languages. Each needs a reader that takes the script out of the text |
+| a script inside a string or a here-document | it can be put together from variables, and it often runs on another machine |
+| a list of variables and their folders from the consumer | step 3 answers most of them |
