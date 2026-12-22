@@ -1227,7 +1227,9 @@ export function makeTsResolveDeps(source, isExcluded, report) {
                     return 'unknown';
                 merged.baseUrl = base;
             }
-            if (options !== undefined && options.paths !== undefined) {
+            if (options?.paths === null)
+                merged.paths = undefined;
+            else if (options !== undefined && options.paths !== undefined) {
                 if (!isRecord(options.paths))
                     return 'unknown';
                 const map = {};

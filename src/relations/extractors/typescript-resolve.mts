@@ -1256,7 +1256,8 @@ export function makeTsResolveDeps(
         if (base === undefined) return 'unknown';
         merged.baseUrl = base;
       }
-      if (options !== undefined && options.paths !== undefined) {
+      if (options?.paths === null) merged.paths = undefined;
+      else if (options !== undefined && options.paths !== undefined) {
         if (!isRecord(options.paths)) return 'unknown';
         const map: Record<string, string[]> = {};
         for (const [k, v] of Object.entries(options.paths)) {

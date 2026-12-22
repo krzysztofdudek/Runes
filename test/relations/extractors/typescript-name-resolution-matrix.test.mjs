@@ -230,5 +230,6 @@ describe('MATRIX — a file whose lines end with a lone CR reports the line an e
   it('typescript-root-dirs-trailing-slash-edge', () => runCase('typescript-root-dirs-trailing-slash-edge'));
   it('typescript-module-suffixes-package-exports-edge', () => runCase('typescript-module-suffixes-package-exports-edge'));
   it('typescript-tsconfig-null-unsets-option-edge', () => runCase('typescript-tsconfig-null-unsets-option-edge'));
+  it('typescript-tsconfig-null-unsets-paths-edge', () => runCase('typescript-tsconfig-null-unsets-paths-edge'));
   it('typescript-require-json-in-mjs-edge', () => runCase('typescript-require-json-in-mjs-edge'));
 });
