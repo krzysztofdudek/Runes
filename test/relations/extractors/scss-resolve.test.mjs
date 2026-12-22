@@ -52,6 +52,9 @@ rows('what is written', [
   ['a.css', ['a.css.scss'], unfollowed],
   ['a.css.scss', ['a.css.scss'], file('d/a.css.scss')],
   ['a.scss', ['a.scss/_index.scss'], unfollowed],
+  ['a.scss/', ['a.scss/_index.scss'], unfollowed],
+  ['a/', ['a/_.scss', 'a/_index.scss'], file('d/a/_.scss')],
+  ['.css', ['.css.scss', '.css', '_.css'], file('d/.css.scss')],
   ['A', ['a.scss'], unfollowed],
   ['a', ['A.scss'], unfollowed],
 ]);

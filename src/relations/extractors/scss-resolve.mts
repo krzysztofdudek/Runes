@@ -5,7 +5,8 @@ import type { StyleResolveDeps } from './css-resolve.mjs';
 import type { StyleAnswer, StyleUse } from './types.mjs';
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-const ENDING = /\.(?:scss|sass|css)$/;
+/** A name that is nothing but `.css` has no ending. */
+const ENDING = /(?<=[^/])\.(?:scss|sass|css)$/;
 const UNFOLLOWED = { miss: 'unfollowed' } as const;
 const OUTSIDE = { miss: 'outside' } as const;
 
@@ -39,14 +40,14 @@ function first(files: FileSource, candidates: string[][]): StyleAnswer {
 }
 
 /**
- * The file Sass takes at one place of the repository, `''` the root. `folderOnly`: the address names a folder, as `..` and `a/` do. `importOnly`: the load is an `@import`, which asks for the `.import` files first. undefined: nothing is there.
+ * The file Sass takes at one place of the repository, `''` the root. `folderOnly`: the address names a folder, as `..` and `a/` do; a file with no name but `_`, `a/_.scss`, comes before its index. `importOnly`: the load is an `@import`, which asks for the `.import` files first. undefined: nothing is there.
  */
 export function lookupSass(files: FileSource, place: string, folderOnly: boolean, importOnly: boolean): StyleAnswer {
   const ending = ENDING.exec(place)?.[0] ?? '';
-  if (!folderOnly) {
-    const found = first(files, groups(place, ending, importOnly));
-    if (found !== undefined || ending !== '') return found;
-  }
+  // Sass sees the ending of `a.scss/` too, and then looks for no index.
+  if (folderOnly && ending !== '') return undefined;
+  const found = first(files, groups(folderOnly && place !== '' ? `${place}/` : place, ending, importOnly));
+  if (found !== undefined || ending !== '') return found;
   return first(files, groups(joinRel(place, 'index'), '', importOnly));
 }
 
