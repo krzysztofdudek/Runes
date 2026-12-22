@@ -58,7 +58,7 @@ describe('typescript extractor — the files an Angular component names', () => 
 
   it('says nothing of a value it cannot read, of a key elsewhere than in the first argument, or of an address that is no path', async () => {
     for (const object of [
-      `{ templateUrl: url }`, `{ templateUrl: 'a' + '.html' }`, `{ styleUrls: 'x.css' }`, `{ styleUrls: { ios: 'x.ios.css' } }`, `{ styleUrl: ['x.css'] }`,
+      `{ templateUrl: url }`, `{ templateUrl: 'a' + '.html' }`, `{ styleUrls: 'x.css' }`, `{ styleUrls: { ios: url, md: ['x.md.css'] } }`, `{ styleUrl: ['x.css'] }`,
       `{ host: { templateUrl: 'x.html' } }`, `{ ['templateUrl']: 'x.html' }`, `{}, { templateUrl: 'x.html' }`, `options`,
       `{ templateUrl: '' }`, `{ templateUrl: 'https://x.dev/a.html' }`, `{ templateUrl: '//x.dev/a.html' }`, `{ templateUrl: '#a' }`, `{ template: '<p></p>', styles: ['p {}'] }`,
     ]) expect(await named(component(object))).toEqual([]);

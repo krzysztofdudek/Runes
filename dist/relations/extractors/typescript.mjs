@@ -119,7 +119,7 @@ function isJestChain(node, chains) {
 }
 // The nodes a decorator of a class stands in: the class, or the `export` it is written before. In a class the reader could not read whole it stands in an ERROR node.
 const HOLDS_CLASS_DECORATOR = new Set(['class_declaration', 'abstract_class_declaration', 'class', 'export_statement', 'ERROR']);
-/** The literals a `@Component(…)` decorator of a class names its template and stylesheets with: `templateUrl` and `styleUrl`, and each entry of a `styleUrls` array, among the keys of the first argument itself. The decorator is known by the name of the call alone, so Stencil's counts as Angular's does. */
+/** The literals a `@Component(…)` decorator of a class names its template and stylesheets with: `templateUrl` and `styleUrl`, and each entry of a `styleUrls` array or object (Stencil's stylesheet for each platform), among the keys of the first argument itself. The decorator is known by the name of the call alone, so Stencil's counts as Angular's does. */
 function componentFiles(decorator) {
     const call = decorator.namedChildren.find((c) => c !== null && c.type !== 'comment');
     if (call === null || call === undefined || call.type !== 'call_expression')
@@ -144,7 +144,8 @@ function componentFiles(decorator) {
             values.set(name, value);
     }
     const list = values.get('styleUrls');
-    const listed = list?.type === 'array' ? list.namedChildren.filter((c) => c !== null) : [];
+    const entries = list?.type === 'array' || list?.type === 'object' ? list.namedChildren.filter((c) => c !== null) : [];
+    const listed = list?.type === 'object' ? entries.map((c) => c.childForFieldName('value')).filter((c) => c !== null) : entries;
     return [values.get('templateUrl'), values.get('styleUrl'), ...listed].filter((c) => c !== undefined);
 }
 /** A literal that addresses a file from the file that writes it, as the specifier of a `new-url` use: `./` is added where the address starts with neither `.` nor `/`. None for a scheme, `//`, or a query or a fragment alone. */
@@ -529,7 +530,7 @@ export const typescriptExtractor = {
     // import(), `import type = require`) and a module augmentation names its module.
     // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
     // `new URL(…, import.meta.url)`; ERROR-region recovery.
-    // rev 13: `templateUrl`, `styleUrl` and the strings of `styleUrls` of a `@Component(…)` decorator of a class give uses with the call form `new-url`.
+    // rev 13: `templateUrl`, `styleUrl` and the strings of `styleUrls`, an array or an object, of a `@Component(…)` decorator of a class give uses with the call form `new-url`.
     // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use; any other specifier written with an escape is its whole value.
     // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
     // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.

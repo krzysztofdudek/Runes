@@ -1,21 +1,34 @@
 import path from 'node:path';
-export function embeddedViews(_path, _content) {
-    return [];
-}
 const SFC_EXTENSIONS = new Set(['.vue', '.svelte']);
 /** Elements whose content an HTML tokenizer reads as raw text, where a `<!--` is text. */
 const RAW_TEXT_ELEMENTS = new Set(['iframe', 'noembed', 'noframes', 'noscript', 'style', 'textarea', 'title', 'xmp']);
+/** Elements that have no closing tag, so they never hold another element. */
+const VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 /**
- * The `<script>` elements of a component, in document order. The markup is read as an
- * HTML tokenizer reads it: a `<!--` starts a comment only in markup text, so inside an
- * attribute value, a raw-text element, a Svelte `{…}` expression or a script body it is
- * text. A comment is skipped whole, and a `<!--` with no `-->` after it is text too.
+ * The `<script>` elements of a component, and its `<style>` elements, in document order.
+ * The markup is read as an HTML tokenizer reads it: a `<!--` starts a comment only in
+ * markup text, so inside an attribute value, a raw-text element, a Svelte `{…}` expression
+ * or a script body it is text. A comment is skipped whole, and a `<!--` with no `-->`
+ * after it is text too. A script is found wherever it stands. A style is one of the
+ * component's own only where no element and no Svelte block is open around it, since the
+ * compilers of Vue and Svelte take no other for a sheet of the component.
+ *
+ * `forStyles` reads a style as those compilers do: a self-closing one ends at once, and a
+ * `<script>` written inside one is text. The script view reads without it.
  */
-function scriptElements(content, svelte) {
+function scanElements(content, svelte, forStyles = false) {
     const elements = [];
     const scriptOpen = /<script\b([^>]*)>/iy;
     const scriptClose = /<\/script\s*>/gi;
     const tagName = /[A-Za-z][^\s/>]*/y;
+    const openElements = [];
+    const openCount = new Map();
+    const blockOpen = /\{#(?:if|each|await|key|snippet)\b/y;
+    const blockClose = /\{\/(?:if|each|await|key|snippet)\s*\}/y;
+    let blocks = 0;
+    let written = '';
+    let tagStart = 0;
+    let style;
     let i = 0;
     let inTag = false;
     let quote = '';
@@ -29,7 +42,7 @@ function scriptElements(content, svelte) {
     // An opening tag needs a `>` after it, and its attributes reach to the first one, so none can start after the last `>`; trying one there would read to the end of the component every time.
     const lastClose = content.lastIndexOf('>');
     while (i < content.length) {
-        if (content[i] === '<' && i < lastClose) {
+        if (content[i] === '<' && i < lastClose && !(forStyles && style !== undefined)) {
             scriptOpen.lastIndex = i;
             const open = scriptOpen.exec(content);
             if (open !== null) {
@@ -38,7 +51,8 @@ function scriptElements(content, svelte) {
                 const close = scriptClose.exec(content);
                 if (close === null)
                     break;
-                elements.push({ attributes: open[1], tagStart: i, bodyStart, bodyEnd: close.index });
+                elements.push({ name: content.slice(i + 1, i + 7), attributes: open[1], startIndex: i, contentStart: bodyStart, contentEnd: close.index });
+                style = undefined;
                 i = close.index + close[0].length;
                 inTag = false;
                 quote = '';
@@ -50,8 +64,12 @@ function scriptElements(content, svelte) {
         }
         const c = content[i];
         if (raw !== '') {
-            if (c === '<' && content.slice(i + 1, i + 2 + raw.length).toLowerCase() === `/${raw}`)
+            if (c === '<' && content.slice(i + 1, i + 2 + raw.length).toLowerCase() === `/${raw}`) {
+                if (style !== undefined && /[\s/>]/.test(content[i + 2 + raw.length] ?? ''))
+                    elements.push({ ...style, contentEnd: i });
+                style = undefined;
                 raw = '';
+            }
             i++;
         }
         else if (depth > 0) {
@@ -88,7 +106,20 @@ function scriptElements(content, svelte) {
             }
             else if (c === '>') {
                 inTag = false;
-                raw = RAW_TEXT_ELEMENTS.has(name) ? name : '';
+                const selfClosing = before === '/';
+                raw = RAW_TEXT_ELEMENTS.has(name) && !(forStyles && selfClosing && written === 'style') ? name : '';
+                if (written === 'style' && openElements.length === 0 && blocks === 0) {
+                    const attributes = content.slice(tagStart + 1 + written.length, i);
+                    const element = { name: written, attributes, startIndex: tagStart, contentStart: i + 1, contentEnd: i + 1 };
+                    if (selfClosing)
+                        elements.push(element);
+                    else
+                        style = element;
+                }
+                if (!selfClosing && raw === '' && !VOID_ELEMENTS.has(written)) {
+                    openElements.push(written);
+                    openCount.set(written, (openCount.get(written) ?? 0) + 1);
+                }
             }
             i++;
         }
@@ -100,10 +131,28 @@ function scriptElements(content, svelte) {
             i = end === -1 ? i + 4 : end + 3;
         }
         else if (svelte && c === '{') {
+            blockOpen.lastIndex = i;
+            blockClose.lastIndex = i;
+            if (blockOpen.test(content))
+                blocks++;
+            else if (blocks > 0 && blockClose.test(content))
+                blocks--;
             depth = 1;
             i++;
         }
         else {
+            if (c === '<' && content[i + 1] === '/') {
+                tagName.lastIndex = i + 2;
+                const closed = tagName.exec(content)?.[0];
+                // A closing tag closes the elements left open inside its own; one that closes nothing is passed over.
+                if (closed !== undefined && (openCount.get(closed) ?? 0) > 0) {
+                    let popped;
+                    do {
+                        popped = openElements.pop();
+                        openCount.set(popped, openCount.get(popped) - 1);
+                    } while (popped !== closed);
+                }
+            }
             tagName.lastIndex = i + 1;
             const tag = c === '<' ? tagName.exec(content) : null;
             if (tag === null) {
@@ -112,34 +161,99 @@ function scriptElements(content, svelte) {
             else {
                 inTag = true;
                 previous = '';
-                name = tag[0].toLowerCase();
+                written = tag[0];
+                tagStart = i;
+                name = written.toLowerCase();
                 i += 1 + tag[0].length;
             }
         }
     }
     return elements;
 }
+const ATTRIBUTE = /([^\s/>=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+/** The attributes of an element by name, their values as written; the first of two with one name counts. */
+function attributesOf(text) {
+    const attributes = new Map();
+    for (const m of text.matchAll(ATTRIBUTE)) {
+        if (!attributes.has(m[1]))
+            attributes.set(m[1], m[2] ?? m[3] ?? m[4] ?? '');
+    }
+    return attributes;
+}
+/** The `<script>` and `<style>` elements of a text, in its order. Of a component only; the reading of a page is not built yet. `svelte` reads `{…}` as a Svelte expression. */
+export function findElements(content, kind, svelte = false) {
+    if (kind !== 'component')
+        return [];
+    return scanElements(content, svelte, true).map((e) => ({ ...e, attributes: attributesOf(e.attributes) }));
+}
 const SRC_ATTRIBUTE = /(?<=\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 const SRC_RELATIVE = /^\.\.?\/[^"'\\\r\n]*$/;
 // An LF, or a CR that no LF follows: the end of a line, as an editor shows it.
-const LINE_END = /\n|\r(?!\n)/g;
+const LINE_END = /\n|\r(?!\n)/;
 /**
  * The import an element with a relative `src` and no body stands for, as `import "<src>";`.
  * It is written over the element's own tag, and only where it fits on the line the tag
  * starts on: the view must keep every line of the component where it was.
  */
 function srcImport(element, content) {
-    if (content.slice(element.bodyStart, element.bodyEnd).trim() !== '')
-        return undefined;
     const m = SRC_ATTRIBUTE.exec(element.attributes);
-    const src = m?.[1] ?? m?.[2] ?? m?.[3];
+    return overTag(element, content, 'import', m?.[1] ?? m?.[2] ?? m?.[3]);
+}
+function overTag(element, content, keyword, src) {
+    if (content.slice(element.contentStart, element.contentEnd).trim() !== '')
+        return undefined;
     if (src === undefined || !SRC_RELATIVE.test(src))
         return undefined;
-    const text = `import "${src}";`;
-    LINE_END.lastIndex = element.tagStart;
-    const lineEnd = LINE_END.exec(content)?.index ?? content.length;
-    const roomEnd = Math.min(element.bodyStart, lineEnd);
-    return element.tagStart + text.length <= roomEnd ? text : undefined;
+    const text = `${keyword} "${src}";`;
+    // Looked for in the tag alone: a search to the end of the line would read a long line once for every element on it.
+    const tag = content.slice(element.startIndex, element.contentStart);
+    const lineEnd = tag.search(LINE_END);
+    return text.length <= (lineEnd === -1 ? tag.length : lineEnd) ? text : undefined;
+}
+/** The component with every character a space but the line ends. */
+function blank(content) {
+    return content.replace(/[^\n\r]|\r(?=\n)/g, ' ');
+}
+/** The text over its blank: `text` written at `start` in place of as many spaces. */
+function written(blanked, start, text) {
+    return blanked.slice(0, start) + text + blanked.slice(start + text.length);
+}
+const STYLE_LANGUAGES = new Map([[undefined, 'css'], ['css', 'css'], ['postcss', 'css'], ['scss', 'scss']]);
+/** One view for each `<style>` element of a component in a language Runes reads. A `src` with nothing inside stands for the stylesheet it names, as a CSS `@import` written over the element's own tag. */
+function styleViews(filePath, content, svelte) {
+    const views = [];
+    let blanked;
+    for (const element of findElements(content, 'component', svelte)) {
+        if (element.name !== 'style')
+            continue;
+        const language = STYLE_LANGUAGES.get(element.attributes.get('lang'));
+        if (language === undefined)
+            continue;
+        // A preprocessor of Svelte also takes the language from `type`, which is not read, so another type is left alone.
+        const type = element.attributes.get('type');
+        if (svelte && type !== undefined && type !== 'text/css')
+            continue;
+        const src = element.attributes.get('src');
+        if (src === undefined) {
+            blanked ??= blank(content);
+            views.push({ language, parsePath: `${filePath}.${language}`, content: written(blanked, element.contentStart, content.slice(element.contentStart, element.contentEnd)) });
+            continue;
+        }
+        const injected = overTag(element, content, '@import', src);
+        if (injected === undefined)
+            continue;
+        blanked ??= blank(content);
+        views.push({ language: 'css', parsePath: `${filePath}.css`, content: written(blanked, element.startIndex, injected) });
+    }
+    return views;
+}
+/** The views of the pieces of a component Runes can read: the script view `sfcScriptView` gives, when there is one, then one for each `<style>` element in order. Empty for any other file. */
+export function embeddedViews(filePath, content) {
+    const extension = path.posix.extname(filePath).toLowerCase();
+    if (!SFC_EXTENSIONS.has(extension))
+        return [];
+    const script = sfcScriptView(filePath, content);
+    return [...(script === null ? [] : [script]), ...styleViews(filePath, content, extension === '.svelte')];
 }
 /**
  * Vue and Svelte single-file components carry their imports in `<script>` blocks
@@ -155,7 +269,7 @@ function srcImport(element, content) {
 export function sfcScriptView(filePath, content) {
     if (!SFC_EXTENSIONS.has(path.posix.extname(filePath).toLowerCase()))
         return null;
-    const elements = scriptElements(content, path.posix.extname(filePath).toLowerCase() === '.svelte');
+    const elements = scanElements(content, path.posix.extname(filePath).toLowerCase() === '.svelte').filter((e) => e.name.toLowerCase() === 'script');
     if (elements.length === 0)
         return null;
     let language = 'javascript';
@@ -168,14 +282,14 @@ export function sfcScriptView(filePath, content) {
     }
     let view = '';
     let cursor = 0;
-    const blanked = content.replace(/[^\n\r]|\r(?=\n)/g, ' ');
+    const blanked = blank(content);
     for (const element of elements) {
         const injected = srcImport(element, content);
         const head = injected === undefined
-            ? blanked.slice(cursor, element.bodyStart)
-            : blanked.slice(cursor, element.tagStart) + injected + blanked.slice(element.tagStart + injected.length, element.bodyStart);
-        view += head + content.slice(element.bodyStart, element.bodyEnd);
-        cursor = element.bodyEnd;
+            ? blanked.slice(cursor, element.contentStart)
+            : blanked.slice(cursor, element.startIndex) + injected + blanked.slice(element.startIndex + injected.length, element.contentStart);
+        view += head + content.slice(element.contentStart, element.contentEnd);
+        cursor = element.contentEnd;
     }
     view += blanked.slice(cursor);
     const ext = language === 'typescript' ? '.ts' : language === 'tsx' ? '.tsx' : '.js';

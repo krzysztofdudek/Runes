@@ -178,6 +178,7 @@ for (const view of embeddedViews('src/Card.vue', text)) {
 - Each element is a sheet of its own, so an `@import` in the second block does not come after the rules of the first.
 - `<style src="./a.scss">` with nothing inside gives a CSS view that holds `@import "./a.scss";` on the same line: a `src` names its file in full. Only `./` and `../` count, as for a script.
 - A `<style>` in an HTML comment, in the body of a `<script>` or inside the `<template>` of a Vue component gives no view.
+- A style is the component's own only where no element and no Svelte block is open around it, so one in `<svelte:head>`, in a `<div>` or in a custom block of Vue gives no view. Neither does a tag or a `lang` written otherwise than in the lines above (`<Style>`, `lang="SCSS"`), a style nobody closed, a Svelte style with a `type` other than `text/css`, or a `src` beside a `lang` Runes does not read or beside a body.
 
 `sfcScriptView` keeps its name, its answer and its promise. It returns one language, so it could not carry the styles.
 
