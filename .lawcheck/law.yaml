@@ -1,0 +1,188 @@
+lawcheck: 0.1.0
+
+# docs/architecture.md, section "The law", says why each type and rule of this file is there.
+# `node .lawcheck/faults.mjs` plants the mistakes they must catch.
+
+required: ["src/**/*.mts", "{test,scripts,tools}/**/*.mjs"]
+
+rules:
+  no-disk:
+    why: Past the file view, one commit gives other edges on another machine.
+  no-network:
+    why: Runes promises no network outside the grammar recipe.
+  no-program:
+    why: Reading code must start no program.
+  no-tree:
+    why: An answer about a path must be testable without a parser.
+  languages-apart:
+    why: A fix in one language would move the edges of another.
+  resolver-languages:
+    why: A new language would be spread over the resolver.
+  law-in-document:
+    why: Nobody dares to change what nobody explained.
+
+types:
+  version:
+    about: The package version.
+    paths: ["src/version.mts"]
+    rules: [no-network, no-program]
+    may_use: []
+  grammars:
+    about: The language table, the manifest and installed packages.
+    paths: ["src/grammars/*.mts", "!src/grammars/build.mts"]
+    rules: [no-network, no-program]
+    may_use: [grammars, grammar-build, version]
+  grammar-build:
+    about: The recipe that builds the pinned grammars.
+    paths: ["src/grammars/build.mts"]
+    may_use: [grammars]
+  ast:
+    about: The parser host and walks over a tree.
+    paths: ["src/ast/*.mts"]
+    rules: [no-network, no-program]
+    may_use: [ast, grammars, version]
+
+  relations-index:
+    about: The names a consumer imports.
+    paths: ["src/relations/index.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: [version, registry, resolver, path-dispatch, symbol-table, diagnostics, file-source, embedded-views, reader, path-resolver, settings, shared-reading]
+  path-dispatch:
+    about: Sends a path to the resolver of its language.
+    paths: ["src/relations/resolve-path.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: [path-resolver, style-resolver, style-project, shared-reading, repo-layout, symbol-table, file-source, diagnostics]
+  resolver:
+    about: Turns the candidates of a use into its owner.
+    paths: ["src/relations/resolver.mts"]
+    rules: [resolver-languages, no-disk, no-network, no-program]
+    may_use: [reader, path-resolver, name-binder, settings, shared-reading, symbol-table]
+  repo-layout:
+    about: Repository-wide facts for the resolvers.
+    paths: ["src/relations/repo-layout.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: [path-resolver, file-source, diagnostics]
+  symbol-table:
+    about: Which file declares which key.
+    paths: ["src/relations/symbol-table.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: []
+  diagnostics:
+    about: Reports of settings that cannot be read.
+    paths: ["src/relations/diagnostics.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: []
+  file-source:
+    about: The files resolution sees.
+    paths: ["src/relations/{file-view,exact-case}.mts"]
+    rules: [no-network, no-program]
+    may_use: [file-source]
+  embedded-views:
+    about: Cuts a component into its languages.
+    paths: ["src/relations/embedded-views.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: []
+
+  registry:
+    about: The list of all extractors.
+    paths: ["src/relations/extractors/registry.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: [reader, old-reader, shared-reading]
+  reader:
+    about: Reads one file from its tree and opens no other.
+    paths: ["src/relations/extractors/*.mts", "!src/relations/extractors/{registry,ruby,rust,types,lines,scope-walk,jvm-same-package,style-project,css-tool-module,scss-package,csharp-*,*-shared,*-resolve,*-alias,*-range}.mts"]
+    rules: [languages-apart, no-disk, no-network, no-program]
+    may_use: [reader, shared-reading, ast]
+  old-reader:
+    about: Readers that take key names from their resolver; none joins.
+    paths: ["src/relations/extractors/{ruby,rust}.mts"]
+    rules: [languages-apart, no-disk, no-network, no-program]
+    may_use: [path-resolver, shared-reading]
+  shared-reading:
+    about: What the readers of several languages share.
+    paths: ["src/relations/extractors/{types,lines,scope-walk,jvm-same-package,*-shared}.mts"]
+    rules: [no-disk, no-network, no-program]
+    may_use: [shared-reading]
+  path-resolver:
+    about: Finds the file a path names, or why there is none.
+    paths: ["src/relations/extractors/*-resolve.mts", "!src/relations/extractors/{csharp-,css-*,scss-*}resolve.mts"]
+    rules: [languages-apart, no-tree, no-disk, no-network, no-program]
+    may_use: [path-resolver, settings, file-source, diagnostics]
+  name-binder:
+    about: Binds C# names by the keys of their reader; none joins.
+    paths: ["src/relations/extractors/csharp-resolve.mts"]
+    rules: [languages-apart, no-tree, no-disk, no-network, no-program]
+    may_use: [reader, shared-reading, symbol-table]
+  settings:
+    about: Reads project settings as text, never run.
+    paths: ["src/relations/extractors/{*-alias,*-range,csharp-msbuild,csharp-project,csharp-reach}.mts"]
+    rules: [languages-apart, no-tree, no-disk, no-network, no-program]
+    may_use: [settings, file-source]
+  style-resolver:
+    about: Finds the file a stylesheet names, or why there is none.
+    paths: ["src/relations/extractors/{css-*resolve,scss-*resolve,css-tool-module,scss-package}.mts"]
+    rules: [languages-apart, no-tree, no-disk, no-network, no-program]
+    may_use: [style-resolver, style-project, path-resolver, shared-reading, symbol-table, file-source]
+  style-project:
+    about: The settings that govern a stylesheet.
+    paths: ["src/relations/extractors/style-project.mts"]
+    rules: [languages-apart, no-tree, no-disk, no-network, no-program]
+    may_use: [settings, path-resolver, file-source, diagnostics]
+
+  cli:
+    about: The command table, its parser and its output.
+    paths: ["src/cli/*.mts"]
+    rules: [no-network, no-program]
+    may_use: [cli]
+  mcp:
+    about: The MCP server of a command table.
+    paths: ["src/mcp/*.mts"]
+    rules: [no-network]
+    may_use: [mcp, cli]
+  testkit:
+    about: What a family tool runs in its tests.
+    paths: ["src/testkit/**/*.mts", "!src/testkit/runtime/**"]
+    rules: [no-network]
+    may_use: [testkit, runtime-pins, cli, mcp]
+  runtime-pins:
+    about: Compares installed grammars with the pins.
+    paths: ["src/testkit/runtime/*.mts"]
+    rules: [no-network]
+    may_use: [runtime-pins, grammars, grammar-build]
+  fs:
+    about: Locks, atomic writes and the repository root.
+    paths: ["src/fs/*.mts"]
+    rules: [no-network]
+    may_use: [fs]
+
+  built:
+    about: The compiled src; never edited by hand.
+    paths: ["dist/**"]
+  test:
+    about: The tests, run against the built package.
+    paths: ["test/**"]
+    may_use: [test, built, script, project-file]
+  script:
+    about: Commands that build and check Runes.
+    paths: ["scripts/*.mjs"]
+    may_use: [script, built]
+  vendor-tool:
+    about: The vendoring tool, copied as it stands.
+    paths: ["tools/*.mjs"]
+    may_use: []
+  project-file:
+    about: How the package is built and checked.
+    paths: ["package.json", "tsconfig*.json", ".github/workflows/*.yml"]
+  grammar-pins:
+    about: The grammar pins and patches; never the bytes.
+    paths: ["grammars/**"]
+  expected-edges:
+    about: The edges Runes must give.
+    paths: ["reference/relations/**", "corpus/**"]
+  document:
+    about: A page for people.
+    paths: ["*.md", "docs/**/*.md", "!docs/architecture.md"]
+  architecture:
+    about: The architecture and its law.
+    paths: ["docs/architecture.md", ".lawcheck/law.yaml"]
+    rules: [law-in-document]
