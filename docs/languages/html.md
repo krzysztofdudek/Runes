@@ -1,6 +1,6 @@
 # HTML
 
-**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.html` and reads no use from it. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
+**(not built yet: the uses of a page.)** Runes parses `.html` and `.htm` and reads no use from them yet; Runes 1.2.0 answered `null` for `.html`. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
 
 What Runes reads in an HTML file, which file each address leads to, and what a consumer does to get it. Runes gives an edge where the browser loads a file and the page itself says which one. Where only the server or another tool knows, it says that it does not know.
 

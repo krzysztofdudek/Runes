@@ -31,6 +31,7 @@ describe('every grammar of the language table', () => {
     { ext: '.scss', lang: 'scss', src: '// line\n/* block */\n@use "a";\na { b: c; }\n', comments: 2 },
     // A `//` in a .css file is no comment: the browser reads the start of a rule.
     { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
+    { ext: '.html', lang: 'html', src: '<!DOCTYPE html>\n<!-- c -->\n<p>x</p>\n', comments: 1 },
   ];
 
   it('the cases cover the whole table', () => {
@@ -57,6 +58,58 @@ describe('every grammar of the language table', () => {
       assert.equal(lang.abiVersion, pins.get(def.id).abi);
     });
   }
+});
+
+describe('what the HTML grammar reads (docs/languages/html.md)', () => {
+  const parse = (src, read) => host.withParsedFile('a.html', src, (tree) => read(tree.rootNode));
+  const texts = (root, type) => root.descendantsOfType(type).map((n) => n.text);
+
+  it('a page with a comment, and > and & in its text, reads without an error', async () => {
+    await parse('<!DOCTYPE html>\n<html><body><!-- c --><p>a > b & c</p></body></html>\n', (root) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(texts(root, 'comment'), ['<!-- c -->']);
+    });
+  });
+
+  for (const comment of ['<!-->', '<!--->', '<!-- a --!>', '<!-- a -- b -->']) {
+    it(`ends the comment ${comment} where a browser does`, async () => {
+      await parse(`${comment}<p>x</p>\n`, (root) => {
+        assert.equal(root.hasError, false);
+        assert.deepEqual(texts(root, 'comment'), [comment]);
+        assert.deepEqual(texts(root, 'element'), ['<p>x</p>']);
+      });
+    });
+  }
+
+  it('a comment nobody closed runs to the end of the file', async () => {
+    await parse('<p>x</p><!-- a <img src="a.png">', (root) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(texts(root, 'comment'), ['<!-- a <img src="a.png">']);
+      assert.deepEqual(texts(root, 'void_element'), []);
+    });
+  });
+
+  it('an image inside <textarea> is text and no element', async () => {
+    await parse('<textarea><img src="a.png"></textarea>\n', (root) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(texts(root, 'tag_name'), ['textarea', 'textarea']);
+    });
+  });
+
+  it('attributes stand in start_tag, self_closing_tag and void_element', async () => {
+    await parse('<div a="1"><svg><path b="2"/></svg><img c="3"></div>\n', (root) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(root.descendantsOfType('attribute').map((n) => [n.parent.type, n.text]), [['start_tag', 'a="1"'], ['self_closing_tag', 'b="2"'], ['void_element', 'c="3"']]);
+    });
+  });
+
+  it('32 KB of comments nobody closed are one comment', async () => {
+    const src = '<!--'.repeat(8192);
+    await parse(src, (root) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(texts(root, 'comment'), [src]);
+    });
+  });
 });
 
 describe('what the JSON grammar accepts (docs/languages/json.md)', () => {
