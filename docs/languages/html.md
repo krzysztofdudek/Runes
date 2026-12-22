@@ -1,0 +1,170 @@
+# HTML
+
+**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.html` and reads no use from it. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
+
+What Runes reads in an HTML file, which file each address leads to, and what a consumer does to get it. Runes gives an edge where the browser loads a file and the page itself says which one. Where only the server or another tool knows, it says that it does not know.
+
+The counts on this page come from 24 public projects: 12 088 pages in 18 of them and 1801 files in the other six, nearly all of them templates (Django, Wagtail, hugoDocs, GitBucket, Spring Petclinic, Angular Components).
+
+## The language
+
+| | |
+|---|---|
+| id | `html` |
+| endings | `.html`, `.htm` |
+| display name | HTML |
+| grammar file | `tree-sitter-html.wasm`, 44 277 bytes, 18 659 packed |
+| comment node | `comment` |
+| comment mark | `<!--` |
+
+The pin is `WillBooster/tree-sitter-html` at `825bd9b4eaa24429b1d0a178dc83819615b3bc62` with `generate: true` and two patches:
+
+1. `tree-sitter-html-standard-runtime.patch` takes out a shortcut that only the runtime of its authors has. `web-tree-sitter` loads the grammar after it.
+2. `tree-sitter-html-comments.patch` ends a comment where the browser ends it. It also reads 32 KB of comments nobody closed in under 1 ms; before it took 5.5 s.
+
+The official grammar makes up elements from the text of a `<textarea>` on 380 of 552 pages of mdn/css-examples and reports nothing. This one makes up none there. The licence is MIT, `Copyright (c) 2014 Max Brunsfeld`; the notice goes where the notices of all grammars go.
+
+**Never hand this grammar an old tree.** `parser.parse(text, oldTree)` throws and leaves the parser unusable. The parser host of Runes always reads from the start.
+
+### What a rule meets in the tree
+
+- Attributes stand in three nodes: `start_tag`, `self_closing_tag` and `void_element`. A rule that looks in `start_tag` alone misses every `<img>` and `<link>`.
+- Names of elements and attributes come as they are written, `<IMG SRC=…>` too. Compare them in lower case.
+- `&amp;` in a value is an `entity` node. Nothing is decoded.
+- `<textarea>`, `<title>` and `<iframe>` hold text and no elements.
+- Which element stands in which can differ from the browser without an error, most often for a script after `</body>`. Elements and attributes were the same on all but ten of 5315 pages compared.
+
+## Pages, templates and files read in part
+
+**Runes does not sort files into pages and templates. It judges each address.** Angular, Django, Go, Thymeleaf and others give their templates the ending `.html`, and no list of signs tells them apart for certain: `{{ x }}` alone fits seven of them, and one of the seven is Vue in a plain page.
+
+| Written in the file | Answer |
+|---|---|
+| an address with a sign of another tool in it | one use, `unfollowed`. The signs: `{{`, `{%`, `<%`, `<?`, `${`, `@{`, `#{`, `~{`, `[[`, `%NAME%`, and `@` at the start |
+| `{% extends … %}`, `{% include … %}`, `{% import … %}`, `{% from … %}` in the text | one use, `unfollowed`, with the tag as its `specifier` |
+| `{{ template … }}`, `{{ partial … }}`, `{{ partialCached … }}`, `{{ block … }}` in the text | the same |
+| `th:replace`, `th:insert`, `th:include` | the same, with the value as its `specifier` |
+| any other address, `src="../b/x.png"` | read as in a page |
+
+The last line is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance.
+
+**How a consumer learns that a file was read in part:** the tree has an error (`rootNode.hasError`), or the file gives uses that answer `unfollowed`. A page with an error still gives the uses the tree shows. The reader reports an error in 24 of the 12 088 pages and in 147 of the 1801 other files.
+
+## What is a use
+
+The line of a use is the line its address starts on, so each address of a `srcset` has its own. When an attribute stands twice, the first counts.
+
+| Element | Attribute | Counts when |
+|---|---|---|
+| `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`. Without a `type`, an old `language` decides: `JavaScript1.5` runs, `vbscript` does not |
+| `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count |
+| `img` | `src`, `srcset` | always |
+| `source` | `srcset`; `src` | always; `src` not inside `picture` |
+| `video`, `audio`, `track`, `embed`, `iframe`, `frame` | `src`; `poster` of `video` | always |
+| `object` | `data` | always |
+| `input` | `src` | `type="image"` |
+| `use`, `image`, `feImage` inside `svg` | `href`, else `xlink:href` | always |
+| `meta` | `content` | `property` or `name` is `og:image`, `og:video` or `og:audio`, each also with `:url` or `:secure_url`; `twitter:image`; `msapplication-TileImage`, `msapplication-config` or one of the `msapplication-…logo` names |
+
+Content of `<noscript>` and `<template>` counts: the page needs those files to work.
+
+The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`. `specifier` is the address with its character references read (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` and the numeric ones) and the white space at its ends taken off. Any other named reference stays as written; none stands in an address of the 24 projects.
+
+| `callForm` | For |
+|---|---|
+| `'page'` | an address read from the folder of the page |
+| `'page-base'` | an address that stands after a `<base href>` |
+| `'page-module'` | `src` of `<script type="module">`, when no `<base href>` stands before it |
+| `'computed'` | an address or a tag of another tool. Always `unfollowed` |
+
+The scripts and styles written inside a page give their uses through `embeddedViews`, below.
+
+**No use at all:**
+
+- **Links to click and other places a page leads to:** `<a href>`, `<area href>`, `<form action>`, `formaction`, `ping`, `cite`, `<meta http-equiv="refresh">`, speculation rules, and `link` with `canonical`, `next`, `prev`, `alternate`, `author`, `help`, `license` or `search`. The page works without them.
+- `link` with `preconnect` or `dns-prefetch`, with an unknown `rel`, or with none: nothing is loaded.
+- An empty address, `#x` and `?x` alone, which mean the page itself; `data:`, `blob:`, `about:` and `javascript:`, which name no file.
+- Text, comments (conditional ones too), the content of `<textarea>`, `<title>` and `<iframe>`, and scripts that do not run (`text/template`, `text/babel`, `application/json`).
+- `data-src`, `on…` attributes, attributes of custom elements: a script gives them their meaning.
+- Names: a class, an `id`, a custom element. The page does not say which file they come from.
+
+`<base href>` and an import map are settings of the page and not uses.
+
+## Which file an address names
+
+The first step that answers ends the search. A file is found only under the exact case of its name, no ending is added, and a folder is never a target. The target needs no grammar: any file the `FileView` lists can be one.
+
+1. **Outside.** A scheme (`https:`, `C:`) or `//` at the start.
+2. **The name.** Tabs and line ends go away, `\` reads as `/`, `#` and `?` end the name, `%20` is a space.
+3. **From the page,** for `'page'` and `'page-module'`: `x.png`, `./x.png` and `../x.png` alike, joined to the folder of the page. A path that climbs out of the repository is `outside`, and so is one through `node_modules/` that the repository does not hold.
+4. **From the start of the site,** `/x.png`. In a Vite project the public folder, then the root of the project. Anywhere else `unfollowed`: only the server knows.
+5. **After `<base href>`,** for `'page-base'`. The first `<base>` with an `href` counts, one inside `<template>` does not. An outside base makes the address `outside`. A base that starts with `/` sends it to step 4. A relative base is joined to the folder of the page, and the address to that. Bundlers pass over `<base>`: when step 3 finds another file, the answer is `ambiguous` with both.
+6. **A module script in a Vite project,** for `'page-module'` that steps 3 and 4 did not find: the rules of an `import` in TypeScript, asked for `./<name>` from the page, or from the root of the project for `/<name>`. So `/src/main` finds `src/main.ts`.
+7. **Nothing found:** `unfollowed`.
+
+**A Vite project** is the nearest folder at or above the page that holds a `vite.config.*`, or a `package.json` that names `vite` among its dependencies. The second is what `npm create vite` makes without a framework. The root is that folder and the public folder its `public/`, or what `root` and `publicDir` of the configuration say as plain strings. When either is written another way, step 4 answers `unfollowed`.
+
+## Scripts and styles inside a page
+
+`embeddedViews(path, content)` gives, for a page, one view for each piece in the order of the page:
+
+| Piece | View |
+|---|---|
+| a `<script>` that runs and has no `src` | JavaScript |
+| a `<style>` with no `type` or with `text/css` | CSS |
+| all `style="…"` attributes together, when one of them holds `url(`, `src(` or `image-set(` | CSS, last in the list: each value, its references read, in a rule of its own at its own place |
+
+The page itself is not in the list. A consumer parses it as HTML, like any other file, and the views beside it. `sfcScriptView` still answers `null` for a page.
+
+The uses of a view carry the path of the page, so the resolver knows that a page wrote them, and three things change:
+
+- **An address in a style** follows [stylesheets](stylesheets.md) from the folder of the page. One that starts with `/` follows step 4 above.
+- **A page with a `<base href>`:** every relative address and every name in its scripts and styles is `unfollowed`. No page of the 24 projects has both.
+- **An `import` in a script** follows the browser, or Vite in a Vite project.
+
+| `import` in a page | No Vite | Vite project |
+|---|---|---|
+| `"./a.js"`, `"../a.js"` | that very file | as in TypeScript: endings, folders, `.js` for a `.ts` file |
+| `"/a.js"` | `unfollowed` | step 4, then as in TypeScript from the root of the project |
+| `"vue"` | the import map; without one `outside` | an alias or a package, as in TypeScript |
+| a name or path that the import map of the page holds | what the map says | `unfollowed`: Vite does not read the map and the browser does |
+
+`require("x")` in a page is found only as a file, `"./x.js"`. Everything else is `unfollowed`: the page does not say which loader gives it `require`.
+
+**The import map.** An exact key goes before a key that ends in `/`, and of those the longest wins. The value is an address of the page: steps 1 to 4, and only when it starts with `/`, `./`, `../` or a scheme. When several maps hold a key, the first map wins. These answer `unfollowed`: a key whose value is none of those, a key that only `scopes` holds, every name when a map is no valid JSON, and a name from a map that stands after a module script, because the browser had to know it before.
+
+## Who uses a page
+
+An Angular component names its template and its stylesheets. That is written in TypeScript, so the TypeScript reader gives it: `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of `@Component(…)`, from the folder of the component, with `./` or without. `specifier` always starts with `.` or `/`, as for `new URL(…, import.meta.url)`. In Angular Components all 642 `templateUrl` lead to a file and name 639 of its 696 templates. A `styleUrl` that names `a.css` where only `a.scss` exists is `unfollowed`.
+
+`templateUrl` anywhere else, such as in a route of AngularJS, counts from the page and gives no use.
+
+## What a consumer does
+
+| To get | Do |
+|---|---|
+| a tree of a page | ship `html` with the grammars. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first page until it does** |
+| what a page loads | parse it as any language |
+| what its scripts and styles use | read `embeddedViews` as well, with the grammars `javascript` and `css`, and keep the uses of several languages for one path |
+
+A page declares no keys, so nothing has to be read before it. A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` on. The resolver reads the text of the page through the `FileView`, for `<base>` and the import map.
+
+**Cost,** measured on one core. The 7704 pages of WebGL (25 MB) take 2.1 s as HTML and 5.0 s more for their 10 017 views; the 1694 pages of three.js (15 MB) take 2.7 s and 1.9 s. A page of 1 MB takes 0.3 s. Each view is as long as the page, so a page of 500 KB with 200 inline styles would take some 15 s: a consumer that reads pages it does not know passes `progressCallback` with a budget.
+
+## Left out
+
+| What | Why |
+|---|---|
+| edges from tags of Django, Jinja, Hugo, Go and Thymeleaf | the owner's decision: in a template of another tool Runes says that it does not know. The names count from folders that `settings.py` or a loader sets. In Wagtail 529 of 541 names fit one file, in Django's own repository 107 of 216 fit several. A step of its own when a project needs it |
+| Twirl's `@main(…)`, Handlebars, EJS, Liquid's `render` | Twirl calls a function of Scala. The other three stand in none of the 24 projects |
+| Eleventy, Hugo and Jekyll, which move pages | no page of the 24 projects stands under an Eleventy configuration. **Known limit:** in such a project a relative address is read from the source, so an edge is wrong if a file of that name stands there too |
+| `/x.png` under Parcel, webpack, Create React App, Next.js, Astro and Nuxt | each serves `/` from a folder of its own, and some from two. No project of the 24 uses Parcel or Create React App. The answer is `unfollowed` |
+| server includes, `<!--#include file="…" -->`, and the ending `.shtml` | none in the 24 projects. The seven that look alike in pdf.js belong to its own tool |
+| `.xhtml` and `.xht` | XML has other rules, and this grammar reads HTML |
+| `background` on a table, `<script href>` inside `svg`, `scopes` of an import map | the browser loads them; nobody in the 24 projects writes them |
+| `srcdoc` of an `iframe` | a whole page inside an attribute: twice in the 24 projects |
+| a name of an import map in a `.js` file the page loads | two pages can give one name two meanings, and an answer would need every page of the repository |
+| names: `<x-card>` to its `customElements.define`, `id`, `class` | the page does not say which file they come from |
+| images in the `<template>` of a Vue component, `template` and `styles` in an Angular component | the first needs a reader of Vue templates, the others are strings of a script |
+| pages named by `vite.config`, `angular.json`, HtmlWebpackPlugin, Django's `render()` or Spring | each is a use of another language or a setting, with rules of its own |
+| `%PUBLIC_URL%` and `%VITE_X%` | values of a build. The address is `unfollowed` |
