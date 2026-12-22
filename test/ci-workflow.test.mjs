@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PINNED_RUST } from './helpers/rust-fixtures.mjs';
+import { longestFirst } from '../scripts/test-order.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -82,6 +83,47 @@ test('the shards of the Windows job, started as the workflow starts them, run ev
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('without options the suite runs every file it finds, one that fails turns the run red, and the five longest are named at the end', () => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'runes-order-'));
+  try {
+    const names = Array.from({ length: 7 }, (_, i) => `file-${i}`);
+    mkdirSync(path.join(dir, 'test', 'nested'), { recursive: true });
+    const file = (i) => path.join(dir, 'test', i % 2 === 0 ? '' : 'nested', `${names[i]}.test.mjs`);
+    const write = (i, body) => writeFileSync(file(i), `import test from 'node:test'; test('ran ${names[i]}', () => {${body}});`);
+    names.forEach((_, i) => write(i, ''));
+    mkdirSync(path.join(dir, 'test', 'helpers'));
+    writeFileSync(path.join(dir, 'test', 'helpers', 'declare.mjs'), "import test from 'node:test'; export const declare = (name) => test(name, () => {});");
+    writeFileSync(file(6), "import { declare } from './helpers/declare.mjs'; declare('ran file-6');");
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const run = (...options) => spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/test.mjs', import.meta.url)), ...options], { cwd: dir, encoding: 'utf8', timeout: 600_000, env });
+    const green = run();
+    assert.equal(green.status, 0, green.stdout + green.stderr);
+    for (const name of names) assert.match(green.stdout, new RegExp(`ran ${name}`));
+    assert.equal(green.stdout.split('The five longest files:\n')[1].trim().split('\n').length, 5, green.stdout);
+    const times = JSON.parse(readFileSync(path.join(dir, 'node_modules', '.cache', 'runes', 'test-times.json'), 'utf8'));
+    assert.deepEqual(Object.keys(times).sort(), names.map((_, i) => path.relative(dir, file(i)).split(path.sep).join('/')).sort(), 'the times are of the test files, not of a helper that declares their tests');
+    // A file added after a run has left its times runs too.
+    writeFileSync(path.join(dir, 'test', 'later.test.mjs'), "import test from 'node:test'; test('ran later', () => {});");
+    write(3, 'throw new Error()');
+    const red = run();
+    assert.equal(red.status, 1, red.stdout + red.stderr);
+    assert.match(red.stdout, /ran later/);
+    assert.equal(run('--test-reporter=dot').status, 1, 'with options too');
+    write(3, '');
+    writeFileSync(file(4), 'process.exit(3);');
+    assert.equal(run().status, 1, 'a file that dies turns the run red');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('the suite starts a file without a recorded time first, then the longest, and with no times the deeper files', () => {
+  const files = ['test/a.test.mjs', 'test/b.test.mjs', 'test/c.test.mjs', 'test/x/y.test.mjs'];
+  assert.deepEqual(longestFirst(files, { 'test/a.test.mjs': 5, 'test/b.test.mjs': 900, 'test/x/y.test.mjs': 50 }), ['test/c.test.mjs', 'test/b.test.mjs', 'test/x/y.test.mjs', 'test/a.test.mjs']);
+  assert.deepEqual(longestFirst(files, {}), ['test/x/y.test.mjs', 'test/c.test.mjs', 'test/b.test.mjs', 'test/a.test.mjs']);
 });
 
 test('the grammars job builds every pin as the package ships them, so the offline jobs can pack the package', () => {
