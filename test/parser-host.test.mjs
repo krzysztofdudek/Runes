@@ -130,6 +130,10 @@ describe('what the TOML grammar accepts (docs/languages/toml.md)', () => {
     });
   }
 
+  it('a long inline table over many lines reads without an error', async () => {
+    assert.equal(await hasError(`t = {\n${Array.from({ length: 20000 }, (_, i) => `  k${i} = 1, # c\n`).join('')}}\n`), false);
+  });
+
   it('an inline table over several lines has its pairs, its commas and its comments as children, and no node for a line end', async () => {
     await host.withParsedFile('a.toml', 't = {\n  a = 1, # c\n  b = 2,\n}\n', (tree) => {
       const table = tree.rootNode.firstChild.namedChildren[1];
