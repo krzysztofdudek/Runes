@@ -37,12 +37,13 @@ function readSheet(text) {
         if (block)
             sheet.blocks.push([done.start, at]);
         if (done.at === 'import') {
+            // One with a broken condition loads nothing that applies, but it stands: a `@layer` statement after it ends the imports.
+            if (!block)
+                imported = true;
             if (block || blocked || done.slashes || done.junk)
                 drop();
-            else {
+            else
                 sheet.imports.add(done.start);
-                imported = true;
-            }
             return;
         }
         if (done.slashes || done.junk || (done.at === undefined && !block))

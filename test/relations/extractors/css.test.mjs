@@ -29,6 +29,7 @@ describe('@import as a browser takes it', () => {
     ['a layer statement after the last one', '@import "a.css";\n@layer q;', ['a.css']],
     ['two with no ; between them', '@import "a.css"\n@import "b.css";', []],
     ['a rule after it with no ; between them', '@import "a.css"\n@layer x;\n@import "b.css";', ['b.css']],
+    ['a layer statement after one with a broken condition', '@import "a.css", "b.css";\n@layer x;\n@import "c.css";', []],
     ['what is no media after the address', '@import "a.css" );\n@import "b.css" !x;\n@import "c.css" 1;\n@import "d.css" -;\n@import "e.css";', ['e.css']],
     ['a layer, a condition and media after the address', '@import "a.css" layer(x.y) supports(display: grid) screen and (width >= 1px), print;\n@import "b.css" --wide;', ['a.css', 'b.css']],
     ['a keyword written with an escape', '@m\\65 dia all {}\n@import "a.css";', []],
