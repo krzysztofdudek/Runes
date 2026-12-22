@@ -15,6 +15,7 @@ import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
+import { resolvePageAddress, type PageAnswer, type PageResolveDeps, type PageUse } from './extractors/html-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded, type FileSource, type FileView } from './file-view.mjs';
 import { makeDiagnosticSink, reportUnreadable, strictJsonFailure, type DiagnosticSink, type RelationDiagnostic } from './diagnostics.mjs';
 
@@ -175,12 +176,19 @@ export function makeResolvePathToFile(
         return { miss: 'unfollowed' };
     }
   };
+  const pageDeps: PageResolveDeps = { files: withoutExcluded(probe, isExcluded) };
+  const pageAnswer = (specifier: string, fromFile: string, callForm: PageUse['callForm'] | 'computed'): PageAnswer =>
+    callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
   const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined): string | undefined => {
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
       return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm as TsCallForm | undefined);
     }
     if (language === 'css' || language === 'scss') {
       const answer = styleAnswer(specifier, fromFile, language, callForm as StyleCallForm);
+      return answer !== undefined && 'file' in answer ? answer.file : undefined;
+    }
+    if (language === 'html') {
+      const answer = pageAnswer(specifier, fromFile, callForm as PageUse['callForm'] | 'computed');
       return answer !== undefined && 'file' in answer ? answer.file : undefined;
     }
     if (language === 'python') {
@@ -253,6 +261,10 @@ export function makeResolvePathToFile(
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') return explainTsMiss(specifier, fromFile, tsDeps);
     if (language === 'css' || language === 'scss') {
       const answer = styleAnswer(specifier, fromFile, language, callForm as StyleCallForm);
+      return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
+    }
+    if (language === 'html') {
+      const answer = pageAnswer(specifier, fromFile, callForm as PageUse['callForm'] | 'computed');
       return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
     }
     if (language === 'python') return python.explain(specifier, fromFile);

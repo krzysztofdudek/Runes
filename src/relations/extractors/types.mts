@@ -36,7 +36,7 @@ export type CsharpArgType = string | { type: TargetHint[] } | { member: TargetHi
 export type StyleCallForm = 'style-import' | 'style-from' | 'url' | 'url-string' | 'style-tool' | 'sass-use' | 'sass-import' | 'computed';
 
 /** Every form a `path` hint may name. */
-export type PathCallForm = 'require' | 'import' | 'esm' | StyleCallForm;
+export type PathCallForm = 'require' | 'import' | 'esm' | 'page' | 'page-base' | 'page-module' | StyleCallForm;
 
 /** One address of a stylesheet, as a resolver is asked about it. */
 export interface StyleUse { specifier: string; fromFile: string; language: 'css' | 'scss'; callForm: StyleCallForm }
