@@ -73,7 +73,7 @@ export function explainRustMiss(specifier, fromFile, exists, deps) {
             return undefined;
         if (segments[2] === 'as' && crate.crateRelativeUses === true)
             return bareMiss(segments.slice(3), fromFile, exists, deps, crate);
-        return crateNamed(name, fromFile, deps, crate) === undefined ? 'outside' : 'unfollowed';
+        return crateNamed(name, fromFile, deps, crate) !== undefined || deps.unfollowedDependency?.(fromFile, name) === true ? 'unfollowed' : 'outside';
     }
     if (root === 'in')
         return bareMiss(segments.slice(1), fromFile, exists, deps, { ...crate, crateRelativeUses: false });
@@ -98,7 +98,7 @@ function bareMiss(segments, fromFile, exists, deps, crate) {
     const roots = crate.crateRelativeUses === true ? (crate.crateRelativeRoots ?? crate.rootFiles ?? []) : (crate.rootFiles ?? []);
     if (deps.externCrateFor !== undefined && roots.some((file) => exists(file) && deps.externCrateFor(fromFile, file, root) !== undefined))
         return 'unfollowed';
-    if (crateNamed(root, fromFile, deps, crate) !== undefined)
+    if (crateNamed(root, fromFile, deps, crate) !== undefined || deps.unfollowedDependency?.(fromFile, root) === true)
         return 'unfollowed';
     if (crate.crateRelativeUses === true && !EDITION_2015_EXTERNAL_ROOTS.has(root) && roots.some((file) => exists(file) && (deps.rootDeclares?.(file, root, true) ?? true)))
         return 'unfollowed';

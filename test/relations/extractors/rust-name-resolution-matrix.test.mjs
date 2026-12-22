@@ -395,4 +395,7 @@ describe('RESOLVER — no-crate-root / malformed (no Cargo.toml ancestor or unre
 
 describe('MATRIX — a file whose lines end with a lone CR reports the line an editor shows', () => {
   it('rust-lone-cr-line-ends-edge', () => runCase('rust-lone-cr-line-ends-edge'));
+  it('rust-path-base-dependency-silence', () => runCase('rust-path-base-dependency-silence'));
+  it('rust-path-base-patch-silence', () => runCase('rust-path-base-patch-silence'));
+  it('rust-path-base-workspace-dependency-silence', () => runCase('rust-path-base-workspace-dependency-silence'));
 });

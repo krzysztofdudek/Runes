@@ -6,6 +6,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Before you upgrade
 
+- **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath` or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
+- **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
 - **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
 - **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
 - **A marker in a JSON comment now counts.** A tool that looks for a marker in comments, such as a waiver, ignored it in a `.json` file and now applies it. Search your JSON files for such markers before you upgrade.
@@ -24,6 +26,15 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
 - `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language. Runes reads no edge from a stylesheet.
+
+### Changed
+
+- **Python: uv's `[tool.uv.build-backend] module-root` names the source root**, in place of `src/` or the project's directory where the build backend is `uv_build`.
+- **Python: pytest's `pythonpath` is read** from `pytest.toml`, `.pytest.toml`, `pytest.ini`, `.pytest.ini`, `pyproject.toml`, `tox.ini` and `setup.cfg`, from the one file pytest itself would take. Test files and `conftest.py` below it import from those directories ahead of `src/` or the project's directory. Other files below it use them when nothing else holds the module. A module stays unbound when a `pythonpath` directory holds it and so does a root your packaging names, the test's own directory or a directory with a `conftest.py`. A namespace package that `src/` holds too stays unbound as well. 1.2.0 named one of the files in some of these.
+- **Python: more spellings of the source-root settings are read:** `find = { where = [...] }` and other settings written inside an inline table, `[[tool.poetry.packages]]`, `[tool.hatch.build] packages`, and a `package-dir` that maps a named package to a directory ending in the package's own path (`"shop" = "lib/shop"`).
+- **Python: a package that `package-dir` maps by name is no longer looked for under the root of the others.** With `{ "" = "lib", "shop" = "vendor/shop" }`, 1.2.0 named `lib/shop/` when that directory existed.
+- **Python: a source-root setting that cannot be followed stops the `src/` guess.** Examples are a `package-dir` that renames a directory, Poetry's `to`, a Hatch `sources` rewrite, or a path that leaves the project. Imports that depended on the guess answer `absent`, `unfollowed`.
+- **Rust: a dependency whose path starts at a `base` is not followed**, in `[dependencies]`, `[workspace.dependencies]` or `[patch]`. Its uses answer `absent`, `unfollowed`.
 
 ### Fixed
 
