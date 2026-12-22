@@ -169,7 +169,7 @@ export interface TsPathConfig {
   /** `target`, lower-cased, when set anywhere in the chain: what the compiler takes its default `module` from. */
   target?: string;
   customConditions?: string[];
-  /** Whether a base that cannot be read may have set `customConditions`, and nothing read since has set them. */
+  /** Whether a base that cannot be read may have set `customConditions`, and nothing read since has set or unset them. */
   customConditionsUnknown?: boolean;
   /** `paths`, when set anywhere in the chain, with the directory its substitutions resolve from. */
   paths?: { base: string; map: Record<string, string[]> };
@@ -351,7 +351,7 @@ const UNREAD_BUNDLER_MODULES = ['commonjs', 'esnext', 'preserve'];
 /**
  * The conditions TypeScript matches in a package's `exports` and `imports` for an import written in `from`, as its `getConditions` builds them: `import` or `require` by the importing file's module format, `types`, `node` except under `moduleResolution` Bundler, the config's `customConditions`, and `default`, which always matches. undefined when the settings in effect do not decide them, and the reading then is the one Runes gave before it read conditions: every target in declaration order, the first that names a file.
  *
- * The settings are read as TypeScript 6 computes them. `moduleResolution` `bundler`, `node16` or `nodenext` names the resolution. With no `moduleResolution` the `module` implies it: `node16`, `node18`, `node20` and `nodenext` imply their own, `amd`, `umd`, `system` and `none` imply Classic, and every other one Bundler. With no `module` the `target` implies it: `es5` gives `commonjs`, and any other target, or none, an ES module kind. Under Node10 or Classic, named or implied, `exports` is not read at all, a difference Runes does not model: the settings then decide nothing. A config that extends a base Runes cannot read (a preset that is installed, not committed) inherits settings that are unknown, not unset: the defaults do not apply to them. `module`, `moduleResolution` and `customConditions` are each known only where a later base or the config itself sets them. An unknown one is taken to be a value the compiler accepts beside the known one, since a project that compiles holds no pair it rejects: Bundler goes with `commonjs`, an ES kind from `es2015` on or `preserve` (error 5095 otherwise), and a Node resolution goes with a Node `module` and with no other (5109, 5110). So a Node `module` the config sets means a Node resolution and any other `module` it sets means Bundler; a Node resolution it sets means a Node `module`, and Bundler leaves `commonjs`, an ES kind or `preserve`; with neither set, all of these remain. Node10 and Classic are not among them: the compiler reports both as deprecated and still applies them, they read no `exports`, and counting them would leave every lookup under an unread preset undecided. A `module` that goes only with those two (`amd`, `umd`, `system`, `none`) decides nothing. Each pairing that remains gives one reading, the branch the file enters together with whether `node` is entered, so a `require()` call, `import x = require()`, a `.mts` or `.mjs` file and a `.cts` or `.cjs` file outside an `import()` keep one branch in every reading. A non-standard key is one that may be entered when the custom conditions are unknown. {@link pickTarget} binds the file all readings name, and where they differ the first listed target that one of them names.
+ * The settings are read as TypeScript 6 computes them. `moduleResolution` `bundler`, `node16` or `nodenext` names the resolution. With no `moduleResolution` the `module` implies it: `node16`, `node18`, `node20` and `nodenext` imply their own, `amd`, `umd`, `system` and `none` imply Classic, and every other one Bundler. A `null` unsets a setting, one of a base included. With no `module` the `target` implies it: `es5` gives `commonjs`, and any other target, or none, an ES module kind. Under Node10 or Classic, named or implied, `exports` is not read at all, a difference Runes does not model: the settings then decide nothing. A config that extends a base Runes cannot read (a preset that is installed, not committed) inherits settings that are unknown, not unset: the defaults do not apply to them. `module`, `moduleResolution` and `customConditions` are each known only where a later base or the config itself sets or unsets them. An unknown one is taken to be a value the compiler accepts beside the known one, since a project that compiles holds no pair it rejects: Bundler goes with `commonjs`, an ES kind from `es2015` on or `preserve` (error 5095 otherwise), and a Node resolution goes with a Node `module` and with no other (5109, 5110). So a Node `module` the config sets means a Node resolution and any other `module` it sets means Bundler; a Node resolution it sets means a Node `module`, and Bundler leaves `commonjs`, an ES kind or `preserve`; with neither set, all of these remain. Node10 and Classic are not among them: the compiler reports both as deprecated and still applies them, they read no `exports`, and counting them would leave every lookup under an unread preset undecided. A `module` that goes only with those two (`amd`, `umd`, `system`, `none`) decides nothing. Each pairing that remains gives one reading, the branch the file enters together with whether `node` is entered, so a `require()` call, `import x = require()`, a `.mts` or `.mjs` file and a `.cts` or `.cjs` file outside an `import()` keep one branch in every reading. A non-standard key is one that may be entered when the custom conditions are unknown. {@link pickTarget} binds the file all readings name, and where they differ the first listed target that one of them names.
  *
  * A file no tsconfig covers is read as Node reads it, whatever the compiler would default to: `import` or `require` by the file's format, `types`, `node` and `default`, so a key for a runtime or a bundler (`react-server`, `edge-light`, `worker`, `react-native`, `browser`) is passed over.
  *
@@ -373,21 +373,21 @@ function exportConditions(from: string, deps: TsResolveDeps, callForm?: TsCallFo
     const format = esm ? 'import' : cjs ? 'require' : type() === 'module' ? 'import' : 'require';
     return { readings: [{ form: callForm === 'esm' ? 'import' : (callForm ?? format), node: true }], entered: new Set(['default', 'types']), maybeCustom: false };
   }
-  // undefined: set by a base that cannot be read.
-  const module = config.module === UNREAD_SETTING ? undefined : (config.module ?? (config.target === 'es5' ? 'commonjs' : 'esnext'));
+  // The kinds `module` may be: one, or both defaults where the `target` that chooses between them is unread. undefined: set by a base that cannot be read.
+  const modules = config.module === UNREAD_SETTING ? undefined
+    : config.module !== undefined ? [config.module]
+    : config.target === UNREAD_SETTING ? ['commonjs', 'esnext']
+    : [config.target === 'es5' ? 'commonjs' : 'esnext'];
   const resolution = config.moduleResolution;
   // Each pairing of a resolution and a `module` the settings leave possible. One when both are known, however the compiler judges the pair.
   let pairings: Array<['node' | 'bundler', string]>;
-  if (resolution === UNREAD_SETTING) {
-    if (module === undefined) pairings = [['node', 'nodenext'], ...UNREAD_BUNDLER_MODULES.map((mod): ['bundler', string] => ['bundler', mod])];
-    else if (CLASSIC_MODULE_KINDS.has(module)) return undefined;
-    else pairings = [[NODE_MODULE_KINDS.has(module) ? 'node' : 'bundler', module]];
-  } else if (resolution === undefined) {
-    // `module` is known here: an unread base leaves both settings unknown, and only an explicit value replaces either.
-    if (CLASSIC_MODULE_KINDS.has(module!)) return undefined;
-    pairings = [[NODE_MODULE_KINDS.has(module!) ? 'node' : 'bundler', module!]];
-  } else if (resolution === 'bundler') pairings = module === undefined ? UNREAD_BUNDLER_MODULES.map((mod): ['bundler', string] => ['bundler', mod]) : [['bundler', module]];
-  else if (resolution === 'node16' || resolution === 'nodenext') pairings = [['node', module ?? 'nodenext']];
+  if (resolution === UNREAD_SETTING || resolution === undefined) {
+    if (modules?.some((mod) => CLASSIC_MODULE_KINDS.has(mod))) return undefined;
+    pairings = modules === undefined
+      ? [['node', 'nodenext'], ...UNREAD_BUNDLER_MODULES.map((mod): ['bundler', string] => ['bundler', mod])]
+      : modules.map((mod) => [NODE_MODULE_KINDS.has(mod) ? 'node' : 'bundler', mod]);
+  } else if (resolution === 'bundler') pairings = (modules ?? UNREAD_BUNDLER_MODULES).map((mod) => ['bundler', mod]);
+  else if (resolution === 'node16' || resolution === 'nodenext') pairings = (modules ?? ['nodenext']).map((mod) => ['node', mod]);
   else return undefined;
   // The format of the file under one resolution and one `module`.
   const staticFormat = (kind: 'node' | 'bundler', mod: string): ExportReading['form'] | undefined => {
@@ -862,8 +862,12 @@ function joinedOptions(text: string): Record<string, unknown> | undefined {
     if (c === '{' || c === '[') depth++;
     else if (c === '}' || c === ']') depth--;
   }
-  return found.length > 1 && found.every(isRecord) ? Object.assign({}, ...found) : undefined;
+  const set = found.filter((options) => options !== null);
+  return found.length > 1 && set.every(isRecord) ? Object.assign({}, ...set) : undefined;
 }
+
+/** The compiler options a {@link LoadedConfig} holds. */
+const PROJECT_OPTIONS = ['baseUrl', 'paths', 'moduleResolution', 'module', 'target', 'customConditions', 'moduleSuffixes', 'rootDirs', 'outDir', 'declarationDir', 'rootDir', 'allowJs', 'checkJs', 'noEmit'] as const;
 
 /** `source` with each file read once and each directory listed once. */
 function readOnce(source: FileSource): FileSource {
@@ -1234,8 +1238,10 @@ export function makeTsResolveDeps(
       if (!isRecord(json)) return 'unknown';
       const dir = dirOf(file);
       let merged: LoadedConfig = {};
-      const bases = json.extends === undefined ? [] : Array.isArray(json.extends) ? json.extends : [json.extends];
+      const bases = Array.isArray(json.extends) ? json.extends : [json.extends];
       for (const base of bases) {
+        // tsc reports a `null` base and reads on without it.
+        if (base === undefined || base === null) continue;
         if (typeof base !== 'string') return 'unknown';
         const baseFile = resolveExtends(file, base);
         if (baseFile === 'unknown') return 'unknown';
@@ -1249,15 +1255,17 @@ export function makeTsResolveDeps(
         if (inherited === 'unknown') return 'unknown';
         merged = { ...merged, ...inherited };
       }
-      const options = json.compilerOptions;
+      const options = json.compilerOptions ?? undefined;
       if (options !== undefined && !isRecord(options)) return 'unknown';
+      // `null` unsets an option. It stays as a key, so that it also covers an earlier entry of an `extends` list.
+      for (const field of PROJECT_OPTIONS) if (options?.[field] === null) merged[field] = undefined;
+      if (options?.customConditions === null) merged.customConditionsUnknown = false;
       if (options !== undefined && typeof options.baseUrl === 'string') {
         const base = joinConfigPath(dir, withConfigDir(options.baseUrl, leafDir));
         if (base === undefined) return 'unknown';
         merged.baseUrl = base;
       }
-      if (options?.paths === null) merged.paths = undefined;
-      else if (options !== undefined && options.paths !== undefined) {
+      if (options !== undefined && options.paths !== undefined && options.paths !== null) {
         if (!isRecord(options.paths)) return 'unknown';
         const map: Record<string, string[]> = {};
         for (const [k, v] of Object.entries(options.paths)) {
@@ -1277,11 +1285,9 @@ export function makeTsResolveDeps(
         merged.customConditionsUnknown = false;
       }
       const suffixes = options?.moduleSuffixes;
-      if (suffixes === null) merged.moduleSuffixes = undefined;
-      else if (Array.isArray(suffixes)) merged.moduleSuffixes = suffixes.length === 0 ? undefined : suffixes.filter((x): x is string => typeof x === 'string');
+      if (Array.isArray(suffixes)) merged.moduleSuffixes = suffixes.length === 0 ? undefined : suffixes.filter((x): x is string => typeof x === 'string');
       const roots = options?.rootDirs;
-      if (roots === null) merged.rootDirs = undefined;
-      else if (Array.isArray(roots)) {
+      if (Array.isArray(roots)) {
         merged.rootDirs = roots
           .filter((x): x is string => typeof x === 'string')
           .map((x) => joinConfigDir(dir, withConfigDir(x, leafDir)))

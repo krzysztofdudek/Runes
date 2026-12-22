@@ -176,6 +176,8 @@ A list of types says which part uses which. These rules hold what a list cannot 
 What the law does not hold:
 
 - That an extractor takes only the type of `symbol-table.mts`. A list does not tell a type from a value.
-- A module or a file named by a variable, and `fetch` unpacked from `globalThis`. Both are seen in review.
+- A module or a file named by a variable, and `fetch` unpacked from `globalThis`, `getBuiltinModule` from `process` or `createRequire` from the whole of `node:module`. All are seen in review.
+- That no view of the disk reaches `extractors/` under another name: from a new function of `file-view.mts` or `exact-case.mts`, or through a name put together at run time. `no-disk` looks for the name `diskFileView`.
+- That `repo-layout.mts` makes no view of the disk. `no-disk` refuses `diskFileView` in `extractors/` alone.
 - That a stylesheet's resolver leaves a build tool's configuration to `style-project.mts`. The law keeps `settings` from it, and cannot see it read the file through its `FileSource`.
 - That a file does what its type says. `lawcheck explain` prints the sentence, and a person or an agent reads it.
