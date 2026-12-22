@@ -41,8 +41,8 @@ export function resolveCssPath(use: StyleUse, deps: StyleResolveDeps): StyleAnsw
     if (scheme[1]!.toLowerCase() === 'npm') return UNFOLLOWED;
     return /^\.{1,2}\//.test(address.slice(scheme[0].length)) ? UNFOLLOWED : OUTSIDE;
   }
-  // `#`, `/` and `~` are read by the settings of a build tool, which are not asked yet.
-  if (/^[#/~]/.test(address)) return UNFOLLOWED;
+  // `#`, `/` and `~` are read by the settings of a build tool, which are not asked yet. A browser and webpack take off a space around the address, postcss-import and esbuild do not.
+  if (/^[#/~\s]|\s$/.test(address)) return UNFOLLOWED;
   const name = fileName(address);
   if (name === undefined || name === '' || name.includes('*') || !deps.project.readFromOwnFolder(use)) return UNFOLLOWED;
 

@@ -18,6 +18,9 @@ const STRING: Record<string, RegExp> = {
 /** What follows `url(` when no quote does: everything to the `)`, braces and comment marks included (CSS Syntax 3, "consume a url token"). */
 const RAW_URL = /(?:[^)\\]+|\\[\s\S])*\)?/y;
 
+/** The characters a name can start with, a number and a lone `-` left out. */
+const NAME_START = /^(?:--|-?[^-\d])/;
+
 /** One statement of the sheet or of a block, while it is read. */
 interface Item {
   start: number;
@@ -27,7 +30,7 @@ interface Item {
   parts: number;
   /** Its prelude holds `//`, which no browser reads as a comment. */
   slashes: boolean;
-  /** Its prelude holds what no prelude may: at the level of the sheet a `;` or `}`, anywhere an `@import`, and after the address of an `@import` another address. */
+  /** Its prelude holds what no prelude may: at the level of the sheet a `;` or `}`, anywhere an `@import`, and after the address of an `@import` what is no layer, condition or media: another address, or a rule because a `;` is missing. */
   junk: boolean;
 }
 
@@ -70,7 +73,8 @@ function readSheet(text: string): Sheet {
     }
     if (done.slashes || done.junk || (done.at === undefined && !block)) drop();
     const name = done.at?.replace(/^-\w+-(?=keyframes$)/, '');
-    if (name === undefined ? block : COUNTING.has(name) || (name === 'layer' && (block || imported))) blocked = true;
+    // A keyword written with an escape is not read, so it counts.
+    if (name === undefined ? block : name.includes('\\') || COUNTING.has(name) || (name === 'layer' && (block || imported))) blocked = true;
   };
 
   const run = (pattern: RegExp, from: number): number => {
@@ -121,21 +125,23 @@ function readSheet(text: string): Sheet {
       }
     }
     if (top) item.parts++;
+    /** After the address of an `@import`, where layers, conditions and media stand. */
+    const condition = top && item.at === 'import' && item.parts > 1;
     if (char === '"' || char === "'") {
-      if (top && item.at === 'import' && item.parts > 1) item.junk = true;
+      if (condition) item.junk = true;
       i = run(STRING[char]!, i);
       continue;
     }
     if (char === '@') {
       const after = run(NAME, i + 1);
-      if (text.slice(i + 1, after).toLowerCase() === 'import') item.junk = true;
+      if (condition || text.slice(i + 1, after).toLowerCase() === 'import') item.junk = true;
       i = Math.max(after, i + 1);
       continue;
     }
     const word = run(NAME, i);
     if (word > i) {
       const fn = text[word] === '(' ? text.slice(i, word).toLowerCase() : undefined;
-      if (top && item.at === 'import' && item.parts > 1 && (fn === 'url' || fn === 'src')) item.junk = true;
+      if (condition && (fn === 'url' || fn === 'src' || !NAME_START.test(text.slice(i, word)))) item.junk = true;
       if (fn === 'url') {
         const inside = run(SPACE, word + 1);
         if (text[inside] !== '"' && text[inside] !== "'") {
@@ -166,7 +172,7 @@ function readSheet(text: string): Sheet {
       i++;
       continue;
     }
-    if (top && char === '}') item.junk = true;
+    if (top && (char === '}' || (condition && char !== ',' && char !== '('))) item.junk = true;
     if (top && char === '{') {
       open.push({ close: '}', owner: item });
       depth++;

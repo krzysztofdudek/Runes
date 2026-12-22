@@ -1,6 +1,6 @@
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cheapest, cpu, SMALL } from '../../helpers/work.mjs';
+import { assertLinear, cheapest, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 import { listedFileView } from '@chrisdudek/runes/relations';
 import { cssExtractor } from '../../../dist/relations/extractors/css.mjs';
 import { cssDropped } from '../../../dist/relations/extractors/css-dropped.mjs';
@@ -28,6 +28,10 @@ describe('@import as a browser takes it', () => {
     ['an apostrophe in a // comment', "// don't\n@import \"a.css\";\n.a{}\n@import \"b.css\";", []],
     ['a layer statement after the last one', '@import "a.css";\n@layer q;', ['a.css']],
     ['two with no ; between them', '@import "a.css"\n@import "b.css";', []],
+    ['a rule after it with no ; between them', '@import "a.css"\n@layer x;\n@import "b.css";', ['b.css']],
+    ['what is no media after the address', '@import "a.css" );\n@import "b.css" !x;\n@import "c.css" 1;\n@import "d.css" -;\n@import "e.css";', ['e.css']],
+    ['a layer, a condition and media after the address', '@import "a.css" layer(x.y) supports(display: grid) screen and (width >= 1px), print;\n@import "b.css" --wide;', ['a.css', 'b.css']],
+    ['a keyword written with an escape', '@m\\65 dia all {}\n@import "a.css";', []],
     ['something before the address', '@import screen "a.css";', []],
     ['a block', '@import "a.css" {}', []],
     ['a ; before the first', ';\n@import "a.css";', []],
@@ -85,6 +89,8 @@ describe('the file beside the sheet', () => {
     ['a pipeline', 'data-url:./b.css', unfollowed],
     ['a scheme', 'mailto:b.css', outside],
     ['out of the repository', '../../b.css', outside],
+    ['a space around the address', ' ./b.css', unfollowed],
+    ['a space around a bare name', 'b.css ', unfollowed],
     ['a bare name of a sheet', 'none.css', unfollowed],
     ['a bare name', 'tailwindcss', outside],
     ['a bare path of a package', 'p/dist/none.css', outside],
@@ -110,6 +116,10 @@ describe('a long sheet', () => {
     it(`is read in linear time: ${name}`, async () => {
       const run = (n) => read(make(n), (file) => cheapest(() => cpu(() => cssExtractor.uses(file).length + Number(cssDropped(file)(file.tree.rootNode)))));
       await assertLinear(() => run(8000 * SMALL), () => run(8000));
+    });
+    it(`takes no more tree steps than the sheet has characters: ${name}`, async () => {
+      const code = make(8000);
+      await read(code, (file) => withinTreeSteps(file.tree.rootNode, code.length, () => cssExtractor.uses(file).length + Number(cssDropped(file)(file.tree.rootNode))));
     });
   }
 });
