@@ -121,29 +121,28 @@ Swift binds names over the whole repository, as C# does. [languages/swift.md](la
 | `swift-environment.mts` | the key paths of SwiftUI's environment |
 | `swift-facts.mts` | the shape of the record, and its text in a key |
 | `swift-manifest.mts` | the targets and the local packages a `Package.swift` writes, read as text |
-| `swift-modules-lookup.mts` | the module of a file, its files, and the module an import names |
-| `swift-types-lookup.mts` | the types of all records put together: extensions bound to their types, supertypes, aliases, members |
-| `swift-lookup.mts` | the file a written name leads to, in the order of the language, or why there is none |
+| `swift-modules-resolve.mts` | the module of a file, its files, and the module an import names |
+| `swift-types-resolve.mts` | the types of all records put together: extensions bound to their types, supertypes, aliases, members |
+| `swift-resolve.mts` | the file a written name leads to, in the order of the language, or why there is none |
 
-**How a name travels.** `declarations()` writes one key for each file, `file\t<record>`, which `SymbolTable.valuesOf` gives back with the files that wrote it: two files with the same text give one record and two files. `uses()` writes a `path` hint: the name as `specifier`, its form as `callForm`, and in `within` the types around it (`Card+Found`; in an extension `extension API.V2+Req`). A type declared in a function has no key another file could write, so it stands there under the line it starts on (`local 12+Row`), in the record and in `within` alike. `resolver.mts` hands `within` on, as it hands on `callForm`, and knows nothing of Swift. The Swift branch of `resolve-path.mts` takes the records out of the table and gives them to `swift-lookup.mts`, which sees neither the table nor a tree.
+**How a name travels.** `declarations()` writes one key for each file, `file\t<record>`, which `SymbolTable.valuesOf` gives back with the files that wrote it: two files with the same text give one record and two files. `uses()` writes a `path` hint: the name as `specifier`, its form as `callForm`, and in `within` the types around it (`Card+Found`; in an extension `extension API.V2+Req`). A type declared in a function has no key another file could write, so it stands there under the line it starts on (`local 12+Row`), in the record and in `within` alike. `resolver.mts` hands `within` on, as it hands on `callForm`, and knows nothing of Swift. The Swift branch of `resolve-path.mts` takes the records out of the table and gives them to `swift-resolve.mts`, which sees neither the table nor a tree.
 
-**One index for a pass.** The lookup puts the records together when it is first asked, and again only after the table took a new declaration. Each question about a type and a name is answered once and kept. The module of a file is found once.
+**One index for a pass.** `swift-resolve.mts` puts the records together when it is first asked, and again only after the table took a new declaration. Each question about a type and a name is answered once and kept. The module of a file is found once.
 
-**One owner or none.** The lookup answers with all the files a name may lead to. The branch in `resolve-path.mts` turns them into one file when one owner holds them all, as it does for a package of Java, and into `{ split }` when not. So `import Core` and a type with a declaration in each branch of an `#if` need no rule of their own.
+**One owner or none.** `swift-resolve.mts` answers with all the files a name may lead to. The branch in `resolve-path.mts` turns them into one file when one owner holds them all, as it does for a package of Java, and into `{ split }` when not. So `import Core` and a type with a declaration in each branch of an `#if` need no rule of their own.
 
 The path axis was taken over the symbol axis for one reason: the symbol axis would need the resolver to know Swift's modules, access and extensions, and `resolver-languages` lets no fourth language in. Nothing in the law has to be loosened for this design.
 
 ### Types the law gains
 
-The law is not changed yet. The change that lands before the code gives it two types and one pattern more in a third, so that another language that binds names needs nothing new:
+The law holds these ahead of the code: one new type, and one pattern more in another, so that the next language that binds names needs nothing new:
 
 | Type | Files | Starts from | Rules | May use |
 |---|---|---|---|---|
 | `facts` | `extractors/*-facts.mts` | `settings` | `languages-apart`, `no-tree` | nothing |
-| `name-lookup` | `extractors/*-lookup.mts` | `path-resolver` | `languages-apart`, `no-tree` | `name-lookup`, `facts`, `settings`, `file-source`, `diagnostics` |
 | `settings`, which is there | also `extractors/*-manifest.mts` | | as today | as today |
 
-`reader` leaves the three patterns out of its paths and gains `facts` in its list. `path-dispatch` gains `name-lookup`. Neither reaches through them anything its own list refuses. The faults to plant: a reader that uses a lookup, a lookup that uses a reader or the symbol table, a record that uses anything, a manifest reader that takes a type of `web-tree-sitter`.
+`reader` leaves the two patterns out of its paths, and `reader` and `path-resolver` gain `facts` in their lists. Swift's three resolvers are `path-resolver` by their names. Nobody reaches through `facts` anything their own list refuses, because it uses nothing. `.lawcheck/faults.mjs` plants the mistakes, among them a reader that uses a resolver, a resolver that uses a reader or the symbol table, a record that uses anything and a manifest reader that takes a type of `web-tree-sitter`.
 
 ## The boundaries
 
@@ -178,10 +177,10 @@ These hold for the files of Swift and are not built yet:
 
 | Boundary | What breaks without it |
 |---|---|
-| Readers (`swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment`) use no lookup and no manifest. | What a file states would depend on the files around it, and a consumer's cache of it would be wrong. |
-| Lookups use no reader, no `web-tree-sitter` type and no symbol table. They get the records and a `FileSource`. | The order of lookup, the hardest part, could not be tested on records written by hand. |
+| Readers (`swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment`) use no resolver and no manifest. | What a file states would depend on the files around it, and a consumer's cache of it would be wrong. |
+| Resolvers (`swift-modules-resolve`, `swift-types-resolve`, `swift-resolve`) use no reader, no `web-tree-sitter` type and no symbol table. They get the records and a `FileSource`. | The order of lookup, the hardest part, could not be tested on records written by hand. |
 | `swift-manifest.mts` is given the text of a manifest and gives back what it writes. It looks for no file. | The same manifest would mean another thing on another machine. |
-| `swift-modules-lookup.mts` alone says which module a file is in. | Two answers to one question, as with two readers of one configuration. |
+| `swift-modules-resolve.mts` alone says which module a file is in. | Two answers to one question, as with two readers of one configuration. |
 
 Three older files cross the line between reader and resolver. `ruby.mts` uses `ruby-resolve.mts` and `rust.mts` uses `rust-resolve.mts`, for the names of keys. `csharp-resolve.mts` uses `csharp.mts`, whose keys it decodes. The law draws the line for every language and names these three files as they are.
 
@@ -213,12 +212,13 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `file-source` | `src/relations/file-view.mts`, `exact-case.mts` | the two files under `src/relations/` that read the disk |
 | `embedded-views` | `src/relations/embedded-views.mts` (not built yet) | it finds the elements of a text and cuts it into views. It uses nothing, so a component and a page are cut the same way. The resolvers of a page ask it for `<base>` and the import map |
 | `registry` | `extractors/registry.mts` | the other place that knows every language. It uses readers and no resolver |
-| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
+| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads` (not built yet), and of Swift `swift`, `swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
 | `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |
 | `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what readers of several languages have in common. It uses no language |
 | `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader. What a page says of its own addresses it takes from `embedded-views`, as text and never as a tree (not built yet) |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
-| `settings` | `*-alias`, `*-range`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
+| `settings` | `*-alias`, `*-range`, `*-manifest`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
+| `facts` | `extractors/*-facts.mts` (not built yet) | the record of one file, written by a reader and read by a resolver. It uses nothing, so neither reaches the other through it |
 | `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve` in `extractors/` (not built yet) | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
 | `style-package` | `extractors/style-package.mts` (not built yet) | the one reader of the stylesheet a package gives. What CSS and Sass ask differently comes as arguments, so it uses neither `style-project` nor a resolver of stylesheets |
 | `style-project` | `extractors/style-project.mts` (not built yet) | the one reader of a build tool's configuration for stylesheets |
@@ -253,8 +253,8 @@ A list of types says which part uses which. These rules hold what a list cannot 
 | `no-disk` | no file loads `node:fs`, in any form of loading, or uses `createRequire`, which looks for packages on the disk; no file of `extractors/` names `diskFileView`, so what a resolver reads is a required argument of it | `relations` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
 | `no-network` | no file loads a network module or names `fetch` or `WebSocket`, called or handed on | `source` | the promise in the README, no network at run time |
 | `no-program` | no file loads `node:child_process` or `node:cluster` | `version`, `grammars`, `grammars-index`, `ast`, `file-source`, `relations`, `cli` | reading code would start a program on the consumer's machine |
-| `no-tree` | no import of `web-tree-sitter`, a type included | `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-package`, `style-project` | an answer about a path could not be tested without a parser |
-| `languages-apart` | in `extractors/`, a file uses only files of its own language, by the first word of its name, and what several share | `reader`, `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-package`, `style-project` | a fix in one language would move the edges of another |
+| `no-tree` | no import of `web-tree-sitter`, a type included | `path-resolver`, `name-binder`, `settings`, `facts`, `style-resolver`, `style-package`, `style-project` | an answer about a path could not be tested without a parser |
+| `languages-apart` | in `extractors/`, a file uses only files of its own language, by the first word of its name, and what several share | `reader`, `path-resolver`, `name-binder`, `settings`, `facts`, `style-resolver`, `style-package`, `style-project` | a fix in one language would move the edges of another |
 | `resolver-languages` | the resolver takes `csharp`, `csharp-reach`, `csharp-resolve`, `java-resolve` and `ruby-resolve` from `extractors/`, and no other language | `resolver` | a new language would be spread over the resolver |
 | `law-in-document` | this page names each type and each rule | `architecture` | nobody dares to change what nobody explained |
 

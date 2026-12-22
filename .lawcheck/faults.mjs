@@ -13,7 +13,7 @@ const LAW = '.lawcheck/law.yaml';
 const USE = 'forbidden-use';
 
 // Files the design names and nobody has built yet. A copy gets an empty one, so that a mistake can point at it.
-const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'style-package', 'style-project', 'html', 'html-address', 'html-templates', 'html-resolve', 'html-module-resolve'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
+const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'style-package', 'style-project', 'html', 'html-address', 'html-templates', 'html-resolve', 'html-module-resolve', 'swift', 'swift-syntax', 'swift-declares', 'swift-scope', 'swift-uses', 'swift-imports', 'swift-macros', 'swift-environment', 'swift-facts', 'swift-manifest', 'swift-modules-resolve', 'swift-types-resolve', 'swift-resolve'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
 
 const load = (path) => `import '${path}';`;
 const mistake = (file, code, caught) => ({ file, code, caught });
@@ -56,6 +56,22 @@ const LISTS = [
   mistake(`${X}css-tool-module.mts`, load('../symbol-table.mjs'), USE), correct(`${X}css-tool-module.mts`, load('./typescript-resolve.mjs')),
   mistake(`${X}style-package.mts`, load('./style-project.mjs'), USE), correct(`${X}style-package.mts`, load('./typescript-resolve.mjs')),
   mistake(`${X}style-project.mts`, load('../symbol-table.mjs'), USE), correct(`${X}style-project.mts`, load('./bundler-alias.mjs')),
+  mistake(`${X}swift-uses.mts`, load('./swift-resolve.mjs'), USE), correct(`${X}swift-uses.mts`, load('./swift-syntax.mjs')),
+  mistake(`${X}swift-declares.mts`, load('./swift-manifest.mjs'), USE), correct(`${X}swift-declares.mts`, load('./swift-facts.mjs')),
+  mistake(`${X}swift-resolve.mts`, load('./swift-declares.mjs'), USE), correct(`${X}swift-resolve.mts`, load('./swift-types-resolve.mjs')),
+  mistake(`${X}swift-types-resolve.mts`, load('../symbol-table.mjs'), USE), correct(`${X}swift-types-resolve.mts`, load('./swift-facts.mjs')),
+  mistake(`${X}swift-modules-resolve.mts`, load('../symbol-table.mjs'), USE), correct(`${X}swift-modules-resolve.mts`, `${load('./swift-manifest.mjs')}\n${load('../file-view.mjs')}`),
+  mistake(`${X}swift-facts.mts`, load('./lines.mjs'), USE), correct(`${X}swift-facts.mts`, 'export const x = 1;'),
+  mistake(`${X}swift-manifest.mts`, load('./swift-syntax.mjs'), USE), correct(`${X}swift-manifest.mts`, load('../file-view.mjs')),
+  mistake(`${R}resolve-path.mts`, load('./extractors/swift-uses.mjs'), USE),
+ 
+  mistake(`${X}registry.mts`, load('./swift-resolve.mjs'), USE),
+  mistake(`${X}csharp-reach.mts`, load('./swift-manifest.mjs'), 'languages-apart'), mistake(`${X}kotlin.mts`, load('./swift-facts.mjs'), 'languages-apart'),
+  mistake(`${X}swift-manifest.mts`, "import type { Tree } from 'web-tree-sitter';", 'no-tree'), mistake(`${X}swift-resolve.mts`, "import type { Tree } from 'web-tree-sitter';", 'no-tree'),
+  mistake(`${X}swift-facts.mts`, "import type { Tree } from 'web-tree-sitter';", 'no-tree'),
+  mistake(`${X}swift-modules-resolve.mts`, "import { readFileSync } from 'node:fs';", 'no-disk'), mistake(`${X}swift-resolve.mts`, load('./csharp-project.mjs'), 'languages-apart'),
+  mistake(`${R}repo-layout.mts`, load('./extractors/swift-facts.mjs'), USE), correct(`${R}resolve-path.mts`, load('./extractors/swift-resolve.mjs')),
+  mistake(`${X}registry.mts`, load('./swift-facts.mjs'), USE), mistake(`${X}lines.mts`, load('./swift-facts.mjs'), USE),
   mistake('src/cli/new.mts', load('../fs/root.mjs'), USE), correct('src/cli/new.mts', load('./table.mjs')),
   mistake('src/mcp/new.mts', load('../testkit/client.mjs'), USE), correct('src/mcp/new.mts', load('../cli/table.mjs')),
   mistake('src/testkit/new.mts', load('../relations/resolver.mjs'), USE), correct('src/testkit/new.mts', load('../mcp/process.mjs')),

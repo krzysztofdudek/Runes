@@ -27,12 +27,12 @@ rules:
 
 types:
   grammar-build:
-    about: The recipe that builds the pinned grammars.
+    about: Builds the pinned grammars.
     paths: ["src/grammars/build.mts"]
     rules: [built-ins-only]
     may_use: [grammars]
   source:
-    about: All else that ships; each has a kind below.
+    about: All else that ships, by kind.
     paths: ["src/**/*.{js,cjs,mjs,ts,cts,mts}", "!src/grammars/build.mts"]
     rules: [known-part, built-ins-only, no-network]
     types:
@@ -42,7 +42,7 @@ types:
         rules: [no-program]
         may_use: []
       grammars:
-        about: The language table, the manifest and installed packages.
+        about: Languages, the manifest and installed packages.
         paths: ["src/grammars/*.mts", "!src/grammars/index.mts"]
         rules: [no-program]
         may_use: [grammars, version]
@@ -62,7 +62,7 @@ types:
         rules: [no-program]
         may_use: [file-source]
       relations:
-        about: Which file uses which; each has a kind below.
+        about: Which file uses which, by kind.
         paths: ["src/relations/**", "!src/relations/{file-view,exact-case}.mts"]
         rules: [no-disk, no-program]
         types:
@@ -88,11 +88,11 @@ types:
             paths: ["src/relations/symbol-table.mts"]
             may_use: []
           diagnostics:
-            about: Reports of settings that cannot be read.
+            about: Reports of unreadable settings.
             paths: ["src/relations/diagnostics.mts"]
             may_use: []
           embedded-views:
-            about: Finds the elements of a component or a page and cuts it.
+            about: Cuts a component or a page into its languages.
             paths: ["src/relations/embedded-views.mts"]
             may_use: []
           registry:
@@ -101,35 +101,40 @@ types:
             may_use: [reader, shared-reading]
           reader:
             about: Reads one file from its tree and opens no other.
-            paths: ["src/relations/extractors/*.mts", "!src/relations/extractors/{registry,types,lines,scope-walk,jvm-same-package,style-*,css-tool-module,csharp-*,*-shared,*-resolve,*-alias,*-range}.mts"]
+            paths: ["src/relations/extractors/*.mts", "!src/relations/extractors/{registry,types,lines,scope-walk,jvm-same-package,style-*,css-tool-module,csharp-*,*-shared,*-resolve,*-alias,*-range,*-facts,*-manifest}.mts"]
             rules: [languages-apart]
-            may_use: [reader, shared-reading, ast]
+            may_use: [reader, shared-reading, facts, ast]
             types:
               old-reader:
                 about: Takes key names from its resolver; none joins.
                 paths: ["src/relations/extractors/{ruby,rust}.mts"]
                 may_use: [path-resolver, shared-reading]
           shared-reading:
-            about: What the readers of several languages share.
+            about: What readers of several languages share.
             paths: ["src/relations/extractors/{types,lines,scope-walk,jvm-same-package,*-shared}.mts"]
             may_use: [shared-reading]
           path-resolver:
-            about: Finds the file a path names, or why there is none.
+            about: Finds the file a path or a name leads to, or why none.
             paths: ["src/relations/extractors/*-resolve.mts", "!src/relations/extractors/{csharp-,css-*,scss-*}resolve.mts"]
             rules: [languages-apart, no-tree]
-            may_use: [path-resolver, settings, embedded-views, file-source, diagnostics]
+            may_use: [path-resolver, facts, settings, embedded-views, file-source, diagnostics]
           name-binder:
-            about: Binds C# names by the keys of their reader; none joins.
+            about: Binds C# names by its reader's keys; none joins.
             paths: ["src/relations/extractors/csharp-resolve.mts"]
             rules: [languages-apart, no-tree]
             may_use: [reader, shared-reading, symbol-table]
           settings:
             about: Reads project settings as text, never run.
-            paths: ["src/relations/extractors/{*-alias,*-range,csharp-msbuild,csharp-project,csharp-reach}.mts"]
+            paths: ["src/relations/extractors/{*-alias,*-range,*-manifest,csharp-msbuild,csharp-project,csharp-reach}.mts"]
             rules: [languages-apart, no-tree]
             may_use: [settings, file-source]
+          facts:
+            about: What one file declares, as text in a key.
+            paths: ["src/relations/extractors/*-facts.mts"]
+            rules: [languages-apart, no-tree]
+            may_use: []
           style-resolver:
-            about: Finds the file a stylesheet names, or why there is none.
+            about: Finds the file a stylesheet names.
             paths: ["src/relations/extractors/{css-*resolve,scss-*resolve,css-tool-module}.mts"]
             rules: [languages-apart, no-tree]
             may_use: [style-resolver, style-package, style-project, path-resolver, shared-reading, file-source]
@@ -139,7 +144,7 @@ types:
             rules: [languages-apart, no-tree]
             may_use: [path-resolver, file-source]
           style-project:
-            about: The settings that govern a stylesheet.
+            about: The settings of a stylesheet.
             paths: ["src/relations/extractors/style-project.mts"]
             rules: [languages-apart, no-tree]
             may_use: [settings, path-resolver, file-source, diagnostics]
@@ -158,7 +163,7 @@ types:
         may_use: [testkit, cli, mcp]
         types:
           runtime-pins:
-            about: Compares installed grammars with the pins.
+            about: Compares grammars with the pins.
             paths: ["src/testkit/runtime/*.mts"]
             may_use: [runtime-pins, grammars, grammar-build]
       fs:
@@ -170,7 +175,7 @@ types:
     about: The compiled src; never edited by hand.
     paths: ["dist/**"]
   test:
-    about: The tests, run against the built package.
+    about: Tests of the built package.
     paths: ["test/**"]
     may_use: [test, built, script, project-file]
   script:
@@ -178,7 +183,7 @@ types:
     paths: ["scripts/*.mjs"]
     may_use: [script, built]
   vendor-tool:
-    about: The vendoring tool, copied as it stands.
+    about: The vendoring tool, copied as is.
     paths: ["tools/*.mjs"]
     rules: [built-ins-only]
     may_use: []
@@ -186,7 +191,7 @@ types:
     about: How the package is built and checked.
     paths: ["package.json", "tsconfig*.json", ".github/workflows/*.yml"]
   grammar-pins:
-    about: The grammar pins and patches; never the bytes.
+    about: Grammar pins and patches, never bytes.
     paths: ["grammars/**"]
   expected-edges:
     about: The edges Runes must give.

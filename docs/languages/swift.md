@@ -99,17 +99,17 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 
 | Written | `callForm` | Edge to |
 |---|---|---|
-| a type in the place of a type: `let o: Order`, `[Order]`, `any P`, `some P`, `class A: B`, `where T: P`, `as? Order`, `is Order`, `throws(E)`, a type argument, that of an extended type too (`extension [Order]`) | `'type'` | the file of the type |
-| a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `\Order.id`, `#selector(Order.f)` | `'value'` | the file of the type |
+| a type in the place of a type: `let o: Order`, `[Order]`, `any P`, `some P`, `class A: B`, `where T: P`, `as? Order`, `is Order`, `throws(E)`, a type argument, that of an extended type too (`extension [Order]`) | `'swift-type'` | the file of the type |
+| a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `\Order.id`, `#selector(Order.f)` | `'swift-value'` | the file of the type |
 | each further name of a dotted one: `Outer.Inner`, `Order.empty` | as the first | the file that declares it: another extension of the type may. A member no file declares is `Order`'s own |
 | `Self.x`: `Self.empty`, `Self.Row()`, in the place of a type too | as the first | the file that declares `x`, read as if the name of the type around stood there. `Self` alone gives nothing: in an extension the line of the extension leads to the type already |
-| `extension Order` | `'extended'` | the file of the type |
-| `@Kept`, `@Rows`, `@Disk`, `@Kit.Kept`, `@AddInit` | `'attribute'` | the file of the type, else of the macro |
-| `#stringify(…)` | `'macro'` | the file of the macro |
-| `#externalMacro(module: "M", type: "T")` | `'declaration'`, written `M.T` | the file of `T` in the module `M` |
-| `import M`, with any attributes and access | `'module'` | the module, when one owner holds all its files. Else `ambiguous`, with the files |
-| `import struct M.T`, any kind, `M.T` or `M::T` | `'declaration'` | the file of the declaration |
-| `@Environment(\.act)`, `.environment(\.act, …)`, `.transformEnvironment(\.act)` | `'environment'` | the file that adds `act` to `EnvironmentValues` |
+| `extension Order` | `'swift-extended'` | the file of the type |
+| `@Kept`, `@Rows`, `@Disk`, `@Kit.Kept`, `@AddInit` | `'swift-attribute'` | the file of the type, else of the macro |
+| `#stringify(…)` | `'swift-macro'` | the file of the macro |
+| `#externalMacro(module: "M", type: "T")` | `'swift-declaration'`, written `M.T` | the file of `T` in the module `M` |
+| `import M`, with any attributes and access | `'swift-module'` | the module, when one owner holds all its files. Else `ambiguous`, with the files |
+| `import struct M.T`, any kind, `M.T` or `M::T` | `'swift-declaration'` | the file of the declaration |
+| `@Environment(\.act)`, `.environment(\.act, …)`, `.transformEnvironment(\.act)` | `'swift-environment'` | the file that adds `act` to `EnvironmentValues` |
 
 `M::T` is a dotted name whose first part can only be a module.
 
