@@ -15,6 +15,7 @@ const PER_LANGUAGE = {
   cpp: 32,
   csharp: 320,
   go: 25,
+  html: 0,
   java: 76,
   javascript: 10,
   kotlin: 77,
@@ -27,7 +28,7 @@ const PER_LANGUAGE = {
 };
 
 test('the catalogue holds these cases of each language', () => {
-  const found = {};
+  const found = Object.fromEntries(Object.keys(PER_LANGUAGE).map((language) => [language, 0]));
   for (const c of cases) found[c.language] = (found[c.language] ?? 0) + 1;
   assert.deepEqual(found, PER_LANGUAGE);
 });
