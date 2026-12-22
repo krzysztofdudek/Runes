@@ -1,5 +1,5 @@
-import type { FileSource } from '../file-view.mjs';
-import type { TsResolveDeps } from './typescript-resolve.mjs';
+import { type FileSource } from '../file-view.mjs';
+import { type TsResolveDeps } from './typescript-resolve.mjs';
 /** The stylesheet found, or why there is none (`split`: the files it could be, sorted). */
 export type StyleFound = {
     file: string;
@@ -24,5 +24,7 @@ export interface StylePackageAsk {
     /** What stands at a repository path in the folder of a package that has no `exports`, by the asker's own order of looking. undefined: nothing. */
     lookup(place: string): StyleFound | undefined;
 }
+/** The target a value of `exports` or `imports` names: the first string that the conditions reach, in the order of the file. A `null` reached ends it. */
+export declare function pickStyleTarget(value: unknown, conditions: readonly string[]): string | undefined;
 /** The stylesheet a package of the repository gives for a specifier with no `~` or `pkg:` before it. undefined: the name is no package of the repository. */
-export declare function resolveStylePackage(_specifier: string, _fromFile: string, _ask: StylePackageAsk, _files: FileSource, _packages: TsResolveDeps): StyleFound | undefined;
+export declare function resolveStylePackage(specifier: string, fromFile: string, ask: StylePackageAsk, files: FileSource, packages: TsResolveDeps): StyleFound | undefined;

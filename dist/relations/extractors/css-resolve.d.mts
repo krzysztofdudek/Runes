@@ -1,5 +1,5 @@
-import type { FileSource } from '../file-view.mjs';
-import type { TsResolveDeps } from './typescript-resolve.mjs';
+import { type FileSource } from '../file-view.mjs';
+import { type TsResolveDeps } from './typescript-resolve.mjs';
 import type { StyleProject } from './style-project.mjs';
 import type { StyleAnswer, StyleUse } from './types.mjs';
 /** What every resolver of a stylesheet address is given. */
