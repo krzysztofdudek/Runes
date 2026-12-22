@@ -371,7 +371,7 @@ for (const mode of ['in-process', 'spawn']) {
         s.raw({ jsonrpc: '2.0', method: 'notifications/cancelled', params: { requestId: 'never-sent' } });
         const again = await s.call('demo_echo', { text: 'again', root: tmp }, 'c2');
         assert.equal(textOf(again), 'again');
-        await new Promise((r) => setTimeout(r, 100));
+        await s.request('ping');
         assert.ok(!s.seen.some((m) => m.id === 'c1'), 'the running call cancelled: no answer');
         assert.equal(s.seen.filter((m) => m.id === 'c2').length, 1, 'the queued call dropped, the reused id answered once');
         // A late cancel for a call already answered is ignored: a later request reusing the id is answered.

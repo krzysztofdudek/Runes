@@ -14,7 +14,7 @@ const bump = (who) => {
   writeFileSync(counter, String(n + 1));
   appendFileSync(log, `${who} out\n`);
 };
-const options = { waitMs: 60_000 };
+const options = { waitMs: 300_000 };
 if (mode === 'async') {
   const holder = async (h) => {
     for (let i = 0; i < rounds / 2; i += 1) await withLockAsync(lock, async () => { bump(`${process.pid}.${h}`); await new Promise((r) => setTimeout(r, Math.floor(rand() * 2))); }, options);

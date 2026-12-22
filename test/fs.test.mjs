@@ -122,8 +122,11 @@ describe('withLock', () => {
       writeFileSync(`${lock}.break`, lockHolderText(process.pid));   // a live breaker, not yet stale
       // 300 ms are thirty readings of 10 ms; a few more are the breaker's own.
       const clock = readingClock(t, 10, 500);
+      const pauses = t.mock.method(Atomics, 'wait');
       assert.throws(() => withLock(lock, () => 0, { waitMs: 300 }), (e) => e instanceof LockHeldError && e.stale === true && /is stale .* could not be taken over in time/.test(e.message));
       assert.ok(clock.readings <= 62, `bounded by waitMs (${clock.readings} readings of the clock)`);
+      const longest = Math.max(...pauses.mock.calls.map((c) => c.arguments[3]));
+      assert.ok(longest < 100, `no pause between two looks outlasts the wait (${longest} ms)`);
     } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
@@ -284,6 +287,7 @@ describe('renameWithRetry', () => {
     // An injected clock on which each rename takes 10 ms: with pauses of 5, 10, 20 and 40 ms, the fourth would end past the 60 ms.
     let now = 0;
     t.mock.method(Date, 'now', () => now);
+    const pauses = t.mock.method(Atomics, 'wait', () => 'timed-out');
     let calls = 0;
     const busy = () => {
       now += 10;
@@ -293,6 +297,7 @@ describe('renameWithRetry', () => {
     };
     assert.throws(() => renameWithRetry('a', 'b', { platform: 'win32', budgetMs: 60, rename: busy }), /EBUSY/);
     assert.equal(calls, 4);
+    assert.deepEqual(pauses.mock.calls.map((c) => c.arguments[3]), [5, 10, 20]);
   });
 
   test('replaces an existing file on this platform', () => {
