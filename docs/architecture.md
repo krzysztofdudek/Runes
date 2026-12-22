@@ -47,7 +47,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `css-text.mts` | the value of a string or of a `url()` as CSS reads it, escapes included |
 | `css-dropped.mts` | which parts of a `.css` tree a browser throws away: after `//`, after an error, after a misplaced rule |
 | `css-imports.mts` | `@import` of plain CSS, in both languages |
-| `css-urls.mts` | addresses in values, and the keys about custom properties |
+| `css-urls.mts` | addresses in values |
 | `css-from.mts` | what CSS Modules and Tailwind write: `composes`, `@value`, `:import`, `var(… from …)`, `@reference`, `@config`, `@plugin` |
 | `scss-loads.mts` | what Sass itself loads: `@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()` |
 | `css-resolve.mts` | the file a stylesheet address names |
@@ -59,7 +59,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 
 `src/relations/embedded-views.mts` holds the reader of languages inside a component. The reader of `<script>` moves there from `typescript.mts`, because a component is not TypeScript.
 
-Both extractors declare into one namespace of the symbol table, `stylesheet`, as Java and Kotlin share `jvm`: a custom property set in a `.css` file is used in a `.scss` file.
+Both extractors declare no keys: every address names its file, or stays `unfollowed`.
 
 The settings of a package (`package.json`, workspaces, `imports`) come from the TypeScript resolver's reader, `makeTsResolveDeps`. A second reader of the same files could give a second answer.
 
@@ -70,7 +70,7 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | Language | Takes | Needs of its own |
 |---|---|---|
 | HTML | `embeddedViews` (one view per element is the shape its scripts and styles need), the `url` form, `css-url-resolve.mts` for addresses that start with `/`, asset files in the catalogue | a grammar pin with a patch, its own extractor |
-| Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-project.mts`, the `stylesheet` namespace, the `lang` of a style block | its grammar and its own order of looking for files |
+| Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
 | Swift | the catalogue's count per language | binds names, not paths, so it follows C# and Kotlin and takes nothing from here |
 | YAML, TOML | a patch in the manifest, as CSS and JSON have one; files known by name (`fileNames` of `LanguageDef`, which comes with [JSON](languages/json.md), not built yet) | their endings and names |
 | shell | the pin `bash`, which is there already | a row in the language table |
