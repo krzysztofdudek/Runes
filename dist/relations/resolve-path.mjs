@@ -135,7 +135,8 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
         return deps;
     };
     // One Python resolver for the whole pass: it memoizes its probes and indexes the discovered roots by the names they hold (issue 013).
-    const python = makePythonResolver(exists, isExcluded, makePythonProjectRoots(plain, isExcluded), (repoRelPosix) => plain.list(repoRelPosix)?.map((e) => e.name));
+    const pythonLayout = makePythonProjectRoots(plain, isExcluded);
+    const python = makePythonResolver(exists, isExcluded, () => pythonLayout().projects, (repoRelPosix) => plain.list(repoRelPosix)?.map((e) => e.name), () => pythonLayout().pytest);
     // TS/JS: a candidate is a FILE (a directory named like `./x.config` is never a module), and
     // non-relative specifiers read tsconfig `paths`/`baseUrl` and in-repo package.json files.
     const isFile = (repoRelPosix) => probe.isFile(repoRelPosix);
@@ -491,11 +492,15 @@ function makeRustResolveDeps(plain, exists) {
         return (manifest.edition ?? '2015') === '2015';
     }
     /** The in-repo dependencies of the package at `pkgDir`: each with the name code uses for it and its library tree (undefined when the dependency has no library), in the manifest's order. A registry, git or out-of-repo dependency is none, unless a `[patch]` of the workspace root replaces it with a path. */
-    function* pathDependencies(pkgDir, manifest) {
+    function* dependencySources(pkgDir, manifest) {
         for (const [key, spec] of manifest.dependencies) {
             let depDir;
             let rename = spec.package;
             let source = spec;
+            if (spec.base) {
+                yield { key, rename, depDir: undefined, based: true };
+                continue;
+            }
             if (spec.path !== undefined) {
                 depDir = under(pkgDir, spec.path);
             }
@@ -507,7 +512,7 @@ function makeRustResolveDeps(plain, exists) {
                     const ws = manifestAt(cur);
                     const inherited = ws?.workspaceDependencies.get(key);
                     if (inherited !== undefined) {
-                        if (inherited.path !== undefined)
+                        if (inherited.path !== undefined && !inherited.base)
                             depDir = under(cur, inherited.path);
                         rename = rename ?? inherited.package;
                         source = inherited;
@@ -520,8 +525,19 @@ function makeRustResolveDeps(plain, exists) {
                 }
             }
             // A registry or git dependency that a `[patch]` of the workspace root replaces with a path: the package it is called by `package =`, else by its key. A dependency with a path of its own is not replaced.
-            if (depDir === undefined && source.path === undefined && !source.workspace)
-                depDir = patchedDir(pkgDir, rename ?? key, source);
+            let based = source.base === true;
+            if (depDir === undefined && source.path === undefined && !source.workspace) {
+                const patched = patchedDir(pkgDir, rename ?? key, source);
+                if (patched?.base)
+                    based = true;
+                else
+                    depDir = patched?.dir;
+            }
+            yield { key, rename, depDir, based };
+        }
+    }
+    function* pathDependencies(pkgDir, manifest) {
+        for (const { key, rename, depDir } of dependencySources(pkgDir, manifest)) {
             if (depDir === undefined)
                 continue; // registry / git / out-of-repo → external
             const dir = depDir;
@@ -588,7 +604,7 @@ function makeRustResolveDeps(plain, exists) {
                 continue;
             for (const [key, entry] of entries)
                 if ((entry.package ?? key) === packageName && entry.path !== undefined)
-                    return under(wsDir, entry.path);
+                    return entry.base ? { base: true } : { dir: under(wsDir, entry.path) };
         }
         return undefined;
     }
@@ -604,7 +620,17 @@ function makeRustResolveDeps(plain, exists) {
         }
         return rustFileDeclares(text, name);
     }
-    return { crateRootFor, dependencyFor, rootDeclares, crateBoundBy };
+    function unfollowedDependency(fromFile, name) {
+        const pkgDir = packageDirFrom(dirOf(toPosix(fromFile)));
+        const manifest = pkgDir === undefined ? undefined : manifestAt(pkgDir);
+        if (pkgDir === undefined || manifest === undefined)
+            return false;
+        for (const dep of dependencySources(pkgDir, manifest))
+            if (dep.based && normalizeCrateName(dep.key) === name)
+                return true;
+        return false;
+    }
+    return { crateRootFor, dependencyFor, rootDeclares, crateBoundBy, unfollowedDependency };
 }
 /** Which Cargo target a package-relative `.rs` path belongs to, following Cargo's target
  *  auto-discovery. `srcDir` is the target's module-tree root and `rootFiles` its crate-root
@@ -957,6 +983,8 @@ export function parseCargoManifest(text) {
             spec.git = tomlString(value) ?? '';
         else if (field === 'registry')
             spec.registry = tomlString(value) ?? '';
+        else if (field === 'base')
+            spec.base = true;
     };
     // The table of entries a dependency entry belongs to: a package's dependencies, `[workspace.dependencies]`, or one `[patch.<source>]` table.
     const tableOf = (entry) => {
@@ -1161,33 +1189,88 @@ const PYTHON_FIXTURE_DIRS = new Set(['tests', 'test', 'fixtures']);
  * - `pyproject.toml`, from 1.2.0 also: maturin's `[tool.maturin] python-source` and the PDM backend's `[tool.pdm.build] package-dir` (each a string), and Hatch's `sources` under `[tool.hatch.build.targets.wheel]`, or under `[tool.hatch.build]` when the wheel target sets none, as an array of strings (each a prefix the wheel drops) or a mapping, inline or as its own table, whose every member maps a prefix to `""`; a member that rewrites a prefix to another names nothing for the whole key, and a wheel option so refused, or empty, still replaces the build-wide one.
  * - `setup.cfg`: the empty key of `[options] package_dir`, and the first directory of `[options.packages.find] where`, read as setuptools reads them (a list of lines, or of comma-separated items on one line).
  *
- * Any other key or form gives nothing, and a key with a value it cannot read whole (an element that is not a string, a mapping of a named package) gives nothing for that key: a misread root moves every absolute import of a project, so the reader refuses rather than guesses. A path that is absolute, holds a backslash or climbs above the manifest's directory names no root, so a root never leaves the project.
+ * - `pyproject.toml`, from 1.3.0 also: uv's `[tool.uv.build-backend] module-root` (`""` is the manifest's directory) where `[build-system] build-backend` is `uv_build` (without a build system no tool reads it); Poetry's `[[tool.poetry.packages]]`; a key of the list above written inside an inline table (`find = { where = ["lib"] }`); and a `package-dir` that only maps named packages, each to a directory ending in the package's own path (`"pkg" = "lib/pkg"` names `lib`; the manifest's directory too, when `[tool.setuptools] packages` lists a package the mapping leaves out); and `[tool.hatch.build] packages`, which the wheel target's own replaces.
+ *
+ * Any other key gives nothing. A setting of the keys above whose form cannot be read (a value that is not a string, a `packages` element with `to`, a mapping that renames a directory, a path that is absolute, holds a backslash or climbs above the manifest's directory) names no root either, and is reported as `unfollowed`: a misread root moves every absolute import of a project, so the reader refuses rather than guesses.
  */
 export function pythonManifestRoots(name, text) {
-    const raw = name === 'pyproject.toml' ? pyprojectRoots(text) : name === 'setup.cfg' ? setupCfgRoots(text) : [];
-    return raw.flatMap((root) => {
-        const trimmed = root.trim();
-        if (trimmed === '' || trimmed.includes('\\') || path.posix.isAbsolute(trimmed))
-            return [];
-        const normalized = path.posix.normalize(trimmed).replace(/\/+$/, '');
-        return normalized === '' || normalized === '..' || normalized.startsWith('../') ? [] : [normalized];
-    });
+    return readPythonManifest(name, text).roots;
 }
-/** The roots `pythonManifestRoots` reads from a `pyproject.toml`. */
-function pyprojectRoots(text) {
+/** `value` as a directory relative to the manifest's own, or undefined when it names none inside it. */
+function manifestPath(value) {
+    const trimmed = value.trim();
+    if (trimmed === '' || trimmed.includes('\\') || path.posix.isAbsolute(trimmed))
+        return undefined;
+    const normalized = path.posix.normalize(trimmed).replace(/\/+$/, '');
+    return normalized === '' || normalized === '..' || normalized.startsWith('../') ? undefined : normalized;
+}
+export function readPythonManifest(name, text) {
+    const read = name === 'pyproject.toml' ? pyprojectRoots(text) : name === 'setup.cfg' ? setupCfgRoots(text) : undefined;
+    if (read === undefined)
+        return { roots: [] };
     const roots = [];
-    const strings = (value) => {
-        const items = inlineArrayItems(value)?.map(tomlString);
-        return items === undefined || items.some((item) => item === undefined) ? undefined : items;
-    };
-    // Hatch's sources: each key's roots, or undefined once a member rewrites a prefix to another, which no root can express. The table form collects its members across lines.
-    const hatchSources = new Map();
-    const addHatchSource = (key, root, to) => {
-        const sofar = hatchSources.has(key) ? hatchSources.get(key) : [];
-        hatchSources.set(key, sofar === undefined || root === undefined || to !== '' ? undefined : [...sofar, root]);
-    };
+    let refused = read.refused;
+    for (const written of read.roots) {
+        const root = manifestPath(written);
+        if (root !== undefined)
+            roots.push(root);
+        else if (written.trim() !== '')
+            refused = true;
+    }
+    const dirs = read.dirs.flatMap((dir) => manifestPath(dir) ?? []);
+    return { roots, ...(refused ? { unfollowed: { dirs, names: read.names } } : {}), ...(read.exclusive ? { exclusive: true } : {}), ...(read.moved.length > 0 ? { moved: read.moved } : {}) };
+}
+/** Setuptools' `package-dir`: the empty name gives the root of every package the mapping does not name, which is the manifest's own directory when only named packages are mapped and `packages` lists one more. A named package whose directory ends in the package's own path has the directory above it as its root; any other directory renames the package, and cannot be followed. */
+function packageDirRoots(entries, packages, into) {
+    if (entries.length === 0)
+        return;
+    const everyOther = entries.some(([name]) => name === '');
+    for (const [name, dir] of entries) {
+        if (name === '') {
+            if (dir === undefined)
+                into.refused = true;
+            else
+                into.roots.push(dir);
+            continue;
+        }
+        const own = name.split('.').join('/');
+        const at = dir === undefined ? undefined : manifestPath(dir);
+        if (at !== undefined && (at === own || at.endsWith(`/${own}`))) {
+            const root = at === own ? '.' : at.slice(0, -own.length - 1);
+            into.roots.push(root);
+            into.moved.push({ name, root });
+        }
+        else {
+            into.moved.push({ name });
+            if (everyOther)
+                continue;
+            into.refused = true;
+            into.names.push(name.split('.')[0]);
+            if (at !== undefined)
+                into.dirs.push(at, path.posix.dirname(at));
+        }
+    }
+    if (!everyOther && packages.some((pkg) => !entries.some(([name]) => pkg === name || pkg.startsWith(`${name}.`))))
+        into.roots.push('.');
+}
+/** The `key = value` pairs of a TOML text at their full key paths, an inline table read as the dotted keys it stands for, except where `whole` says its members are names and not keys. An element of an array of tables is reported by `element` and its pairs carry its number. */
+function tomlAssignments(text, whole, assign, table) {
     let section = [];
-    let arrayTable = false;
+    let element;
+    let elements = 0;
+    const put = (segments, value, at) => {
+        const members = whole(segments.join('.')) ? undefined : inlineTableMembers(value);
+        if (members === undefined) {
+            assign(segments, value, at);
+            return;
+        }
+        table?.(segments, false);
+        for (const member of members) {
+            const kv = KEY_VALUE.exec(member);
+            if (kv)
+                put([...segments, ...keySegments(kv[1])], kv[2].trim(), at);
+        }
+    };
     for (const logicalLine of tomlLogicalLines(text)) {
         const line = logicalLine.trim();
         if (line === '')
@@ -1195,56 +1278,115 @@ function pyprojectRoots(text) {
         const header = /^\[\[?\s*([^\]]+?)\s*\]\]?$/.exec(line);
         if (header) {
             section = keySegments(header[1]);
-            arrayTable = line.startsWith('[[');
-            // The table form sets the option even before, or without, a member.
-            const table = section.join('.');
-            if (!arrayTable && HATCH_SOURCES.has(table) && !hatchSources.has(table))
-                hatchSources.set(table, []);
+            element = line.startsWith('[[') ? elements++ : undefined;
+            table?.(section, element !== undefined);
             continue;
         }
         const kv = KEY_VALUE.exec(line);
-        if (!kv || arrayTable)
-            continue;
-        const segments = [...section, ...keySegments(kv[1])];
+        if (kv)
+            put([...section, ...keySegments(kv[1])], kv[2].trim(), element);
+    }
+}
+/** A TOML array of strings, or undefined when `value` is no array or holds anything else. */
+function tomlStrings(value) {
+    const items = inlineArrayItems(value)?.map(tomlString);
+    return items === undefined || items.some((item) => item === undefined) ? undefined : items;
+}
+const PACKAGE_DIR = 'tool.setuptools.package-dir';
+/** What `readPythonManifest` collects from a `pyproject.toml`. */
+function pyprojectRoots(text) {
+    const into = { roots: [], refused: false, dirs: [], names: [], moved: [] };
+    // Hatch's sources: each key's roots, or undefined once a member rewrites a prefix to another, which no root can express. The table form collects its members across lines.
+    const hatchSources = new Map();
+    const addHatchSource = (key, root, to) => {
+        const sofar = hatchSources.has(key) ? hatchSources.get(key) : [];
+        if (root === undefined || to !== '') {
+            for (const dir of [root, to])
+                if (dir !== undefined && dir !== '')
+                    into.dirs.push(dir, path.posix.dirname(dir));
+        }
+        hatchSources.set(key, sofar === undefined || root === undefined || to !== '' ? undefined : [...sofar, root]);
+    };
+    const packageDir = [];
+    let packages = [];
+    // Hatch's packages, the wheel target's own and the build-wide ones it replaces.
+    const hatchPackages = new Map();
+    // Poetry's packages, one record of its keys each: the elements of the inline array, and the `[[tool.poetry.packages]]` tables.
+    const poetry = new Map();
+    let poetryElements = -1;
+    let backend;
+    let moduleRoot;
+    let moduleRootWritten = false;
+    const whole = (key) => key === PACKAGE_DIR || HATCH_SOURCES.has(key);
+    tomlAssignments(text, whole, (segments, value, element) => {
         const key = segments.join('.');
-        const value = kv[2].trim();
         const tablePath = segments.slice(0, -1).join('.');
+        if (element !== undefined) {
+            if (tablePath === 'tool.poetry.packages') {
+                let record = poetry.get(element);
+                if (record === undefined)
+                    poetry.set(element, (record = new Map()));
+                record.set(segments[segments.length - 1], tomlString(value));
+            }
+            return;
+        }
         if (HATCH_SOURCES.has(tablePath)) {
             // `[tool.hatch.build.targets.wheel.sources]` then `"lib" = ""`: one member of the mapping per line.
             addHatchSource(tablePath, segments[segments.length - 1], tomlString(value));
-            continue;
         }
-        if (key === 'tool.setuptools.packages.find.where')
-            roots.push(...(strings(value) ?? []));
-        else if (key === 'tool.setuptools.package-dir.')
-            roots.push(...[tomlString(value)].filter((root) => root !== undefined));
-        else if (key === 'tool.setuptools.package-dir') {
+        else if (tablePath === PACKAGE_DIR) {
+            packageDir.push([segments[segments.length - 1], tomlString(value)]);
+        }
+        else if (key === 'tool.setuptools.packages.find.where') {
+            const where = tomlStrings(value);
+            if (where === undefined)
+                into.refused = true;
+            else
+                into.roots.push(...where);
+        }
+        else if (key === PACKAGE_DIR) {
             for (const member of inlineTableMembers(value) ?? []) {
                 const entry = KEY_VALUE.exec(member);
-                if (entry && keySegments(entry[1]).join('.') === '')
-                    roots.push(...[tomlString(entry[2])].filter((root) => root !== undefined));
+                if (entry)
+                    packageDir.push([keySegments(entry[1]).join('.'), tomlString(entry[2])]);
             }
         }
         else if (key === 'tool.poetry.packages') {
-            const froms = (inlineArrayItems(value) ?? []).map((item) => {
-                const members = inlineTableMembers(item)?.map((member) => KEY_VALUE.exec(member));
-                if (members === undefined || members.some((m) => m === null))
-                    return undefined;
-                const keys = members.map((m) => keySegments(m[1]).join('.'));
-                // `to` installs the package under another name, which no root can express.
-                if (keys.includes('to'))
-                    return undefined;
-                const from = members.find((_, i) => keys[i] === 'from');
-                return from === undefined ? '.' : tomlString(from[2]);
-            });
-            if (!froms.some((from) => from === undefined))
-                roots.push(...froms);
+            for (const item of inlineArrayItems(value) ?? []) {
+                const members = inlineTableMembers(item);
+                if (members === undefined) {
+                    // An element that is no table refuses the whole key.
+                    poetry.set(poetryElements--, new Map([['from', undefined]]));
+                    continue;
+                }
+                const record = new Map();
+                for (const member of members) {
+                    const entry = KEY_VALUE.exec(member);
+                    if (entry)
+                        record.set(keySegments(entry[1]).join('.'), tomlString(entry[2]));
+                }
+                poetry.set(poetryElements--, record);
+            }
         }
-        else if (key === 'tool.hatch.build.targets.wheel.packages') {
-            roots.push(...(strings(value) ?? []).map((pkg) => path.posix.dirname(pkg.replace(/\/+$/, ''))));
+        else if (key === 'tool.setuptools.packages') {
+            packages = tomlStrings(value) ?? [];
+        }
+        else if (key === 'tool.hatch.build.targets.wheel.packages' || key === 'tool.hatch.build.packages') {
+            hatchPackages.set(key, tomlStrings(value));
         }
         else if (key === 'tool.maturin.python-source' || key === 'tool.pdm.build.package-dir') {
-            roots.push(...[tomlString(value)].filter((root) => root !== undefined));
+            const dir = tomlString(value);
+            if (dir === undefined)
+                into.refused = true;
+            else
+                into.roots.push(dir);
+        }
+        else if (key === 'tool.uv.build-backend.module-root') {
+            moduleRoot = tomlString(value);
+            moduleRootWritten = true;
+        }
+        else if (key === 'build-system.build-backend') {
+            backend = tomlString(value) ?? '';
         }
         else if (HATCH_SOURCES.has(key)) {
             const list = inlineArrayItems(value);
@@ -1253,7 +1395,7 @@ function pyprojectRoots(text) {
             if ((list !== undefined || members !== undefined) && !hatchSources.has(key))
                 hatchSources.set(key, []);
             if (list !== undefined) {
-                const items = strings(value);
+                const items = tomlStrings(value);
                 if (items === undefined)
                     addHatchSource(key, undefined, undefined);
                 else
@@ -1268,16 +1410,63 @@ function pyprojectRoots(text) {
                 }
             }
         }
+    }, 
+    // The table form sets the option even before, or without, a member.
+    (segments, array) => {
+        const key = segments.join('.');
+        if (!array && HATCH_SOURCES.has(key) && !hatchSources.has(key))
+            hatchSources.set(key, []);
+    });
+    packageDirRoots(packageDir, packages, into);
+    const wheelPackages = 'tool.hatch.build.targets.wheel.packages';
+    const packagesKey = hatchPackages.has(wheelPackages) ? wheelPackages : 'tool.hatch.build.packages';
+    if (hatchPackages.has(packagesKey)) {
+        const paths = hatchPackages.get(packagesKey);
+        if (paths === undefined)
+            into.refused = true;
+        else
+            into.roots.push(...paths.map((pkg) => path.posix.dirname(pkg.replace(/\/+$/, ''))));
     }
+    const froms = [...poetry.values()].map((record) => {
+        const from = record.has('from') ? record.get('from') : '.';
+        // `to` installs the package under another name, which no root can express.
+        if (!record.has('to') && from !== undefined)
+            return from;
+        const include = record.get('include');
+        for (const dir of [from, record.get('to')])
+            if (dir !== undefined && dir !== '.')
+                into.dirs.push(dir);
+        for (const named of [include, record.get('to')])
+            if (named !== undefined)
+                into.names.push(named.split('/')[0]);
+        return undefined;
+    });
+    if (froms.some((from) => from === undefined))
+        into.refused = true;
+    else
+        into.roots.push(...froms);
     // hatchling reads the wheel target's sources alone whenever the target sets them, refused or empty included, and the build-wide ones otherwise.
     const wheel = 'tool.hatch.build.targets.wheel.sources';
-    roots.push(...((hatchSources.has(wheel) ? hatchSources.get(wheel) : hatchSources.get('tool.hatch.build.sources')) ?? []));
-    return roots;
+    const sources = hatchSources.has(wheel) ? wheel : 'tool.hatch.build.sources';
+    if (hatchSources.has(sources) && hatchSources.get(sources) === undefined)
+        into.refused = true;
+    into.roots.push(...(hatchSources.get(sources) ?? []));
+    // Only the `uv_build` backend reads uv's `module-root`; `""` is the project's own directory.
+    if (moduleRootWritten && backend === 'uv_build') {
+        if (moduleRoot === undefined || (moduleRoot !== '' && manifestPath(moduleRoot) === undefined))
+            into.refused = true;
+        else {
+            into.roots.push(moduleRoot === '' ? '.' : moduleRoot);
+            into.exclusive = true;
+        }
+    }
+    return into;
 }
 /** The two places Hatch reads its `sources` option: for every target, and for the wheel, whose own option replaces the build-wide one. */
 const HATCH_SOURCES = new Set(['tool.hatch.build.sources', 'tool.hatch.build.targets.wheel.sources']);
-/** The roots `pythonManifestRoots` reads from a `setup.cfg`, an INI file as setuptools reads it: a `[section]` header, `key = value` or `key: value`, a value continued on the indented lines below it, and whole-line comments led by `#` or `;`. Setuptools keeps the case of the `[options]` keys (it lowercases only `[metadata]`), so `Package_Dir` is not `package_dir`. */
+/** What `readPythonManifest` collects from a `setup.cfg`, an INI file as setuptools reads it: a `[section]` header, `key = value` or `key: value`, a value continued on the indented lines below it, and whole-line comments led by `#` or `;`. Setuptools keeps the case of the `[options]` keys (it lowercases only `[metadata]`), so `Package_Dir` is not `package_dir`. */
 function setupCfgRoots(text) {
+    const into = { roots: [], refused: false, dirs: [], names: [], moved: [] };
     const values = new Map();
     // A key written twice in one section, which configparser refuses: neither value is read.
     const repeated = new Set();
@@ -1309,23 +1498,116 @@ function setupCfgRoots(text) {
         else
             values.set(current, kv[2].trim());
     }
-    for (const key of repeated)
+    for (const key of repeated) {
+        // A repeated key of the two that name a root cannot be followed.
+        if (key === 'options\0package_dir' || key === 'options.packages.find\0where')
+            into.refused = true;
         values.delete(key);
+    }
     // setuptools' list: one item per line when the value spans lines, else comma-separated.
     const list = (value) => value === undefined ? [] : (value.includes('\n') ? value.split('\n') : value.split(',')).map((item) => item.trim()).filter((item) => item !== '');
-    const roots = [];
     const packageDir = list(values.get('options\0package_dir'));
     if (packageDir.every((entry) => entry.includes('='))) {
-        for (const entry of packageDir) {
-            const at = entry.indexOf('=');
-            if (entry.slice(0, at).trim() === '')
-                roots.push(entry.slice(at + 1).trim());
-        }
+        const packages = list(values.get('options\0packages')).filter((pkg) => !/^find(?:_namespace)?:$/.test(pkg));
+        packageDirRoots(packageDir.map((entry) => [entry.slice(0, entry.indexOf('=')).trim(), entry.slice(entry.indexOf('=') + 1).trim()]), packages, into);
     }
+    else
+        into.refused = true;
     const where = list(values.get('options.packages.find\0where'))[0];
     if (where !== undefined)
-        roots.push(where);
-    return roots;
+        into.roots.push(where);
+    return into;
+}
+/** pytest's configuration files in the order it looks for them in one directory. */
+const PYTEST_CONFIG_NAMES = ['pytest.toml', '.pytest.toml', 'pytest.ini', '.pytest.ini', 'pyproject.toml', 'tox.ini', 'setup.cfg'];
+/** `text` split as Python's `shlex.split` splits it, by which pytest reads a `pythonpath` written as one string; undefined for a quote or an escape left open, which it refuses. */
+function shellWords(text) {
+    const words = [];
+    let word;
+    for (let i = 0; i < text.length; i++) {
+        const c = text[i];
+        if (/[ \t\r\n]/.test(c)) {
+            if (word !== undefined)
+                words.push(word);
+            word = undefined;
+        }
+        else if (c === '\\') {
+            if (++i === text.length)
+                return undefined;
+            word = (word ?? '') + text[i];
+        }
+        else if (c === "'" || c === '"') {
+            word ??= '';
+            for (i++; text[i] !== c; i++) {
+                if (c === '"' && text[i] === '\\' && (text[i + 1] === '"' || text[i + 1] === '\\'))
+                    i++;
+                if (i >= text.length)
+                    return undefined;
+                word += text[i];
+            }
+        }
+        else
+            word = (word ?? '') + c;
+    }
+    if (word !== undefined)
+        words.push(word);
+    return words;
+}
+/** The `pythonpath` of the pytest configuration in the file called `name`, as pytest reads that file: undefined when the file holds no pytest configuration and pytest reads on, else the entries as written (none when the key is absent or has a form pytest refuses). */
+export function pytestPythonpath(name, text) {
+    const words = (value) => shellWords(value) ?? [];
+    if (name.endsWith('.toml')) {
+        const own = name === 'pytest.toml' || name === '.pytest.toml';
+        // pytest's own files are its configuration even when empty.
+        let configured = own;
+        let entries = [];
+        const prefix = own ? ['pytest'] : ['tool', 'pytest'];
+        tomlAssignments(text, () => false, (segments, value, element) => {
+            if (element !== undefined || prefix.some((part, i) => segments[i] !== part))
+                return;
+            configured = true;
+            const rest = segments.slice(prefix.length).join('.');
+            // `[tool.pytest.ini_options]` alone takes a string too; the native tables take a list.
+            const ini = !own && rest === 'ini_options.pythonpath';
+            if (!ini && rest !== 'pythonpath')
+                return;
+            const string = tomlString(value);
+            entries = tomlStrings(value) ?? (ini && string !== undefined ? words(string) : []);
+        }, (segments) => {
+            if (prefix.every((part, i) => segments[i] === part) && (own || segments.length > 2))
+                configured = true;
+        });
+        return configured ? entries : undefined;
+    }
+    // An INI file as iniconfig reads it: a `[section]` header, `key = value` or `key: value`, a value continued on indented lines, whole-line comments led by `#` or `;`.
+    const wanted = name === 'setup.cfg' ? 'tool:pytest' : 'pytest';
+    let configured = name === 'pytest.ini' || name === '.pytest.ini';
+    let section = '';
+    let reading = false;
+    let value = '';
+    for (const line of text.split(/\r\n|\r|\n/)) {
+        if (/^\s*[#;]/.test(line) || line.trim() === '')
+            continue;
+        if (/^\s/.test(line)) {
+            if (reading)
+                value += `\n${line.trim()}`;
+            continue;
+        }
+        reading = false;
+        const header = /^\[([^\]#;]*)\]\s*(?:[#;].*)?$/.exec(line.trimEnd());
+        if (header) {
+            section = header[1];
+            if (section === wanted)
+                configured = true;
+            continue;
+        }
+        const kv = /^([^=:]+?)\s*[=:]\s*(.*)$/.exec(line);
+        if (section === wanted && kv?.[1].trim() === 'pythonpath') {
+            reading = true;
+            value = kv[2].trim();
+        }
+    }
+    return configured ? words(value) : undefined;
 }
 /**
  * The Python source roots discovered repo-wide from project manifests, computed lazily ONCE
@@ -1341,17 +1623,20 @@ function setupCfgRoots(text) {
  *
  * A root read from a manifest joins the same set as the others, so it gets the same rules:
  * a top-level name the standard library owns is never matched there, and a module two roots
- * hold stays unbound. A project whose directory is, or lies below, one named `tests`, `test`
+ * hold stays unbound.
+ *
+ * A project whose manifests name no root that is a directory, but hold a setting naming one that cannot be followed, gets no guess: it has no root, and what the guessed directory holds is not named for it. A project whose directory is, or lies below, one named `tests`, `test`
  * or `fixtures` is marked a fixture, whose roots the resolver searches only for the files
  * inside it.
  */
 function makePythonProjectRoots(plain, isExcluded) {
-    let projects;
+    let layout;
     const isDir = (repoRel) => plain.isDirectory(repoRel);
     return () => {
-        if (projects !== undefined)
-            return projects;
+        if (layout !== undefined)
+            return layout;
         const found = [];
+        const pytest = new Map();
         const stack = [''];
         while (stack.length > 0) {
             const dir = stack.pop();
@@ -1361,17 +1646,47 @@ function makePythonProjectRoots(plain, isExcluded) {
             if (entries.some((e) => e.kind === 'file' && e.name === 'pyvenv.cfg'))
                 continue; // a virtual environment
             const rel = (name) => joinRel(dir, name);
+            for (const name of PYTEST_CONFIG_NAMES) {
+                if (!entries.some((e) => e.kind === 'file' && e.name === name) || (isExcluded?.(rel(name)) ?? false))
+                    continue;
+                const text = plain.read(rel(name));
+                const named = text === undefined ? undefined : pytestPythonpath(name, text);
+                if (named === undefined)
+                    continue;
+                // Unlike a source root, an entry may climb out of the configuration's directory; one that leaves the repository holds no file of it.
+                const dirs = named.flatMap((entry) => {
+                    if (entry.includes('\\') || path.posix.isAbsolute(entry))
+                        return [];
+                    const at = path.posix.join(dir, entry).replace(/\/+$/, '');
+                    return at === '..' || at.startsWith('../') ? [] : [at === '.' ? '' : at];
+                });
+                pytest.set(dir, [...new Set(dirs)].filter((d) => d === '' || isDir(d)));
+                break;
+            }
             const manifests = entries.filter((e) => e.kind === 'file' && PYTHON_PROJECT_MANIFESTS.includes(e.name) && !(isExcluded?.(rel(e.name)) ?? false));
             if (manifests.length > 0) {
-                const named = manifests.flatMap((e) => {
+                const read = manifests.flatMap((e) => {
                     if (e.name === 'setup.py')
                         return [];
                     const text = plain.read(rel(e.name));
-                    return text === undefined ? [] : pythonManifestRoots(e.name, text);
+                    return text === undefined ? [] : [readPythonManifest(e.name, text)];
                 });
-                const configured = [...new Set(named.map((root) => (root === '.' ? dir : joinRel(dir, root))))].filter((root) => isDir(root));
+                const under = (root) => (root === '.' ? dir : joinRel(dir, root));
+                const named = read.flatMap((m) => m.roots);
+                const configured = [...new Set(named.map(under))].filter((root) => root === '' || isDir(root));
+                const fixture = dir.split('/').some((name) => PYTHON_FIXTURE_DIRS.has(name));
                 const src = rel('src');
-                found.push({ dir, roots: configured.length > 0 ? configured : [isDir(src) ? src : dir], fixture: dir.split('/').some((name) => PYTHON_FIXTURE_DIRS.has(name)) });
+                const guess = isDir(src) ? src : dir;
+                const unfollowed = read.flatMap((m) => (m.unfollowed === undefined ? [] : [m.unfollowed]));
+                const moved = read.flatMap((m) => m.moved ?? []).map((m) => ({ name: m.name, ...(m.root === undefined ? {} : { root: under(m.root) }) }));
+                if (configured.length > 0)
+                    found.push({ dir, roots: configured, fixture, named: true, moved });
+                else if (unfollowed.length > 0 || read.some((m) => m.exclusive)) {
+                    const dirs = unfollowed.flatMap((u) => u.dirs).map(under);
+                    found.push({ dir, roots: [], fixture, unfollowed: { guess, dirs: [guess, ...dirs], names: unfollowed.flatMap((u) => u.names) } });
+                }
+                else
+                    found.push({ dir, roots: [guess], fixture });
             }
             for (const e of entries) {
                 if (e.kind !== 'dir' || e.name.startsWith('.') || PYTHON_ROOT_SCAN_SKIP.has(e.name))
@@ -1379,8 +1694,8 @@ function makePythonProjectRoots(plain, isExcluded) {
                 stack.push(rel(e.name));
             }
         }
-        projects = found.sort((a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0));
-        return projects;
+        layout = { projects: found.sort((a, b) => (a.dir < b.dir ? -1 : a.dir > b.dir ? 1 : 0)), pytest };
+        return layout;
     };
 }
 /**

@@ -69,7 +69,7 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 5);
+    assert.equal(named.size, 6);
   });
 
   test('the npm grammar packages Runes installs are the pinned versions', () => {
@@ -378,7 +378,20 @@ describe('the language table', () => {
   });
 
   test('a name that may hold another format, or whose ending belongs to another language, has no language', () => {
-    for (const name of ['.eslintrc', '.prettierrc', '.jsfmtrc', '.releaserc', 'yarn.lock', 'Cargo.lock', 'a.json5', 'a.jsonl', 'a.ndjson', 'a.map', 'a.yy']) assert.equal(languageOfPath(`app/${name}`), null, name);
+    for (const name of ['.eslintrc', '.prettierrc', '.jsfmtrc', '.releaserc', 'yarn.lock', 'a.json5', 'a.jsonl', 'a.ndjson', 'a.map', 'a.yy']) assert.equal(languageOfPath(`app/${name}`), null, name);
+  });
+
+  const TOML_NAMES = ['Cargo.lock', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile'];
+
+  test('the TOML lock files and Pipfile are TOML by their whole name, in that exact case, and .lock belongs to no language', () => {
+    for (const name of TOML_NAMES) {
+      assert.equal(grammarExtensionForPath(`app/${name}`), '.toml', name);
+      assert.equal(grammarExtensionForPath(name), '.toml', name);
+    }
+    assert.deepEqual([...LANGUAGES.toml.fileNames].sort(), [...TOML_NAMES].sort());
+    for (const p of ['app/cargo.lock', 'app/pipfile', 'app/Gemfile.lock', '.cargo/config']) assert.equal(languageOfPath(p), null, p);
+    assert.equal(languageOfPath('app/Pipfile.lock'), 'json');
+    assert.equal(getLanguageForExtension('.lock'), null);
   });
 
   test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {

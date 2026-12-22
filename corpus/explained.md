@@ -28838,6 +28838,21 @@ Added: TypeScript and JavaScript: `jest.requireActual`, `jest.requireMock`, `jes
 - `jest` `typescript:false-edge` `packages/jest-transform/src/__tests__/ScriptTransformer.test.ts:24` `jest-util` `packages/jest-util/src/index.ts` `unresolved in the repository`: the package entry names build output that the commit does not hold, so TypeScript resolves nothing in a clean checkout; Runes maps the entry back to its source through the package's tsconfig, as the compiler does for a referenced project, on purpose (the catalogue case `typescript-package-entry-outdir-exports-edge`).
 - `jest` `typescript:false-edge` `packages/jest-transform/src/__tests__/ScriptTransformer.test.ts:24` `jest-haste-map` `packages/jest-haste-map/src/index.ts` `unresolved in the repository`: the package entry names build output that the commit does not hold, so TypeScript resolves nothing in a clean checkout; Runes maps the entry back to its source through the package's tsconfig, as the compiler does for a referenced project, on purpose (the catalogue case `typescript-package-entry-outdir-exports-edge`).
 
+## Python: pytest's `pythonpath` (release 1.3.0)
+
+`task-sdk/pyproject.toml` sets `pythonpath = ["tests"]`, so its test files import `task_sdk.*` from `task-sdk/tests/`. The readers did not read the setting and answered these imports outside.
+
+- `airflow` `+` `task-sdk/tests/task_sdk/api/test_client.py:32` `task-sdk/tests/task_sdk/__init__.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/coordinators/node/test_bundle_reader.py:28` `task-sdk/tests/task_sdk/coordinators/node/_bundle_test_utils.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/coordinators/node/test_coordinator.py:27` `task-sdk/tests/task_sdk/coordinators/node/_bundle_test_utils.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/definitions/test_deadline.py:24` `task-sdk/tests/task_sdk/definitions/test_callback.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/execution_time/schema/test_integration.py:38` `task-sdk/tests/task_sdk/execution_time/schema/_mock_version_bundle.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:45` `task-sdk/tests/task_sdk/execution_time/schema/_mock_version_bundle.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/execution_time/test_supervisor.py:54` `task-sdk/tests/task_sdk/__init__.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/execution_time/test_supervisor.py:55` `task-sdk/tests/task_sdk/execution_time/__init__.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/execution_time/test_supervisor.py:55` `task-sdk/tests/task_sdk/execution_time/exec_probe_target.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+- `airflow` `+` `task-sdk/tests/task_sdk/execution_time/test_task_runner.py:43` `task-sdk/tests/task_sdk/__init__.py`: commit 27e014f; `task-sdk/tests` is on `sys.path` for this test file through pytest's `pythonpath`.
+
 ## From release 1.2.0 to release 1.3.0
 
 ### Commit "typescript: find a tsconfig base and a module file where the compiler and Node do"

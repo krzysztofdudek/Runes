@@ -22,7 +22,7 @@ import {
 const CONFIG_BASENAMES = new Set(['.npmrc', '.babelrc', 'yarn.lock', 'compile_commands.json', 'go.mod', 'go.work', 'go.sum', 'composer.json', 'Cargo.toml', 'Cargo.lock', 'Directory.Build.props', 'Directory.Build.targets']);
 
 /** Python project manifests the Python resolver reads for its source roots. `pyproject.toml` has a grammar (TOML), so like the TS project files below these are recognised by basename before the language lookup: materialized for the resolver, never parsed, never owned. */
-const PYTHON_MANIFEST_BASENAMES = new Set(['pyproject.toml', 'setup.cfg']);
+const PYTHON_MANIFEST_BASENAMES = new Set(['pyproject.toml', 'setup.cfg', 'pytest.toml', '.pytest.toml', 'pytest.ini', '.pytest.ini', 'tox.ini']);
 
 /** Support-file extensions accepted the same way: a C# project file scopes global usings to its project and carries `<Using>` items. */
 const CONFIG_EXTENSIONS = new Set(['.csproj']);

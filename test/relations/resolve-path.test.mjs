@@ -548,6 +548,10 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       ['setup.cfg', '[options]\npackage_dir = =lib\n'],
       ['setup.cfg', '[options.packages.find]\nwhere = lib\n'],
       ['setup.cfg', '[options.packages.find]\n# the packages\nwhere =\n    lib\n'],
+      ['pyproject.toml', '[tool.setuptools]\npackages = { find = { where = ["lib"] } }\n'],
+      ['pyproject.toml', '[tool.setuptools]\npackage-dir = { "pkg" = "lib/pkg" }\n'],
+      ['pyproject.toml', '[[tool.poetry.packages]]\ninclude = "pkg"\nfrom = "lib"\n'],
+      ['setup.cfg', '[options]\npackage_dir =\n    pkg = lib/pkg\n'],
     ];
     for (const [manifest, body] of named) {
       const resolve = tree(manifest, body);
@@ -558,16 +562,12 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     const unread = [
       ['pyproject.toml', '[tool.setuptools.packages.find]\nwhere = "lib"\n'],
       ['pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib", 3]\n'],
-      ['pyproject.toml', '[tool.setuptools]\npackages = { find = { where = ["lib"] } }\n'],
-      ['pyproject.toml', '[tool.setuptools]\npackage-dir = { "pkg" = "lib/pkg" }\n'],
-      ['pyproject.toml', '[[tool.poetry.packages]]\ninclude = "pkg"\nfrom = "lib"\n'],
       ['pyproject.toml', '[tool.poetry]\npackages = [{ include = "pkg", from = 1 }]\n'],
       ['pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["/lib"]\n'],
       ['pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["../lib"]\n'],
       ['pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["gone"]\n'],
       ['pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib\\\\pkg"]\n'],
       ['pyproject.toml', '[tool.other]\nwhere = ["lib"]\n'],
-      ['setup.cfg', '[options]\npackage_dir =\n    pkg = lib/pkg\n'],
       ['setup.cfg', '[other]\nwhere = lib\n'],
       ['setup.cfg', '[options]\npackage_dir = =lib\npackage_dir = =lib\n'],
       ['setup.cfg', '[options]\npackage_dir =\n    =lib\n    pkg\n'],
@@ -576,7 +576,7 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       ['pyproject.toml', '[tool.poetry]\npackages = [{ include = "pkg", from = "lib", to = "target" }]\n'],
       ['setup.py', 'from setuptools import setup\nsetup(package_dir={"": "lib"})\n'],
     ];
-    for (const [manifest, body] of unread) expect(tree(manifest, body)('pkg.data.d.x'), `${manifest}: ${body}`).toBeUndefined();
+    for (const [manifest, body] of unread) expect(tree(manifest, body)('pkg.data.d.x', 'tests/test_a.py'), `${manifest}: ${body}`).toBeUndefined();
     // A named root that is not a directory leaves the src/ rule in force.
     write('pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["gone"]\n');
     write('src/other/m.py');
@@ -623,6 +623,7 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       '[tool.hatch.build.targets.wheel]\nsources = { "python" = "" }\n',
       '[tool.hatch.build.targets.wheel.sources]\n"python" = ""\n',
       '[tool.hatch.build.sources]\npython = ""\n',
+      '[tool.pdm]\nbuild = { package-dir = "python" }\n',
     ];
     for (const body of named) {
       const resolve = tree(body);
@@ -635,7 +636,6 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       '[tool.maturin]\npython-packages = ["pkg"]\n',
       '[tool.pdm.build]\npackage-dir = 1\n',
       '[tool.pdm]\npackage-dir = "python"\n',
-      '[tool.pdm]\nbuild = { package-dir = "python" }\n',
       '[tool.hatch.build.targets.wheel]\nsources = ["python", 1]\n',
       '[tool.hatch.build.targets.wheel]\nsources = { "python" = "target" }\n',
       '[tool.hatch.build.targets.wheel]\nsources = { "python" = "", "other" = "x" }\n',
@@ -647,7 +647,9 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       '[tool.hatch.build]\nsources = { python }\n',
       '[tool.hatch.build]\nsources = { a.b = "" }\n',
     ];
-    for (const body of unread) expect(tree(body)('pkg.data.d.x'), body).toBeUndefined();
+    for (const body of unread) expect(tree(body)('pkg.data.d.x', 'tests/test_a.py'), body).toBeUndefined();
+    // Where a setting cannot be followed the package's own files still find their own package, which is no guess.
+    expect(tree('[tool.maturin]\npython-source = "../python"\n')('pkg.data.d.x')).toBe('python/pkg/data/d.py');
     expect(pythonManifestRoots('pyproject.toml', '[tool.hatch.build]\nsources = ["a", "b/"]\n[tool.maturin]\npython-source = "py"\n[tool.pdm.build]\npackage-dir = "lib"\n')).toEqual(['py', 'lib', 'a', 'b']);
     // Hatch reads the wheel target's sources alone whenever the target sets them, so the build-wide ones then name nothing, also when the wheel's are refused or empty.
     expect(pythonManifestRoots('pyproject.toml', '[tool.hatch.build]\nsources = ["a", "b/"]\n[tool.hatch.build.targets.wheel.sources]\n"c/d" = ""\n')).toEqual(['c/d']);

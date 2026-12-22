@@ -104,6 +104,45 @@ describe('what the JSON grammar accepts (docs/languages/json.md)', () => {
   });
 });
 
+describe('what the TOML grammar accepts (docs/languages/toml.md)', () => {
+  const hasError = (src) => host.withParsedFile('a.toml', src, (tree) => tree.rootNode.hasError);
+
+  const ACCEPTED = [
+    // TOML 1.0, spaces and tabs after a line-ending backslash (toml-test string/ends-in-whitespace-escape, string/multiline, string/multiline-empty).
+    'a = """x \\  \n  y"""\n', 'a = """x \\\t\r\n  y"""\r\n', 'a = """\\ \n  """\n', 'a = """\\\t \n\n \\  \n"""\n',
+    // TOML 1.1.
+    't = {\n  a = 1, # c\n  b = 2\n}\n', 't = {\r\n}\r\n', 'a = { x = 1, }\n', 'a = {\n x = 1\n ,\n}\n', 'a = {\n x = [\n1],\n}\n',
+    'a = 07:32\n', 'a = 2010-02-03 14:15\n', 'a = 1979-05-27T07:32Z\n', 'a = 1979-05-27T07:32-07:00\n',
+    'a = "\\e[0m"\n', 'a = "\\x61"\n', 'a = """\\x41"""\n', '"\\x41" = 1\n',
+    // Not valid TOML, and passed all the same: a tree without errors does not prove valid TOML.
+    'a = 1\na = 2\n', '[t]\n[t]\n', 'a = 2023-02-30\n', 'a = 2023-02-30 07:32\n',
+  ];
+  for (const src of ACCEPTED) {
+    it(`reads ${JSON.stringify(src)} without an error`, async () => {
+      assert.equal(await hasError(src), false);
+    });
+  }
+
+  const REFUSED = ['a = "\\x4"\n', 'a = "\\q"\n', 'a = 07\n', 'a = 07:32.5\n', 't = {,}\n', 't = { a = 1,, }\n', 't = { a = 1\n b = 2 }\n', 't = { a =\n 1 }\n', 'a = """x \\  y"""\n', 't = { a = 1\n'];
+  for (const src of REFUSED) {
+    it(`reports an error for ${JSON.stringify(src)}`, async () => {
+      assert.equal(await hasError(src), true);
+    });
+  }
+
+  it('a long inline table over many lines reads without an error', async () => {
+    assert.equal(await hasError(`t = {\n${Array.from({ length: 20000 }, (_, i) => `  k${i} = 1, # c\n`).join('')}}\n`), false);
+  });
+
+  it('an inline table over several lines has its pairs, its commas and its comments as children, and no node for a line end', async () => {
+    await host.withParsedFile('a.toml', 't = {\n  a = 1, # c\n  b = 2,\n}\n', (tree) => {
+      const table = tree.rootNode.firstChild.namedChildren[1];
+      assert.equal(table.type, 'inline_table');
+      assert.deepEqual(table.children.map((n) => n.type), ['{', 'pair', ',', 'comment', 'pair', ',', '}']);
+    });
+  });
+});
+
 describe('failure isolation', () => {
   it('a parse that traps the grammar scanner fails only on that parser: the file is retried on a fresh one, the poisoned parser leaves the cache, the next file parses', async () => {
     // A grammar's external scanner can trap on one pathological input (tree-sitter-ruby on a 256+ character heredoc delimiter did), and the trap leaves that parser unusable: every later parse on it throws. The pinned Ruby grammar no longer traps, so the trap is simulated: the first parser the runtime makes throws on every parse.
