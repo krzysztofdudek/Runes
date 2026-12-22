@@ -303,16 +303,20 @@
       "wasmFile": "tree-sitter-yaml.wasm",
       "repo": "https://github.com/tree-sitter-grammars/tree-sitter-yaml",
       "commit": "7708026449bed86239b1cd5bce6e3c34dbca6415",
-      "version": "0.7.2",
+      "version": "0.7.2 + long files, deep nesting and reading past an error",
       "cli": "0.27.2",
       "abi": 14,
+      "note": "The patch counts lines and columns in 32 bits, stops saving the scanner state at the end of its buffer, and drops one line of the generated parser.c that took an unknown character, a null byte included, for the end of the file. What it gives up: a damaged line of 8 KB with many colons takes 2 to more than 6 seconds. parser.c is patched by hand, so generate stays false.",
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": false,
+        "patches": [
+          "patches/tree-sitter-yaml-long-deep-broken.patch"
+        ]
       },
       "sha256": {
-        "wasm": "f89cf2a8ccd4f29292e502f1c37efb4f1dead281246605e0a890c697d4db88c7",
+        "wasm": "e67330fc306aafe38e606a0b7420d31cb3df30f093656c6ad87f09c0cf7e131b",
         "nodeTypes": "1238b6c89fc6afb9723b6463a365843aa87e478025490660e5acfc9adaaf809b"
       }
     },

@@ -1,0 +1,110 @@
+diff --git a/src/parser.c b/src/parser.c
+index 34fe31b..a197819 100644
+--- a/src/parser.c
++++ b/src/parser.c
+@@ -3824,7 +3824,6 @@ static bool ts_lex(TSLexer *lexer, TSStateId state) {
+   eof = lexer->eof(lexer);
+   switch (state) {
+     case 0:
+-      ACCEPT_TOKEN(ts_builtin_sym_end);
+       if (eof) ADVANCE(1);
+       END_STATE();
+     case 1:
+diff --git a/src/scanner.c b/src/scanner.c
+index 7168d53..3f2807e 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -121,7 +121,7 @@ typedef enum {
+     {                                                                                                                  \
+         if (scanner->blk_imp_row != bgn_row) {                                                                         \
+             scanner->blk_imp_row = bgn_row;                                                                            \
+-            scanner->blk_imp_col = bgn_col;                                                                            \
++            scanner->blk_imp_col = (int16_t)(bgn_col > INT16_MAX ? INT16_MAX : bgn_col);                               \
+             scanner->blk_imp_tab = has_tab_ind;                                                                        \
+         }                                                                                                              \
+     }
+@@ -144,19 +144,19 @@ typedef enum {
+ #endif
+ 
+ typedef struct {
+-    int16_t row;
+-    int16_t col;
+-    int16_t blk_imp_row;
++    int32_t row;
++    int32_t col;
++    int32_t blk_imp_row;
+     int16_t blk_imp_col;
+     int16_t blk_imp_tab;
+     Array(int16_t) ind_typ_stk;
+     Array(int16_t) ind_len_stk;
+ 
+     // temp
+-    int16_t end_row;
+-    int16_t end_col;
+-    int16_t cur_row;
+-    int16_t cur_col;
++    int32_t end_row;
++    int32_t end_col;
++    int32_t cur_row;
++    int32_t cur_col;
+     int32_t cur_chr;
+     int8_t sch_stt;
+     ResultSchema rlt_sch;
+@@ -164,12 +164,12 @@ typedef struct {
+ 
+ static unsigned serialize(Scanner *scanner, char *buffer) {
+     size_t size = 0;
+-    *(int16_t *)&buffer[size] = scanner->row;
+-    size += sizeof(int16_t);
+-    *(int16_t *)&buffer[size] = scanner->col;
+-    size += sizeof(int16_t);
+-    *(int16_t *)&buffer[size] = scanner->blk_imp_row;
+-    size += sizeof(int16_t);
++    *(int32_t *)&buffer[size] = scanner->row;
++    size += sizeof(int32_t);
++    *(int32_t *)&buffer[size] = scanner->col;
++    size += sizeof(int32_t);
++    *(int32_t *)&buffer[size] = scanner->blk_imp_row;
++    size += sizeof(int32_t);
+     *(int16_t *)&buffer[size] = scanner->blk_imp_col;
+     size += sizeof(int16_t);
+     *(int16_t *)&buffer[size] = scanner->blk_imp_tab;
+@@ -177,7 +177,7 @@ static unsigned serialize(Scanner *scanner, char *buffer) {
+     int16_t *typ_itr = scanner->ind_typ_stk.contents + 1;
+     int16_t *typ_end = scanner->ind_typ_stk.contents + scanner->ind_typ_stk.size;
+     int16_t *len_itr = scanner->ind_len_stk.contents + 1;
+-    for (; typ_itr != typ_end && size < TREE_SITTER_SERIALIZATION_BUFFER_SIZE; ++typ_itr, ++len_itr) {
++    for (; typ_itr != typ_end && size + 2 * sizeof(int16_t) <= TREE_SITTER_SERIALIZATION_BUFFER_SIZE; ++typ_itr, ++len_itr) {
+         *(int16_t *)&buffer[size] = *typ_itr;
+         size += sizeof(int16_t);
+         *(int16_t *)&buffer[size] = *len_itr;
+@@ -198,12 +198,12 @@ static void deserialize(Scanner *scanner, const char *buffer, unsigned length) {
+     array_push(&scanner->ind_len_stk, -1);
+     if (length > 0) {
+         size_t size = 0;
+-        scanner->row = *(int16_t *)&buffer[size];
+-        size += sizeof(int16_t);
+-        scanner->col = *(int16_t *)&buffer[size];
+-        size += sizeof(int16_t);
+-        scanner->blk_imp_row = *(int16_t *)&buffer[size];
+-        size += sizeof(int16_t);
++        scanner->row = *(int32_t *)&buffer[size];
++        size += sizeof(int32_t);
++        scanner->col = *(int32_t *)&buffer[size];
++        size += sizeof(int32_t);
++        scanner->blk_imp_row = *(int32_t *)&buffer[size];
++        size += sizeof(int32_t);
+         scanner->blk_imp_col = *(int16_t *)&buffer[size];
+         size += sizeof(int16_t);
+         scanner->blk_imp_tab = *(int16_t *)&buffer[size];
+@@ -885,8 +885,8 @@ static bool scan(Scanner *scanner, TSLexer *lexer, const bool *valid_symbols) {
+         return false;
+     }
+ 
+-    int16_t bgn_row = scanner->cur_row;
+-    int16_t bgn_col = scanner->cur_col;
++    int32_t bgn_row = scanner->cur_row;
++    int32_t bgn_col = scanner->cur_col;
+     int32_t bgn_chr = lexer->lookahead;
+ 
+     if (valid_symbols[BL] && bgn_col <= cur_ind && !has_tab_ind) {

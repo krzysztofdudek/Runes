@@ -146,6 +146,90 @@ describe('what the TOML grammar accepts (docs/languages/toml.md)', () => {
   });
 });
 
+describe('what the YAML reader reads (docs/languages/yaml.md)', () => {
+  const read = (src, fn) => host.withParsedFile('a.yaml', src, (tree) => fn(tree.rootNode));
+  const hasError = (src) => read(src, (root) => root.hasError);
+  const keys = (root) => root.descendantsOfType('block_mapping_pair').map((pair) => pair.childForFieldName('key').text);
+  const lines = (count, eol) => Array.from({ length: count }, (_, i) => `k${i}: 1${eol}`).join('');
+
+  for (const [name, eol, count] of [['LF', '\n', 40000], ['CRLF', '\r\n', 20000]]) {
+    it(`reads a file of ${count} lines with ${name} to its end`, async () => {
+      await read(lines(count, eol), (root) => {
+        assert.equal(root.hasError, false);
+        assert.equal(keys(root).length, count);
+        assert.equal(keys(root).at(-1), `k${count - 1}`);
+      });
+    });
+  }
+
+  it('reads a comment past column 32767 and what follows it', async () => {
+    await read(`a: 1${' '.repeat(40000)}# c\nb: 2\n`, (root) => {
+      assert.equal(root.hasError, false);
+      assert.deepEqual(keys(root), ['a', 'b']);
+    });
+  });
+
+  for (const bad of ['x: -', 'x: a: b', '{{- if .x }}', '<<<<<<< HEAD']) {
+    it(`reads the rest of a file after the bad line ${JSON.stringify(bad)}`, async () => {
+      const all = lines(64, '\n').split('\n');
+      all.splice(32, 0, bad);
+      await read(all.join('\n'), (root) => {
+        assert.equal(root.hasError, true);
+        const found = new Set(keys(root));
+        const lost = Array.from({ length: 64 }, (_, i) => `k${i}`).filter((k) => !found.has(k));
+        assert.ok(lost.length <= 1, `lost ${lost.join(' ')}`);
+      });
+    });
+  }
+
+  it('reports a null byte with an error that reaches the end of the file', async () => {
+    const src = 'a: b\0c\nd: 1\n';
+    await read(src, (root) => {
+      assert.equal(root.hasError, true);
+      assert.equal(root.endIndex, src.length);
+    });
+  });
+
+  // 510 and 602 bytes: the reader of 0.7.2 wrote past its buffer from 254 levels on.
+  it('reads 252 levels of nesting, reports 300 as an error, and reads the next file cleanly', async () => {
+    assert.equal(await hasError(`${'- '.repeat(252)}x\n`), false);
+    assert.equal(await hasError(`${'- '.repeat(300)}x\n`), true);
+    assert.equal(await hasError('a: 1\nb: [x]\n'), false);
+  });
+
+  const UNCHANGED = [
+    ['a: 1\nb: two\n', '(stream (document (block_node (block_mapping (block_mapping_pair key: (flow_node (plain_scalar (string_scalar))) value: (flow_node (plain_scalar (integer_scalar)))) (block_mapping_pair key: (flow_node (plain_scalar (string_scalar))) value: (flow_node (plain_scalar (string_scalar))))))))'],
+    ['- a\n- [b, {c: d}]\n', '(stream (document (block_node (block_sequence (block_sequence_item (flow_node (plain_scalar (string_scalar)))) (block_sequence_item (flow_node (flow_sequence (flow_node (plain_scalar (string_scalar))) (flow_node (flow_mapping (flow_pair key: (flow_node (plain_scalar (string_scalar))) value: (flow_node (plain_scalar (string_scalar)))))))))))))'],
+    ['%YAML 1.2\n---\n&a k: |\n  text\nl: *a # c\n...\n', '(stream (document (yaml_directive (yaml_version)) (block_node (block_mapping (block_mapping_pair key: (flow_node (anchor (anchor_name)) (plain_scalar (string_scalar))) value: (block_node (block_scalar))) (block_mapping_pair key: (flow_node (plain_scalar (string_scalar))) value: (flow_node (alias (alias_name)))) (comment)))))'],
+  ];
+  for (const [src, tree] of UNCHANGED) {
+    it(`keeps the tree of ${JSON.stringify(src)}`, async () => {
+      assert.equal(await read(src, (root) => root.toString()), tree);
+    });
+  }
+
+  // Not valid YAML (yaml-test-suite QLJ7, S98Z, SF5V, Y79Y/000), and passed all the same.
+  const PASSED = ['%TAG !p! tag:x,2000:\n--- !p!B\na: b\n--- !p!B\nc: d\n', 'x: >\n \n  \n   \n # c\n', '%YAML 1.2\n%YAML 1.2\n---\n', 'foo: |\n \t\nbar: 1\n'];
+  for (const src of PASSED) {
+    it(`does not report ${JSON.stringify(src)}`, async () => {
+      assert.equal(await hasError(src), false);
+    });
+  }
+
+  // Valid YAML, or YAML that other tools load, and refused all the same.
+  const REFUSED = ['{? d}\n', '[? d]\n', 'a: 1\n...\n\uFEFF---\nb: 1\n', 'a: "x\ny"\n', 'x:\n  a: [\n    b\n ]\n'];
+  for (const src of REFUSED) {
+    it(`reports an error for ${JSON.stringify(src)}`, async () => {
+      assert.equal(await hasError(src), true);
+    });
+  }
+
+  it('names a number followed by a tab a string, and reads "..." alone as an empty document', async () => {
+    assert.match(await read('a: 80\t\n', (root) => root.toString()), /value: \(flow_node \(plain_scalar \(string_scalar\)\)\)/);
+    assert.equal(await read('...\n', (root) => root.descendantsOfType('document').length), 1);
+  });
+});
+
 describe('what the stylesheet grammars read (docs/languages/stylesheets.md)', () => {
   const read = (ext, src, fn) => host.withParsedFile(`a${ext}`, src, (tree) => fn(tree.rootNode));
 

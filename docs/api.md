@@ -183,6 +183,8 @@ The grammar manifest and its recipe (`buildGrammars`, `verifyGrammarFiles`, `loa
 
 **TOML 1.1.** The TOML grammar reads TOML 1.1 and blanks after a line-ending backslash without an error, and `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` are TOML by their whole name. A file that had no error keeps its tree. What the grammar does not report, and what a damaged file loses, is in [languages/toml.md](languages/toml.md).
 
+**The YAML reader mended.** A file of any length is read, deep nesting no longer writes outside the reader's memory, the reader goes on after a bad line and a null byte is an error. A file that had no error keeps its tree; a damaged one has another. A damaged long line can take seconds, so a consumer passes `progressCallback` with a time budget ("Stopping a parse" above). What the reader does not report is in [languages/yaml.md](languages/yaml.md).
+
 **CSS and SCSS in the language table (not built yet).** `LANGUAGES` gains `css` and `scss`, so `getLanguageForExtension('.css')`, which answered `null`, answers `'css'`, and the manifest pins 25 grammars. A consumer that ships its own list of grammars adds both before it reads stylesheets ([languages/stylesheets.md](languages/stylesheets.md), "What a consumer does").
 
 | Export | Kind | Consumers |
