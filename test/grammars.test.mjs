@@ -69,7 +69,7 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 9);
+    assert.equal(named.size, 10);
   });
 
   test('CSS and SCSS are two files of one commit: SCSS as the repository stands, CSS generated with one patch', () => {
