@@ -51,9 +51,9 @@ Every call of `.target`, `.executableTarget`, `.testTarget`, `.macro`, `.plugin`
 
 | Argument | What it does |
 |---|---|
-| `name:` | the module's name, each character no identifier may hold turned into `_` (`App-Core` is imported as `App_Core`) |
+| `name:` | the module's name, each character no identifier may hold turned into `_`, a digit at its start too (`App-Core` is imported as `App_Core`, `3D.Kit` as `_D_Kit`) |
 | `path:` | the folder, from the manifest's own. `""` and `"."` are the package's root |
-| no `path:` | the folder named like the target in the first of `Sources`, `Source`, `src`, `srcs` that exists; for a test, `Tests` comes first; for a plugin, `Plugins` alone. When it has no folder of its name and is the only target of its kind, the whole of that folder |
+| no `path:` | the folder named like the target in the first of `Sources`, `Source`, `src`, `srcs` that exists; for a test, `Tests` comes first; for a plugin, `Plugins` alone. When it has no folder of its name and no other target looks in the same place, the whole of that folder. A target, an executable and a macro look in one place, tests in another, plugins in a third |
 | `exclude:` | files and folders taken out |
 | `sources:` | when given, the only files and folders that count |
 
@@ -91,7 +91,7 @@ A file that only Xcode, XcodeGen, Tuist, Bazel or CocoaPods puts in a module bel
 
 Backticks are not part of a name. A type declared in a function is recorded for the names in its own body and for nothing else. Nothing is taken from under an `ERROR` node or from a branch of `#if false`. Both branches of any other `#if` count.
 
-**Who sees it.** `private` and `fileprivate`: the file. No word or `internal`: the module, and a file that imports it with `@testable`. `package`: the package. `public` and `open`: everyone who imports the module. A member of a protocol and a case of an `enum` have the access of their type; a member of a `public extension` is public. A type that cannot be seen hides nothing.
+**Who sees it.** `private` and `fileprivate`: the file. No word or `internal`: the module, and a file that imports it with `@testable`. `package`: the package. `public` and `open`: everyone who imports the module. A member of a protocol and a case of an `enum` have the access of their type; what an extension holds has the access of the extension where it writes none of its own (`public extension`, `private extension`). A type that cannot be seen hides nothing.
 
 ## What is a use
 
@@ -130,7 +130,7 @@ The body and the arguments of a macro are ordinary code: `#Preview { OrderView()
 
 For a name `N` in a file `F` of the module `M`. The first step that answers ends the search.
 
-1. **The enclosing types, from the inside.** For each: a type parameter called `N`, of the type or of the extended type; then `N` in the type, in any of its extensions, in its superclasses and, inside a protocol, in the protocols it inherits, each through its aliases and through every part of `A & B`. An `extension A.B` opens `B` and not `A`. The list after the colon does not see the type's own members, and does see those of an extension around it.
+1. **The enclosing types, from the inside.** For each: a type parameter called `N`, of the type or of the extended type; then `N` in the type, in any of its extensions, in its superclasses and, inside a protocol or in an expression, in the protocols it adopts, each through its aliases and through every part of `A & B`. An `extension A.B` opens `B` and not `A`. The list after the colon does not see the type's own members, and does see those of an extension around it.
    - A supertype from outside may hold an `N` nobody can see. The search goes on outward and binds what it finds.
    - An extended type from outside: the types the repository itself added to it; then the names of its parameters and associated types, `outside`.
    - In an expression, a member called `N` that is no type ends the search: no edge.
@@ -178,6 +178,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 | `Package@swift-6.2.swift` and other manifests for one compiler | four of the 22 projects have one, and in all four it names the same targets with the same folders |
 | `moduleAliases:` | one use in 22 projects, in a test project of Tuist |
 | a folder that differs from the target's name only in case | none in 22 projects |
+| `resources:` | the Package Manager takes a `.swift` file under a resource out of the module. In four projects no such file stands outside a `.docc` folder |
 | links to folders | git lists the link and not what is behind it. swift-argument-parser shares one folder between two plugins this way |
 | precedence groups and operators | in 22 projects no operator names a group from another file, and an operator's function is picked by types |
 | names a macro adds, and `@dynamicMemberLookup` | the source does not hold them. They are `outside` |
