@@ -1024,8 +1024,11 @@ describe('a use written in a stylesheet', () => {
   });
   it('of every other form is answered, with no file yet', () => {
     for (const language of ['css', 'scss']) {
-      for (const form of ['style-import', 'style-from', 'url', 'url-string', 'style-tool', 'sass-use', 'sass-import']) expect(use(form, language)).toEqual({ kind: 'absent' });
+      for (const form of ['style-import', 'style-from', 'url', 'url-string', 'style-tool']) expect(use(form, language)).toEqual({ kind: 'absent' });
     }
+  });
+  it('that Sass loads is answered with the file', () => {
+    for (const form of ['sass-use', 'sass-import']) expect(use(form, 'scss')).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.css' });
   });
 });
 
