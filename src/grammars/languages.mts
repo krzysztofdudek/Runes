@@ -1,7 +1,7 @@
 /**
  * The language table: which file extensions a language owns, the grammar file it parses with, and the syntax-node types of its comments. The grammar pins themselves (repository, commit, sha256, how to build) live in grammars/manifest.json; this table only names the file a pin produces. Every `wasmFile` here is pinned in the manifest (a test checks it).
  *
- * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus CSS, SCSS, JSON, YAML and TOML. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
+ * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus CSS, SCSS, HTML, JSON, YAML and TOML. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
  */
 
 export interface LanguageDef {
@@ -67,6 +67,7 @@ export const LANGUAGES: Record<string, LanguageDef> = {
   // A `//` in a .css file is no comment: the grammar shows an `inline_comment`, and a browser reads the start of a rule. So CSS leaves it out.
   css: { id: 'css', extensions: ['.css'], wasmFile: 'tree-sitter-css.wasm', externalScanner: true, commentTypes: ['block_comment'], commentDelimiters: ['/*'] },
   scss: { id: 'scss', extensions: ['.scss'], wasmFile: 'tree-sitter-scss.wasm', externalScanner: true, commentTypes: ['block_comment', 'inline_comment'], commentDelimiters: ['/*', '//'] },
+  html: { id: 'html', extensions: ['.html', '.htm'], wasmFile: 'tree-sitter-html.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['<!--'] },
   toml: { id: 'toml', extensions: ['.toml'], fileNames: ['Cargo.lock', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
 };
 
@@ -145,6 +146,7 @@ const LANGUAGE_DISPLAY_NAMES: Record<string, string> = {
   toml: 'TOML',
   css: 'CSS',
   scss: 'SCSS',
+  html: 'HTML',
 };
 
 /** Human-readable name of a language id (`typescript` is "TypeScript", `csharp` is "C#"); any other id, known or not, gets its first letter capitalized, so the function is total. */

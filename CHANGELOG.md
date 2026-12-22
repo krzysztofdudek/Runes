@@ -8,6 +8,9 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 - **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath` or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
 - **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
+- **Imports such as `node:fs`, `bun:test` or `https://…` are uses now.** 1.2.0 gave none; each answers `outside` in `classifyUse`, so a count or a list of the uses that leave the repository grows a lot.
+- **An import with a scheme can be an edge or an unfollowed use.** Where a tsconfig `paths` entry or a bundler alias names a file for `virtual:icons` or `node:fs`, that file is bound. A name such as `virtual:pwa` that a `.d.ts` file of the repository declares answers `unfollowed`, and so does a Windows path such as `C:/lib/x.js`. 1.2.0 gave no use for any of them.
+- **Some edges of `new URL(…, import.meta.url)` go away.** 1.2.0 read the address as an import: a folder was bound to its index file, a name without an ending to a `.ts` or `.js` file, `./worker.js` to the `worker.ts` it is compiled from, and `/x` to a file of the package. Now only the file the address names is bound. A folder answers `absent` without a `reason`: a consumer that lists the uses without a file leaves out those with the call form `new-url` and no `reason`.
 - **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
 - **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
 - **A marker in a JSON comment now counts.** A tool that looks for a marker in comments, such as a waiver, ignored it in a `.json` file and now applies it. Search your JSON files for such markers before you upgrade.
@@ -15,7 +18,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **More files are TOML.** `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` had no language. A check that runs on every TOML file now gets them too.
 - **A damaged TOML file may lose more.** A `{` nobody closed no longer ends with its line, so the tree can lose the tables after it. A check that looks for something missing asks for an error first.
 - **`.css` and `.scss` have a language.** `getLanguageForExtension('.css')` answered `null` and answers `'css'`. A check that skipped stylesheets because they had no grammar now gets their trees, and comment scanning reads comments only: a marker behind `//` in a `.css` file is no comment and stops counting.
-- **Add two grammars if you name yours one by one.** A tool that ships its own list of grammars fails on the first stylesheet until `css` and `scss` are on the list, when it parses every file that has a language, or every file `extractorForLanguage` has an extractor for. `buildGrammars` without `only` takes them by itself.
+- **`.html` and `.htm` have a language.** `getLanguageForExtension('.html')` answered `null` and answers `'html'`. A check that skipped pages because they had no grammar now gets their trees, and comment scanning reads `<!-- … -->` alone: a marker behind `//` or `/*` inside a `<script>` or a `<style>` of a page is in no comment of the page and stops counting.
+- **Add three grammars if you name yours one by one.** A tool that ships its own list of grammars fails on the first stylesheet until `css` and `scss` are on the list, when it parses every file that has a language, or every file `extractorForLanguage` has an extractor for. One that parses every file that has a language also fails on the first page until `html` is on it. `buildGrammars` without `only` takes them by itself.
 - **New edges.** TypeScript and JavaScript imports that 1.2.0 left unbound can now give an edge, so a graph that passed may show new refusals: through the `paths`, `baseUrl` or `outDir` of a base that `"extends": ".."` or `"."` names at the repository root, of a tsconfig that writes `compilerOptions` twice, or of one holding a hexadecimal number, `.5` or a tab inside a string; through `moduleSuffixes` or `rootDirs`, or under a config that writes `null` for an option, for `compilerOptions` or for `extends`; and from `require()` in JavaScript to a `.json` file named without its extension, or to a file that has none. Declare the dependency, or change the code.
 - **Edges that go away or move.** Some edges of 1.2.0 named a file the import does not reach: the plain file where `moduleSuffixes` puts another first; `d/index.js`, `d.mjs` or `lib/index.js` where `require()` takes `d.json` or `lib.json`; a `paths` alias of a base where a repeated `compilerOptions` sets its own; a file reached through an option of a base that the config sets to `null`; and aliases of a base reached through `"extends": "../"`, `"../.."` or a directory such as `"../base"`, which the compiler reports as not found (TS6053). Files under a config with such an `extends` also lose their imports of workspace packages by name, until it names the file: `"../tsconfig.json"`. A relation you declared only for such an edge has no code behind it.
 
@@ -23,7 +27,9 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+- TypeScript and JavaScript: a use from `new URL(…, import.meta.url)` carries the call form `new-url`. A consumer that passes `callForm` on keeps it.
 - `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language. Runes reads no edge from a stylesheet.
+- `.html` and `.htm` files parse, with a grammar the package carries. `.xhtml` and `.shtml` still have no language. Runes reads no edge from a page. `parser.parse(text, oldTree)` throws with this grammar and leaves the parser unusable, so parse a page from the start.
 
 ### Changed
 
@@ -36,6 +42,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Fixed
 
+- A `new URL` address in TypeScript or JavaScript with `%20` or another escape binds the file it names. 1.2.0 bound nothing.
+- An import path written with an escape, such as `'./it\'s.js'`, is read whole. 1.2.0 read only a part of it, which could name another file.
 - `null` for an option in a `tsconfig.json` or `jsconfig.json` drops the value its base sets, as in TypeScript. 1.2.0 kept the base's value, for `baseUrl`, `module` or `outDir` for example. With `null` for `paths`, `compilerOptions` or `extends`, it resolved nothing through the config.
 - A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
 - Spaces or tabs after a line-ending `\` in a `"""` TOML string are valid and no longer give an error.

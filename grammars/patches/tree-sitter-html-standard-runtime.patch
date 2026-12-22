@@ -1,0 +1,47 @@
+diff --git a/src/scanner.c b/src/scanner.c
+index 789183c..b636da4 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -49,9 +49,6 @@ typedef struct {
+     Array(TagFrame) frames;
+     uint32_t recent_frames[64][2];
+     uint32_t current;
+-    uint32_t closing_position;
+-    uint32_t closing_next;
+-    uint32_t closing_target;
+ } Scanner;
+ 
+ static Namespace child_namespace(Namespace current, const Tag *tag);
+@@ -495,16 +492,6 @@ static bool tag_starts_foreign_breakout(const Tag *tag, TSLexer *lexer);
+ // code-gauge-allow functionCognitiveComplexity -- One lookahead decides optional ends, raw-text recovery and foreign-content boundaries; extracting branches only relocates these decisions.
+ // code-gauge-allow functionNcss -- These decisions share the scanned next tag and its ownership.
+ static bool scan_implicit_end_tag(Scanner *scanner, TSLexer *lexer) {
+-    TSLexerPosition position;
+-    lexer->get_position(lexer, &position);
+-    if (lexer->lookahead == '/' && scanner->current && scanner->closing_target &&
+-        scanner->closing_position == position.bytes && scanner->current == scanner->closing_next &&
+-        scanner->current != scanner->closing_target) {
+-        pop_tag(scanner);
+-        scanner->closing_next = scanner->current;
+-        lexer->result_symbol = IMPLICIT_END_TAG;
+-        return true;
+-    }
+     if (!can_implicitly_close(scanner, lexer)) {
+         return false;
+     }
+@@ -534,15 +521,6 @@ static bool scan_implicit_end_tag(Scanner *scanner, TSLexer *lexer) {
+             implicit = (parent->type == SCRIPT || parent->type == STYLE) && !accepts_tag_suffix(lexer, true, NULL);
+         } else {
+             implicit = has_open_tag(scanner, &next_tag);
+-            if (implicit) {
+-                uint32_t target = scanner->current;
+-                while (!tag_eq(&scanner->frames.contents[target - 1].tag, &next_tag)) {
+-                    target = scanner->frames.contents[target - 1].parent;
+-                }
+-                scanner->closing_position = position.bytes;
+-                scanner->closing_next = scanner->frames.contents[scanner->current - 1].parent;
+-                scanner->closing_target = target;
+-            }
+         }
+     } else {
+         bool document_boundary = (parent->type == HTML || parent->type == HEAD || parent->type == BODY) && at_eof(lexer);
