@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: every use but `@import` in a `.css` file, and of the search everything but the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. A `.css` file gives the uses of its `@import`; a `.scss` file gives none yet. An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
+**(not built yet: every other use, and of the search everything but the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
