@@ -64,7 +64,11 @@ export function startMcpClient(options: ClientOptions): McpTestClient {
     stop: async (graceMs = 2_000) => {
       const done = (): boolean => child.exitCode !== null || child.signalCode !== null;
       try { child.stdin?.end(); } catch { /* closed */ }
-      if (!done()) await Promise.race([exited, new Promise((r) => setTimeout(r, graceMs))]);
+      if (!done()) {
+        let grace: NodeJS.Timeout | undefined;
+        await Promise.race([exited, new Promise((r) => { grace = setTimeout(r, graceMs); })]);
+        clearTimeout(grace);
+      }
       // Even a server that left: a child it started may still run in its group.
       killTree(child.pid);
       if (!done()) await exited;
