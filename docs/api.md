@@ -155,7 +155,7 @@ To tell these, `ResolverDeps.resolvePathToFile` may carry the method `explainMis
 
 **HTML (not built yet).** `extractorForLanguage('html')` gives an extractor, so a consumer's graph gets edges from a page to the scripts, stylesheets, images and other files it loads. `embeddedViews` cuts a page into its scripts and styles as it cuts a component; the page itself is parsed as HTML beside them. Links to click are no uses. An address that only a server knows, and what a template of another tool includes, answer `unfollowed`. The rules are in [languages/html.md](languages/html.md). `callForm` gains the values `'page'`, `'page-base'` and `'page-module'`, and `'computed'` serves pages too.
 
-**Angular components (not built yet).** The TypeScript extractor gives a use for `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of a `@Component(…)` decorator, written from the folder of the component, with `./` added where the source leaves it out. Its `rev` says so. A consumer's graph can show new edges from a component to its template and its stylesheets.
+**Angular components (from 1.3.0).** The TypeScript extractor gives a use for `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of a `@Component(…)` decorator, written from the folder of the component, with `./` added where the source leaves it out. The hint carries the call form `'new-url'`, so it resolves as the address of a `new URL` does (above): only the file it names is an edge. Its `rev` says so. A consumer's graph can show new edges from a component to its template and its stylesheets.
 
 ## `@chrisdudek/runes/ast`
 
