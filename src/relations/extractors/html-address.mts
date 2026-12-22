@@ -5,6 +5,8 @@ export interface HtmlAddress {
   specifier: string;
   startIndex: number;
   startPosition: Point;
+  /** A named character reference Runes does not read stands before the `?` or `#` of the address, so it does not say which file a browser loads. */
+  unread?: true;
 }
 
 /** A value with its character references read; `at` gives the offset in the written text of a character of `text`. */
@@ -13,6 +15,8 @@ interface Value {
   at: (index: number) => number;
   node: Node;
   raw: string;
+  /** Where in `text` a named reference Runes does not read starts, in order. */
+  unread: number[];
 }
 
 /** HTML's white space: no other character is trimmed or parts two candidates. */
@@ -22,7 +26,7 @@ const NAMED: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', a
 /** What a numeric reference from 0x80 to 0x9F reads as, by the table of the standard (13.2.5.80). */
 const C1 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
 /** Without its `;` a name counts only where neither `=` nor a letter or digit follows, and `apos` never does (13.2.5.73). */
-const REFERENCE = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|(amp|lt|gt|quot|nbsp|AMP|LT|GT|QUOT)(?:;|(?![=0-9A-Za-z]))|(apos);)/g;
+const REFERENCE = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|(amp|lt|gt|quot|nbsp|AMP|LT|GT|QUOT)(?:;|(?![=0-9A-Za-z]))|(apos);|([0-9A-Za-z]+);)/g;
 
 function numbered(code: number): string {
   if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff)) return '\ufffd';
@@ -38,7 +42,8 @@ function valueOf(attribute: Node): Value | undefined {
   if (quote !== '' && (written.length < 2 || !written.endsWith(quote))) return undefined;
   const skip = quote.length;
   const raw = written.slice(skip, written.length - skip);
-  if (!raw.includes('&')) return { text: raw, at: (i) => i + skip, node, raw: written };
+  if (!raw.includes('&')) return { text: raw, at: (i) => i + skip, node, raw: written, unread: [] };
+  const unread: number[] = [];
   const parts: string[] = [];
   const offsets: number[] = [];
   let done = 0;
@@ -47,6 +52,10 @@ function valueOf(attribute: Node): Value | undefined {
     for (let i = done; i < end; i++) offsets.push(i + skip);
   };
   for (const m of raw.matchAll(REFERENCE)) {
+    if (m[5] !== undefined) {
+      unread.push(offsets.length + m.index - done);
+      continue;
+    }
     literal(m.index);
     const name = m[3] ?? m[4];
     const char = name !== undefined ? NAMED[name]! : numbered(Number.parseInt(m[1] ?? m[2]!, m[1] !== undefined ? 16 : 10));
@@ -55,7 +64,7 @@ function valueOf(attribute: Node): Value | undefined {
     done = m.index + m[0].length;
   }
   literal(raw.length);
-  return { text: parts.join(''), at: (i) => offsets[i]!, node, raw: written };
+  return { text: parts.join(''), at: (i) => offsets[i]!, node, raw: written, unread };
 }
 
 /** Makes addresses of one value. Asked for in the order of the text, so the lines before are counted once. */
@@ -63,6 +72,7 @@ function placer(value: Value): (specifier: string, index: number) => HtmlAddress
   const { startIndex, startPosition } = value.node;
   let seen = 0;
   let { row, column } = startPosition;
+  let next = 0;
   return (specifier, index) => {
     const offset = value.at(index);
     for (; seen < offset; seen++) {
@@ -71,7 +81,10 @@ function placer(value: Value): (specifier: string, index: number) => HtmlAddress
         column = 0;
       } else column++;
     }
-    return { specifier, startIndex: startIndex + offset, startPosition: { row, column } };
+    while (next < value.unread.length && value.unread[next]! < index) next++;
+    const query = specifier.search(/[?#]/);
+    const unread = next < value.unread.length && value.unread[next]! < index + (query < 0 ? specifier.length : query);
+    return { specifier, startIndex: startIndex + offset, startPosition: { row, column }, ...(unread ? { unread: true as const } : {}) };
   };
 }
 
