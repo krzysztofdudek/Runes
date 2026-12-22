@@ -9,12 +9,12 @@ export const GRAMMAR_MANIFEST_SCHEMA = 'runes-grammars/1';
  *
  * - `npm`: the prebuilt WASM and node-types.json inside an npm package, exactly as published. The installed package version must equal `version`.
  * - `github-release`: a WASM asset of an upstream GitHub release that never reached npm, downloaded from `url`. node-types.json is read from the pin's `repo` at its `commit`.
- * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
+ * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `sparseTable`, only with `generate`, moves every row of the parse table but the first two into the sparse form in that parser.c, which keeps the trees and makes the WASM smaller and parsing slower; `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
  */
 export type GrammarSource =
   | { kind: 'npm'; package: string; version: string; wasmPath: string; nodeTypesPath: string }
   | { kind: 'github-release'; url: string }
-  | { kind: 'source'; dir: string; generate: boolean; patches?: string[]; deps?: Array<{ path: string; repo: string; commit: string }> };
+  | { kind: 'source'; dir: string; generate: boolean; sparseTable?: boolean; patches?: string[]; deps?: Array<{ path: string; repo: string; commit: string }> };
 
 export interface GrammarPin {
   /** Language id, unique in the manifest. */
@@ -35,6 +35,8 @@ export interface GrammarPin {
   sha256: { wasm: string; nodeTypes: string };
   /** Why this pin is what it is, when that is not obvious from the fields. */
   note?: string;
+  /** The licence of the grammar: an SPDX expression, and the file with its text as a path under `licenses/` in grammars/. */
+  license?: { spdx: string; file: string };
 }
 
 export interface GrammarManifest {
@@ -52,6 +54,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const LANGUAGE = /^[a-z][a-z0-9_-]*$/;
 const WASM_FILE = /^[A-Za-z0-9_.-]+\.wasm$/;
 const PATCH = /^patches\/[A-Za-z0-9_.-]+\.patch$/;
+const LICENSE_FILE = /^(?!.*(^|\/)\.\.(\/|$))licenses\/[A-Za-z0-9_./@-]+$/;
 const HTTPS = /^https:\/\/\S+$/;
 const REL_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9_./@-]+$/;
 
@@ -90,7 +93,7 @@ export function validateGrammarManifest(value: unknown): string[] {
   value.grammars.forEach((g: unknown, i: number) => {
     const at = `manifest.grammars[${i}]`;
     if (!isObj(g)) { errors.push(`${at}: not an object`); return; }
-    onlyKeys(g, ['language', 'wasmFile', 'repo', 'commit', 'version', 'cli', 'abi', 'source', 'sha256', 'note'], at, errors);
+    onlyKeys(g, ['language', 'wasmFile', 'repo', 'commit', 'version', 'cli', 'abi', 'source', 'sha256', 'note', 'license'], at, errors);
     if (typeof g.language !== 'string' || !LANGUAGE.test(g.language)) errors.push(`${at}.language: invalid`);
     else if (languages.has(g.language)) errors.push(`${at}.language: duplicate '${g.language}'`);
     else languages.add(g.language);
@@ -116,9 +119,11 @@ export function validateGrammarManifest(value: unknown): string[] {
       if (g.repo === undefined) errors.push(`${at}.repo: required for a github-release source (node-types.json is read from it)`);
       if (g.commit === undefined) errors.push(`${at}.commit: required for a github-release source`);
     } else if (s.kind === 'source') {
-      onlyKeys(s, ['kind', 'dir', 'generate', 'patches', 'deps'], `${at}.source`, errors);
+      onlyKeys(s, ['kind', 'dir', 'generate', 'sparseTable', 'patches', 'deps'], `${at}.source`, errors);
       if (typeof s.dir !== 'string' || !REL_PATH.test(s.dir)) errors.push(`${at}.source.dir: expected a relative path inside the repository`);
       if (typeof s.generate !== 'boolean') errors.push(`${at}.source.generate: expected a boolean`);
+      if (s.sparseTable !== undefined && typeof s.sparseTable !== 'boolean') errors.push(`${at}.source.sparseTable: expected a boolean`);
+      else if (s.sparseTable === true && s.generate !== true) errors.push(`${at}.source.sparseTable: needs generate, which writes the parser.c it changes`);
       if (g.repo === undefined) errors.push(`${at}.repo: required for a source build`);
       if (g.commit === undefined) errors.push(`${at}.commit: required for a source build`);
       if (g.cli !== cliVersion) errors.push(`${at}.cli: a source build must name the manifest's cli.version (${String(cliVersion)})`);
@@ -140,6 +145,16 @@ export function validateGrammarManifest(value: unknown): string[] {
         });
       }
     } else errors.push(`${at}.source.kind: expected npm, github-release or source`);
+
+    const l = g.license;
+    if (l !== undefined) {
+      if (!isObj(l)) errors.push(`${at}.license: expected spdx and file`);
+      else {
+        onlyKeys(l, ['spdx', 'file'], `${at}.license`, errors);
+        if (!isStr(l.spdx)) errors.push(`${at}.license.spdx: missing`);
+        if (typeof l.file !== 'string' || !LICENSE_FILE.test(l.file)) errors.push(`${at}.license.file: expected a path under licenses/`);
+      }
+    }
 
     const h = g.sha256;
     if (!isObj(h)) errors.push(`${at}.sha256: missing`);

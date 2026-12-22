@@ -47,6 +47,7 @@
     "grammars/manifest.json",
     "grammars/manifest.schema.json",
     "grammars/patches",
+    "grammars/licenses",
     "grammars/built",
     "skills",
     "docs/api.md",
