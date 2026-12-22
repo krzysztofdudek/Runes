@@ -28867,3 +28867,10 @@ Added: TypeScript and JavaScript: `jest.requireActual`, `jest.requireMock`, `jes
 - `koa` `typescript:false-edge` `__tests__/application/respond.test.js:789` `../../package` `package.json` `unresolved in the repository`: Node appends `.json` to a `require()` of a path with no extension and loads the file, which Runes follows in a JavaScript file from commit 455eb45 (the catalogue case `typescript-require-appends-json-edge`); TypeScript does not append `.json`, so it resolves nothing.
 - `koa` `typescript:false-edge` `__tests__/application/respond.test.js:810` `../../package` `package.json` `unresolved in the repository`: Node appends `.json` to a `require()` of a path with no extension and loads the file, which Runes follows in a JavaScript file from commit 455eb45 (the catalogue case `typescript-require-appends-json-edge`); TypeScript does not append `.json`, so it resolves nothing.
 - `jest` `typescript:false-edge` `e2e/resolve-no-extensions/index.js:8` `./some-json-file` `e2e/resolve-no-extensions/some-json-file.json` `unresolved in the repository`: Node appends `.json` to a `require()` of a path with no extension and loads the file, which Runes follows in a JavaScript file from commit 455eb45 (the catalogue case `typescript-require-appends-json-edge`); TypeScript does not append `.json`, so it resolves nothing.
+
+## `new URL` addresses (commit d5cc011)
+
+The address of `new URL(…, import.meta.url)` names one exact file. `logical-properties.test.ts:9` writes `'../../../../src/client/theme-default/'`, a folder, to read the files in it: no module is loaded, so the edge to its index file that 1.2.0 made goes away. The oracle reads the address as a module specifier.
+
+- `vitepress` `-` `__tests__/unit/client/theme-default/logical-properties.test.ts:9` `src/client/theme-default/index.ts`: commit d5cc011: the address names a folder.
+- `vitepress` `typescript:recall-loss` `__tests__/unit/client/theme-default/logical-properties.test.ts:9` `../../../../src/client/theme-default/` `silent` `src/client/theme-default/index.ts`: commit d5cc011: TypeScript resolves the folder as a module, which `new URL` does not.

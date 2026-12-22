@@ -1022,9 +1022,30 @@ describe('a use written in a stylesheet', () => {
   it('that is computed is not followed', () => {
     for (const language of ['css', 'scss']) expect(use('computed', language)).toEqual({ kind: 'absent', reason: 'unfollowed' });
   });
+  it('of a stylesheet names the file beside the sheet', () => {
+    for (const language of ['css', 'scss']) {
+      for (const form of ['style-import', 'style-from']) expect(use(form, language)).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.css' });
+    }
+  });
   it('of every other form is answered, with no file yet', () => {
     for (const language of ['css', 'scss']) {
-      for (const form of ['style-import', 'style-from', 'url', 'url-string', 'style-tool', 'sass-use', 'sass-import']) expect(use(form, language)).toEqual({ kind: 'absent' });
+      for (const form of ['url', 'url-string', 'style-tool']) expect(use(form, language)).toEqual({ kind: 'absent' });
     }
+  });
+  it('that Sass loads is answered with the file', () => {
+    for (const form of ['sass-use', 'sass-import']) expect(use(form, 'scss')).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.css' });
+  });
+});
+
+describe('a use written in a page', () => {
+  const files = listedFileView(['a.html', 'b.js'], () => '');
+  const resolver = makeResolver({ ownerIndex: { ownerOf: () => 'o' }, symbolTable: new SymbolTable(), resolvePathToFile: makeResolvePathToFile('/nowhere', undefined, undefined, { files }) });
+  const use = (callForm) => resolver.classifyUse([{ kind: 'path', specifier: 'b.js', callForm }], 'a.html', 'html');
+
+  it('that is computed is not followed', () => {
+    expect(use('computed')).toEqual({ kind: 'absent', reason: 'unfollowed' });
+  });
+  it('of every other form is answered, with no file yet', () => {
+    for (const form of ['page', 'page-base', 'page-module']) expect(use(form)).toEqual({ kind: 'absent' });
   });
 });
