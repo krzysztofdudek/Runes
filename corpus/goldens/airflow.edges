@@ -11346,6 +11346,7 @@ task-sdk/tests/conftest.py:61	airflow-core/src/airflow/settings.py
 task-sdk/tests/conftest.py:68	task-sdk/src/airflow/sdk/log.py
 task-sdk/tests/task_sdk/__init__.py:21	task-sdk/src/airflow/sdk/api/client.py
 task-sdk/tests/task_sdk/__init__.py:22	task-sdk/src/airflow/sdk/execution_time/comms.py
+task-sdk/tests/task_sdk/api/test_client.py:32	task-sdk/tests/task_sdk/__init__.py
 task-sdk/tests/task_sdk/api/test_client.py:35	task-sdk/src/airflow/sdk/__init__.py
 task-sdk/tests/task_sdk/api/test_client.py:35	task-sdk/src/airflow/sdk/timezone.py
 task-sdk/tests/task_sdk/api/test_client.py:36	task-sdk/src/airflow/sdk/api/client.py
@@ -11408,9 +11409,11 @@ task-sdk/tests/task_sdk/coordinators/java/test_coordinator.py:32	task-sdk/src/ai
 task-sdk/tests/task_sdk/coordinators/java/test_coordinator.py:33	task-sdk/src/airflow/sdk/coordinators/java/coordinator.py
 task-sdk/tests/task_sdk/coordinators/java/test_coordinator.py:39	task-sdk/src/airflow/sdk/execution_time/coordinator.py
 task-sdk/tests/task_sdk/coordinators/java/test_coordinator.py:40	task-sdk/src/airflow/sdk/execution_time/supervisor.py
+task-sdk/tests/task_sdk/coordinators/node/test_bundle_reader.py:28	task-sdk/tests/task_sdk/coordinators/node/_bundle_test_utils.py
 task-sdk/tests/task_sdk/coordinators/node/test_bundle_reader.py:44	task-sdk/src/airflow/sdk/coordinators/node/__init__.py
 task-sdk/tests/task_sdk/coordinators/node/test_bundle_reader.py:44	task-sdk/src/airflow/sdk/coordinators/node/_bundle_reader.py
 task-sdk/tests/task_sdk/coordinators/node/test_bundle_reader.py:45	task-sdk/src/airflow/sdk/coordinators/node/_bundle_reader.py
+task-sdk/tests/task_sdk/coordinators/node/test_coordinator.py:27	task-sdk/tests/task_sdk/coordinators/node/_bundle_test_utils.py
 task-sdk/tests/task_sdk/coordinators/node/test_coordinator.py:35	task-sdk/src/airflow/sdk/api/datamodels/_generated.py
 task-sdk/tests/task_sdk/coordinators/node/test_coordinator.py:36	task-sdk/src/airflow/sdk/coordinators/node/__init__.py
 task-sdk/tests/task_sdk/coordinators/node/test_coordinator.py:36	task-sdk/src/airflow/sdk/coordinators/node/_bundle_reader.py
@@ -11485,6 +11488,7 @@ task-sdk/tests/task_sdk/definitions/test_dag.py:462	task-sdk/src/airflow/sdk/__i
 task-sdk/tests/task_sdk/definitions/test_dag.py:463	task-sdk/src/airflow/sdk/exceptions.py
 task-sdk/tests/task_sdk/definitions/test_dag.py:481	task-sdk/src/airflow/sdk/definitions/_internal/abstractoperator.py
 task-sdk/tests/task_sdk/definitions/test_dag.py:682	task-sdk/src/airflow/sdk/definitions/timetables/simple.py
+task-sdk/tests/task_sdk/definitions/test_deadline.py:24	task-sdk/tests/task_sdk/definitions/test_callback.py
 task-sdk/tests/task_sdk/definitions/test_deadline.py:26	task-sdk/src/airflow/sdk/definitions/callback.py
 task-sdk/tests/task_sdk/definitions/test_deadline.py:27	task-sdk/src/airflow/sdk/definitions/deadline.py
 task-sdk/tests/task_sdk/definitions/test_deadline.py:28	task-sdk/src/airflow/sdk/definitions/variable.py
@@ -11565,6 +11569,7 @@ task-sdk/tests/task_sdk/execution_time/_request_registration_types.py:27	task-sd
 task-sdk/tests/task_sdk/execution_time/_request_registration_types.py:28	task-sdk/src/airflow/sdk/execution_time/request_handlers.py
 task-sdk/tests/task_sdk/execution_time/_request_registration_types.py:29	task-sdk/src/airflow/sdk/execution_time/supervisor.py
 task-sdk/tests/task_sdk/execution_time/exec_probe_target.py:23	task-sdk/src/airflow/sdk/execution_time/comms.py
+task-sdk/tests/task_sdk/execution_time/schema/test_integration.py:38	task-sdk/tests/task_sdk/execution_time/schema/_mock_version_bundle.py
 task-sdk/tests/task_sdk/execution_time/schema/test_integration.py:47	task-sdk/src/airflow/sdk/execution_time/comms.py
 task-sdk/tests/task_sdk/execution_time/schema/test_integration.py:48	task-sdk/src/airflow/sdk/execution_time/schema/__init__.py
 task-sdk/tests/task_sdk/execution_time/schema/test_integration.py:49	task-sdk/src/airflow/sdk/execution_time/supervisor.py
@@ -11572,6 +11577,7 @@ task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:290	task-sdk/src/
 task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:297	task-sdk/src/airflow/sdk/execution_time/schema/versions/__init__.py
 task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:389	task-sdk/src/airflow/sdk/api/datamodels/_generated.py
 task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:397	task-sdk/src/airflow/sdk/execution_time/comms.py
+task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:45	task-sdk/tests/task_sdk/execution_time/schema/_mock_version_bundle.py
 task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:458	task-sdk/src/airflow/sdk/api/datamodels/_generated.py
 task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:51	task-sdk/src/airflow/sdk/__init__.py
 task-sdk/tests/task_sdk/execution_time/schema/test_migrator.py:52	task-sdk/src/airflow/sdk/execution_time/comms.py
@@ -11688,6 +11694,9 @@ task-sdk/tests/task_sdk/execution_time/test_supervisor.py:4853	task-sdk/src/airf
 task-sdk/tests/task_sdk/execution_time/test_supervisor.py:4853	task-sdk/src/airflow/sdk/execution_time/supervisor.py
 task-sdk/tests/task_sdk/execution_time/test_supervisor.py:4861	task-sdk/src/airflow/sdk/definitions/connection.py
 task-sdk/tests/task_sdk/execution_time/test_supervisor.py:5272	airflow-core/src/airflow/api_fastapi/common/dagbag.py
+task-sdk/tests/task_sdk/execution_time/test_supervisor.py:54	task-sdk/tests/task_sdk/__init__.py
+task-sdk/tests/task_sdk/execution_time/test_supervisor.py:55	task-sdk/tests/task_sdk/execution_time/__init__.py
+task-sdk/tests/task_sdk/execution_time/test_supervisor.py:55	task-sdk/tests/task_sdk/execution_time/exec_probe_target.py
 task-sdk/tests/task_sdk/execution_time/test_supervisor.py:58	airflow-core/src/airflow/executors/workloads/__init__.py
 task-sdk/tests/task_sdk/execution_time/test_supervisor.py:59	task-sdk/src/airflow/sdk/__init__.py
 task-sdk/tests/task_sdk/execution_time/test_supervisor.py:59	task-sdk/src/airflow/sdk/timezone.py
@@ -11727,6 +11736,7 @@ task-sdk/tests/task_sdk/execution_time/test_task_runner.py:1960	providers/standa
 task-sdk/tests/task_sdk/execution_time/test_task_runner.py:2200	providers/standard/src/airflow/providers/standard/operators/bash.py
 task-sdk/tests/task_sdk/execution_time/test_task_runner.py:2233	providers/standard/src/airflow/providers/standard/operators/bash.py
 task-sdk/tests/task_sdk/execution_time/test_task_runner.py:2437	task-sdk/src/airflow/sdk/plugins_manager.py
+task-sdk/tests/task_sdk/execution_time/test_task_runner.py:43	task-sdk/tests/task_sdk/__init__.py
 task-sdk/tests/task_sdk/execution_time/test_task_runner.py:4369	task-sdk/src/airflow/sdk/execution_time/task_runner.py
 task-sdk/tests/task_sdk/execution_time/test_task_runner.py:4427	task-sdk/src/airflow/sdk/exceptions.py
 task-sdk/tests/task_sdk/execution_time/test_task_runner.py:4428	task-sdk/src/airflow/sdk/execution_time/task_runner.py
