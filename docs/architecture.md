@@ -57,7 +57,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `style-package.mts` | the stylesheet a package of the repository gives, from its `exports` and its fields. The conditions, the fields and the spellings of a path are arguments, so CSS and Sass ask the same reader |
 | `style-project.mts` | the settings that govern a stylesheet: which tool, its aliases, its load paths, its public folder |
 
-`src/relations/embedded-views.mts` cuts a component into its languages. The reader of `<script>` leaves `typescript.mts` for it, because a component is not TypeScript; the part that finds the elements in the text goes to `src/relations/markup.mts`, which [HTML](#html-not-built-yet) uses too.
+`src/relations/embedded-views.mts` cuts a component into its languages. The reader of `<script>` leaves `typescript.mts` for it, because a component is not TypeScript; the part that finds the elements in the text goes with it and is exported from there, because the resolvers of [HTML](#html-not-built-yet) ask it too.
 
 Both extractors declare no keys: every address names its file, or stays `unfollowed`.
 
@@ -85,11 +85,11 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | `extractors/html-templates.mts` | the signs and tags of other tools' templates |
 | `extractors/html-resolve.mts` | the file an address of a page names: `<base>`, the start of the site, Vite's folders |
 | `extractors/html-module-resolve.mts` | the file an `import` inside a page names: the import map, the browser's rules |
-| `src/relations/markup.mts` | the elements of a page or a component as an HTML tokenizer finds them: text in, places out |
+| `src/relations/embedded-views.mts` | the elements of a page or a component as an HTML tokenizer finds them, and the views cut from them: text in, places and views out |
 
 `embedded-views.mts` cuts a page as it cuts a component. Angular's `templateUrl`, `styleUrl` and `styleUrls` are uses written in TypeScript, so `typescript.mts` gives them.
 
-**Two readers of markup, and why.** The extractor reads the tree. `embeddedViews` is handed text and no parser, and a resolver never sees a tree, so both ask `markup.mts`. A test compares the scripts, styles and `<base>` that the two find.
+**Two readers of markup, and why.** The extractor reads the tree. `embeddedViews` is handed text and no parser, and a resolver never sees a tree, so both take the elements from the text. The finder stands in `embedded-views.mts`, exported for `html-resolve.mts` and `html-module-resolve.mts`. `src/relations/index.mts` does not hand it on, so it is no part of the stable API. The extractor and its neighbours do not ask it. A test compares the scripts, styles and `<base>` that the two readers find.
 
 **Taken from others, and written once:**
 
@@ -129,8 +129,8 @@ These hold for the files of stylesheets and HTML and are not built yet:
 | Resolvers (`css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `style-package`) and `style-project` use no `web-tree-sitter` type and no reader. | An answer about a path could not be tested without a tree. |
 | Files named `css-` do not use files named `scss-`. The other direction is free. | Less, which takes the `css-` files, would bring Sass along. |
 | `style-project.mts` alone reads the configuration of a build tool for stylesheets, through `bundler-alias.mts`. | Two readers of one configuration would disagree. |
-| `embedded-views.mts` uses `markup.mts` alone, and `markup.mts` uses nothing. | A consumer's view of a component or a page would depend on how a language is read. |
-| `html.mts`, `html-address.mts` and `html-templates.mts` use no resolver and no `markup.mts`. | Whether an address counts would depend on the files around the page. |
+| `embedded-views.mts` uses nothing of the repository. | A consumer's view of a component or a page would depend on how a language is read. |
+| `html.mts`, `html-address.mts` and `html-templates.mts` use no resolver and no `embedded-views.mts`. | Whether an address counts would depend on the files around the page. |
 | `html-resolve.mts` and `html-module-resolve.mts` use no `web-tree-sitter` type, no reader and no other language. | An answer about a page could not be tested without a tree, and a fix in TypeScript or CSS would move the edges of pages. |
 
 Three older files cross the line between reader and resolver. `ruby.mts` uses `ruby-resolve.mts` and `rust.mts` uses `rust-resolve.mts`, for the names of keys. `csharp-resolve.mts` uses `csharp.mts`, whose keys it decodes. The law draws the line for every language and names these three files as they are.
@@ -161,13 +161,12 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `symbol-table` | `src/relations/symbol-table.mts` | readers' keys go in and resolvers read them, so it knows neither |
 | `diagnostics` | `src/relations/diagnostics.mts` | any resolver may report through it, so it knows none |
 | `file-source` | `src/relations/file-view.mts`, `exact-case.mts` | the two files under `src/relations/` that read the disk |
-| `embedded-views` | `src/relations/embedded-views.mts` (not built yet) | it uses no language, so a component and a page are cut the same way |
-| `markup` | `src/relations/markup.mts` (not built yet, and not in the law yet) | what `embedded-views` and the resolvers of a page both ask about a text. It uses nothing of the repository |
+| `embedded-views` | `src/relations/embedded-views.mts` (not built yet) | it finds the elements of a text and cuts it into views. It uses nothing, so a component and a page are cut the same way. The resolvers of a page ask it for `<base>` and the import map |
 | `registry` | `extractors/registry.mts` | the other place that knows every language. It uses readers and no resolver |
 | `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
 | `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |
 | `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what readers of several languages have in common. It uses no language |
-| `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader |
+| `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader. What a page says of its own addresses it takes from `embedded-views`, as text and never as a tree (not built yet) |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
 | `settings` | `*-alias`, `*-range`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
 | `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve` in `extractors/` (not built yet) | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
@@ -185,13 +184,23 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `document` | the pages at the top and in `docs/` | where the words for people go |
 | `architecture` | this page and `.lawcheck/law.yaml` | the two change together |
 
-**What HTML needs of the law, before its code.** One new type and its name in two lists; no rule changes:
+**What HTML needs of the law, before its code.** One entry in one list, one sentence and the planted faults. No new type, and no rule changes:
 
-- `markup`: `src/relations/markup.mts`, "Finds the elements of a page or component in its text.", `may_use: []`, `rules: [no-tree]`, beside those it has from `source` and `relations`.
-- `markup` joins the list of `embedded-views`, whose sentence becomes "Cuts a component or a page into its languages.", and the list of `path-resolver`.
-- Planted faults: `markup.mts` that uses an extractor, `markup.mts` that imports a tree, `embedded-views.mts` that uses an extractor (there today), `html-resolve.mts` that uses `typescript-resolve.mts` (`languages-apart`), `html.mts` that uses `markup.mts`. A use of `css-url-resolve.mts` breaks the list and `languages-apart` at once, and `faults.mjs` wants one answer for each fault, so it is not planted. Beside them `html-resolve.mts` that uses `markup.mts` and `bundler-alias.mts` must pass.
+```yaml
+          embedded-views:
+            about: Finds the elements of a component or a page and cuts it.
+            paths: ["src/relations/embedded-views.mts"]
+            may_use: []
+          path-resolver:
+            may_use: [path-resolver, settings, embedded-views, file-source, diagnostics]
+```
 
-`markup` reaches nothing, so nobody reaches anything new through it. Two lists do grow by it: `embedded-views` used no file and now uses this one, and the list of `path-resolver` holds for the resolvers of every language, which may take `markup.mts` from then on. The other files of HTML have a type already: `html`, `html-address` and `html-templates` are `reader`, `html-resolve` and `html-module-resolve` are `path-resolver`.
+- Of `path-resolver` only the list changes. `embedded-views` keeps its empty list.
+- Mistakes to plant, each caught as `forbidden-use`: `embedded-views.mts` that uses `html-resolve.mts` or `file-view.mts`, `html.mts` that uses `embedded-views.mts`, `resolve-path.mts` that uses `embedded-views.mts`, `html-resolve.mts` that uses `html.mts`. Caught as `languages-apart`: `html-resolve.mts` that uses `typescript-resolve.mts`.
+- Correct neighbours: `html-resolve.mts` that uses `embedded-views.mts` and `bundler-alias.mts`, `html-module-resolve.mts` that uses `embedded-views.mts` and `html-resolve.mts`.
+- `html`, `html-address`, `html-templates`, `html-resolve` and `html-module-resolve` join `DESIGNED` in `.lawcheck/faults.mjs`.
+
+`embedded-views` reaches nothing, so no resolver reaches a reader, a tree or the disk through it. The list of `path-resolver` holds for every language, so a resolver of another language may take `embedded-views.mts` too. The files of HTML have a type already: `html`, `html-address` and `html-templates` are `reader`, `html-resolve` and `html-module-resolve` are `path-resolver`.
 
 ### The rules
 
