@@ -19,9 +19,9 @@ const PER_LANGUAGE = {
   javascript: 10,
   kotlin: 77,
   php: 68,
-  python: 47,
+  python: 75,
   ruby: 38,
-  rust: 204,
+  rust: 207,
   typescript: 167,
 };
 
