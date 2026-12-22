@@ -48,6 +48,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - `moduleSuffixes` is read: `./b` names `b.ios.ts` under `[".ios", ""]`, also through `paths`, `baseUrl`, a directory index and a package's `main`, `exports` and `imports`. For an `exports`, `imports`, `main` or `types` entry that names a TypeScript or declaration file, TypeScript 6 reports the plain file; Runes follows TypeScript 7, which reports the one with the suffix.
 - `rootDirs` is read: a relative import that names nothing where it points is looked up at the same place under the other directories.
 - `require()` in a JavaScript file (`.js`, `.cjs`, `.mjs`, `.jsx`) takes a file named without an extension as it stands, and tries `.json` after `.js`, for the file and for a directory's index, as Node does. The TypeScript compiler picks a `d/index.js` beside `d.json` here; Runes follows Node, which runs the file. A `d.ts`, `d.tsx` or `d.d.ts` beside `d.json` still comes first, as in 1.2.0.
+- The test kit's `stop()` no longer keeps a test process alive until the end of its grace period after the server has exited. With `stop(120_000)`, a test file stayed open for two minutes after its last test.
 
 ## [1.2.0] - 2026-11-17
 
