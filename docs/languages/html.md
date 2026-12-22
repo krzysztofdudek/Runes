@@ -69,7 +69,7 @@ The line of a use is the line its address starts on, so each address of a `srcse
 
 Content of `<noscript>` and `<template>` counts: the page needs those files to work.
 
-The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`. `specifier` is the address with its character references read (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` and the numeric ones) and the white space at its ends taken off. Any other named reference stays as written; none stands in an address of the 24 projects.
+The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`. `specifier` is the address with its character references read (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` and the numeric ones) and the white space at its ends taken off. As in a browser, `&amp`, `&lt`, `&gt`, `&quot` and `&nbsp` count without their `;` too, unless `=`, a letter or a digit follows, so `?a=1&lt=2` keeps its `&lt`; `&AMP`, `&LT`, `&GT` and `&QUOT` in capitals read the same. Any other named reference stays as written; none stands in an address of the 24 projects.
 
 | `callForm` | For |
 |---|---|
@@ -96,7 +96,7 @@ The scripts and styles written inside a page give their uses through `embeddedVi
 The first step that answers ends the search. A file is found only under the exact case of its name, no ending is added, and a folder is never a target. The target needs no grammar: any file the `FileView` lists can be one.
 
 1. **Outside.** A scheme (`https:`, `C:`) or `//` at the start.
-2. **The name.** Tabs and line ends go away, `\` reads as `/`, `#` and `?` end the name. After that `%XX` is decoded as UTF-8: `%20` is a space, `%23` a `#` of the name. A `%` that starts no valid code stays as written.
+2. **The name.** Tabs and line ends go away, and so does every other control character at the ends. `\` reads as `/`, `#` and `?` end the name. After that `%XX` is decoded as UTF-8: `%20` is a space, `%23` a `#` of the name. A `%` that starts no valid code stays as written. Codes that are no UTF-8, or that stand for `/`, `\` or NUL, leave the address `unfollowed`: a browser takes `b%2Fc` for one name, not for a folder and a file.
 3. **From the page,** for `'page'` and `'page-module'`: `x.png`, `./x.png` and `../x.png` alike, joined to the folder of the page. A path that climbs out of the repository is `outside`, and so is one through `node_modules/` that the repository does not hold.
 4. **From the start of the site,** `/x.png`. In a Vite project the public folder, then the root of the project; `/node_modules/…` that the repository does not hold is `outside`. Anywhere else `unfollowed`: only the server knows.
 5. **After `<base href>`,** for `'page-base'`. The first `<base>` with an `href` counts, one inside `<template>` or `<noscript>` does not. A base with a sign of another tool leaves the address `unfollowed`. An outside base makes the address `outside`. A base that starts with `/` sends it to step 4. A relative base is joined to the folder of the page, and the address to that. Bundlers pass over `<base>`: when step 3 finds another file than the base does, the answer is `ambiguous` with both. When only step 3 finds one, it is `unfollowed`. That is what the `<base href="/">` of an Angular application gives without Vite.

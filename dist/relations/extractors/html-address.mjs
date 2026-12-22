@@ -1,9 +1,10 @@
 /** HTML's white space: no other character is trimmed or parts two candidates. */
 const isSpace = (c) => c === ' ' || c === '\t' || c === '\n' || c === '\r' || c === '\f';
-const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0' };
+const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', AMP: '&', LT: '<', GT: '>', QUOT: '"' };
 /** What a numeric reference from 0x80 to 0x9F reads as, by the table of the standard (13.2.5.80). */
 const C1 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
-const REFERENCE = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|(amp|lt|gt|quot|apos|nbsp);)/g;
+/** Without its `;` a name counts only where neither `=` nor a letter or digit follows, and `apos` never does (13.2.5.73). */
+const REFERENCE = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|(amp|lt|gt|quot|nbsp|AMP|LT|GT|QUOT)(?:;|(?![=0-9A-Za-z]))|(apos);)/g;
 function numbered(code) {
     if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff))
         return '\ufffd';
@@ -32,7 +33,8 @@ function valueOf(attribute) {
     };
     for (const m of raw.matchAll(REFERENCE)) {
         literal(m.index);
-        const char = m[3] !== undefined ? NAMED[m[3]] : numbered(Number.parseInt(m[1] ?? m[2], m[1] !== undefined ? 16 : 10));
+        const name = m[3] ?? m[4];
+        const char = name !== undefined ? NAMED[name] : numbered(Number.parseInt(m[1] ?? m[2], m[1] !== undefined ? 16 : 10));
         parts.push(char);
         for (let i = 0; i < char.length; i++)
             offsets.push(m.index + skip);

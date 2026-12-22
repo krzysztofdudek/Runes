@@ -1,6 +1,6 @@
 import { describe, it, expect } from '../../helpers/expect.mjs';
-import { withParsedFile, runExtractor } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cpu } from '../../helpers/work.mjs';
+import { withParsedFile, parsedFile, runExtractor } from '../../helpers/tree-sitter.mjs';
+import { assertLinear, cpu, withinTreeSteps } from '../../helpers/work.mjs';
 import { htmlAddress, srcsetAddresses } from '../../../dist/relations/extractors/html-address.mjs';
 import { htmlExtractor } from '../../../dist/relations/extractors/html.mjs';
 
@@ -29,7 +29,11 @@ const VALUES = [
   ['the named references', '<img src="a&amp;&lt;&gt;&quot;&apos;b">', 'a&<>"\'b'],
   ['numeric references', '<img src="re&#108;&#x2E;png">', 'rel.png'],
   ['a numeric reference without its semicolon', '<img src="re&#108.png">', 'rel.png'],
-  ['another named reference stays', '<img src="a&copy;b&amp">', 'a&copy;b&amp'],
+  ['named references in capitals', '<img src="a&AMP;&LT;&GT;&QUOT;b&Amp;">', 'a&<>"b&Amp;'],
+  ['a named reference without its semicolon', '<img src="a&amp.b&lt/&gt-&quot&nbsp&AMP">', 'a&.b</>-"\u00a0&'],
+  ['one that `=`, a letter or a digit follows stays', '<img src="a&amp=b&ampc&lt1&gtX">', 'a&amp=b&ampc&lt1&gtX'],
+  ['apos needs its semicolon', '<img src="a&apos.b">', 'a&apos.b'],
+  ['another named reference stays', '<img src="a&copy;b">', 'a&copy;b'],
   ['a number beyond Unicode', '<img src="a&#x110000;b&#99999999999999999999;">', 'a\ufffdb\ufffd'],
   ['zero and half a surrogate pair', '<img src="&#0;&#xD800;">', '\ufffd\ufffd'],
   ['a number of Windows-1252', '<img src="&#x80;">', '€'],
@@ -83,6 +87,8 @@ describe('HTML: the addresses of an attribute', () => {
   });
 });
 
+const STEPS_PER_CHARACTER = 10;
+
 describe('HTML: the elements that load a file', () => {
   it('src of images, scripts and frames, href of stylesheets', async () => {
     expect(await uses('<IMG SRC=a.png><script src=b.js></script><iframe src=c.html></iframe><frame src=d.html><link rel="Alternate StyleSheet" href=e.css>')).toEqual(
@@ -106,12 +112,20 @@ describe('HTML: the elements that load a file', () => {
   it('elements under an error of the tree are read', async () => {
     expect((await uses('<html><body><p><img src=a.png>')).map((u) => u[2])).toEqual(['a.png']);
   });
-  it('many elements and deeply nested ones are read in linear time', async () => {
-    const run = (factor) => {
-      const code = `${'<div>'.repeat(3000)}${'<img src=a.png>\n'.repeat(16_000 * factor)}`;
-      return withParsedFile('x.html', code, (tree) => cpu(() => htmlExtractor.uses({ path: 'x.html', content: code, tree, language: 'html' })));
-    };
-    const full = await assertLinear(() => run(1 / 8), () => run(1));
-    expect(full.value.length).toBe(16_000);
-  });
+  const BIG = {
+    'many elements and deeply nested ones': [(factor) => `${'<div>'.repeat(3000)}${'<img src=a.png>\n'.repeat(16_000 * factor)}`, 16_000],
+    'one element with many attributes': [(factor) => `<img ${'a&amp;b="x" '.repeat(32_000 * factor)}src=a.png>`, 1],
+    'a long srcset, its lines ended by a lone CR': [(factor) => `<img srcset="${'a&amp;b.png 1x,\r'.repeat(32_000 * factor)}">`, 32_000],
+    'a long address': [(factor) => `<img src="${'&#97; %41'.repeat(64_000 * factor)}">`, 1],
+  };
+  for (const [name, [page, count]] of Object.entries(BIG)) {
+    it(`a big page is read in linear time: ${name}`, async () => {
+      const read = (code) => withParsedFile('x.html', code, (tree) => {
+        const { value, ms } = cpu(() => withinTreeSteps(tree.rootNode, STEPS_PER_CHARACTER * code.length, () => htmlExtractor.uses(parsedFile('x.html', code, tree, 'html'))));
+        return { value: value.value, ms };
+      });
+      const full = await assertLinear(() => read(page(1 / 8)), () => read(page(1)));
+      expect(full.value.length).toBe(count);
+    });
+  }
 });

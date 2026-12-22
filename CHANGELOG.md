@@ -33,7 +33,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - TypeScript and JavaScript: a use from `new URL(…, import.meta.url)` carries the call form `new-url`. A consumer that passes `callForm` on keeps it.
 - `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language.
 - **SCSS files give edges to the files Sass loads.** Runes reads `@use`, `@forward`, `@import`, `meta.load-css()` and `meta.load()`, and finds the file in Sass's own order, beside the file that loads it. A name that Sass finds in a package or on a load path gives no edge.
-- `.html` and `.htm` files parse, with a grammar the package carries. `.xhtml` and `.shtml` still have no language. Runes reads no edge from a page. `parser.parse(text, oldTree)` throws with this grammar and leaves the parser unusable, so parse a page from the start.
+- `.html` and `.htm` files parse, with a grammar the package carries. `.xhtml` and `.shtml` still have no language. `parser.parse(text, oldTree)` throws with this grammar and leaves the parser unusable, so parse a page from the start.
 
 ### Changed
 

@@ -2,7 +2,7 @@ import { describe, it, expect } from '../../helpers/expect.mjs';
 import { listedFileView } from '@chrisdudek/runes/relations';
 import { resolvePageAddress } from '../../../dist/relations/extractors/html-resolve.mjs';
 
-const files = listedFileView(['x.png', 'r/x.png', 'r/app/x.png', 'r/app/a b.png', 'r/app/a#b.png', 'r/app/a?b.png', 'r/app/α.png', 'r/app/%zz.png', 'r/app/100%.png', 'r/app/two.png', 'r/node_modules/p/p.css'], () => '');
+const files = listedFileView(['x.png', 'r/x.png', 'r/app/x.png', 'r/app/a b.png', 'r/app/a#b.png', 'r/app/a?b.png', 'r/app/α.png', 'r/app/%zz.png', 'r/app/100%.png', 'r/app/two.png', 'r/app/b/x.png', 'r/app/a\\b.png', 'r/node_modules/p/p.css'], () => '');
 const answer = (specifier, callForm = 'page', fromFile = 'r/app/index.html') => resolvePageAddress({ specifier, fromFile, callForm }, { files });
 
 const file = (path) => ({ file: path });
@@ -40,6 +40,19 @@ const ADDRESSES = [
   ['?q', unfollowed],
   ['/x.png', unfollowed],
   ['%2Fx.png', unfollowed],
+  // `%2F` and `%5C` part no folders: a browser takes `b%2Fc` for one name, and `..` drops all of it.
+  ['b%2Fx.png', unfollowed],
+  ['b%2fc/../x.png', unfollowed],
+  ['..%2Fx.png', unfollowed],
+  ['a%5Cb.png', unfollowed],
+  ['b%5C..%5Cx.png', unfollowed],
+  ['%2e%2e%2fx.png', unfollowed],
+  // The URL standard takes every control character off the ends, HTML only its white space.
+  ['\u0001 x.png\u000b\u001f', file('r/app/x.png')],
+  ['\u0001https://a.b/x.png', outside],
+  ['\u00a0x.png', unfollowed],
+  ['b//x.png', file('r/app/b/x.png')],
+  ['b//../x.png', file('r/app/b/x.png')],
   ['https://a.b/x.png', outside],
   ['HTTP:x.png', outside],
   ['C:\\x.png', outside],
