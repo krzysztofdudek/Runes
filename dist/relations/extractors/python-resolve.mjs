@@ -249,18 +249,20 @@ function absoluteMatches(specifier, fromFile, ctx) {
     const onPytestPath = stdlibName ? [] : ctx.pytestRoots(ownDir);
     if (onPytestPath.length === 0)
         return answer;
-    // For a file pytest runs, `pythonpath` stands before the installed projects on `sys.path`: the first of its directories that holds the top-level name as a package or a module decides, against every guessed root.
+    // For a file pytest runs, `pythonpath` stands before the installed projects on `sys.path`: where the first of its directories that holds the top-level name also holds the module, it decides against every guessed root. A parent package alone decides nothing, since a package can span several roots.
     if (PYTEST_FILE.test(path.posix.basename(toPosix(fromFile)))) {
         const holdsTop = (dir) => [joinUnder(dir, `${segments[0]}/__init__.py`), joinUnder(dir, `${segments[0]}.py`)].some((f) => ctx.exists(f) && !ctx.isExcluded(f));
         const first = onPytestPath.find(holdsTop);
         if (first !== undefined) {
             const kept = emptyMatches();
             probeRoot(first, modulePath, parentPath, ctx, kept);
-            // What stands beside it: the directories running the file puts on `sys.path`, and the roots a project's configuration names.
-            const certain = ancestorDirs(ownDir).filter((dir) => (dir === ownDir && !ctx.insideRegularPackage(dir)) || dir === runRoots.basedir || dir === runRoots.selfParent || ctx.toolRoot(dir));
-            for (const dir of [...certain, ...ctx.namedRoots(ownDir)])
-                probeRoot(dir, modulePath, parentPath, ctx, kept);
-            return strongest(kept);
+            if (kept.exact.size > 0 || kept.parentModules.size > 0) {
+                // What stands beside it: the directories running the file puts on `sys.path`, and the roots a project's configuration names.
+                const certain = ancestorDirs(ownDir).filter((dir) => (dir === ownDir && !ctx.insideRegularPackage(dir)) || dir === runRoots.basedir || dir === runRoots.selfParent || ctx.toolRoot(dir));
+                for (const dir of [...certain, ...ctx.namedRoots(ownDir)])
+                    probeRoot(dir, modulePath, parentPath, ctx, kept);
+                return strongest(kept);
+            }
         }
     }
     else if (answer.size > 0)

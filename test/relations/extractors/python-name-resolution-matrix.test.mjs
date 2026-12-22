@@ -147,4 +147,5 @@ describe('MATRIX — a file whose lines end with a lone CR reports the line an e
   it('python-config-root-uv-module-root-empty-edge', () => runCase('python-config-root-uv-module-root-empty-edge'));
   it('python-config-root-uv-module-root-missing-silence', () => runCase('python-config-root-uv-module-root-missing-silence'));
   it('python-config-root-uv-module-root-over-src-edge', () => runCase('python-config-root-uv-module-root-over-src-edge'));
+  it('python-config-root-pytest-pythonpath-namespace-across-distributions-edge', () => runCase('python-config-root-pytest-pythonpath-namespace-across-distributions-edge'));
 });
