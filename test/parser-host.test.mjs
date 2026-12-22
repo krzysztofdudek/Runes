@@ -28,6 +28,9 @@ describe('every grammar of the language table', () => {
     { ext: '.kt', lang: 'kotlin', src: '// line\n/* block */\nfun main() {}\n', comments: 2 },
     { ext: '.yaml', lang: 'yaml', src: '# a comment\nkey: value\n', comments: 1 },
     { ext: '.toml', lang: 'toml', src: '# a comment\nkey = "value"\n', comments: 1 },
+    { ext: '.scss', lang: 'scss', src: '// line\n/* block */\n@use "a";\na { b: c; }\n', comments: 2 },
+    // A `//` in a .css file is no comment: the browser reads the start of a rule.
+    { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
   ];
 
   it('the cases cover the whole table', () => {
@@ -102,6 +105,74 @@ describe('what the JSON grammar accepts (docs/languages/json.md)', () => {
   it('commentDelimiters are // and /*', () => {
     assert.deepEqual(LANGUAGES.json.commentDelimiters, ['//', '/*']);
   });
+});
+
+describe('what the TOML grammar accepts (docs/languages/toml.md)', () => {
+  const hasError = (src) => host.withParsedFile('a.toml', src, (tree) => tree.rootNode.hasError);
+
+  const ACCEPTED = [
+    // TOML 1.0, spaces and tabs after a line-ending backslash (toml-test string/ends-in-whitespace-escape, string/multiline, string/multiline-empty).
+    'a = """x \\  \n  y"""\n', 'a = """x \\\t\r\n  y"""\r\n', 'a = """\\ \n  """\n', 'a = """\\\t \n\n \\  \n"""\n',
+    // TOML 1.1.
+    't = {\n  a = 1, # c\n  b = 2\n}\n', 't = {\r\n}\r\n', 'a = { x = 1, }\n', 'a = {\n x = 1\n ,\n}\n', 'a = {\n x = [\n1],\n}\n',
+    'a = 07:32\n', 'a = 2010-02-03 14:15\n', 'a = 1979-05-27T07:32Z\n', 'a = 1979-05-27T07:32-07:00\n',
+    'a = "\\e[0m"\n', 'a = "\\x61"\n', 'a = """\\x41"""\n', '"\\x41" = 1\n',
+    // Not valid TOML, and passed all the same: a tree without errors does not prove valid TOML.
+    'a = 1\na = 2\n', '[t]\n[t]\n', 'a = 2023-02-30\n', 'a = 2023-02-30 07:32\n',
+  ];
+  for (const src of ACCEPTED) {
+    it(`reads ${JSON.stringify(src)} without an error`, async () => {
+      assert.equal(await hasError(src), false);
+    });
+  }
+
+  const REFUSED = ['a = "\\x4"\n', 'a = "\\q"\n', 'a = 07\n', 'a = 07:32.5\n', 't = {,}\n', 't = { a = 1,, }\n', 't = { a = 1\n b = 2 }\n', 't = { a =\n 1 }\n', 'a = """x \\  y"""\n', 't = { a = 1\n'];
+  for (const src of REFUSED) {
+    it(`reports an error for ${JSON.stringify(src)}`, async () => {
+      assert.equal(await hasError(src), true);
+    });
+  }
+
+  it('a long inline table over many lines reads without an error', async () => {
+    assert.equal(await hasError(`t = {\n${Array.from({ length: 20000 }, (_, i) => `  k${i} = 1, # c\n`).join('')}}\n`), false);
+  });
+
+  it('an inline table over several lines has its pairs, its commas and its comments as children, and no node for a line end', async () => {
+    await host.withParsedFile('a.toml', 't = {\n  a = 1, # c\n  b = 2,\n}\n', (tree) => {
+      const table = tree.rootNode.firstChild.namedChildren[1];
+      assert.equal(table.type, 'inline_table');
+      assert.deepEqual(table.children.map((n) => n.type), ['{', 'pair', ',', 'comment', 'pair', ',', '}']);
+    });
+  });
+});
+
+describe('what the stylesheet grammars read (docs/languages/stylesheets.md)', () => {
+  const read = (ext, src, fn) => host.withParsedFile(`a${ext}`, src, (tree) => fn(tree.rootNode));
+
+  for (const [src, rules] of [['.a { .b& { c: d; } }', 2], ['.a { && { c: d; } }', 2], ['.a { b& { c: d; } }', 2], ['.a { b:hover& { c: d; } }', 2], ['.a { [x]& { c: d; } }', 2]]) {
+    it(`CSS reads ${src} as a nested rule, without an error`, async () => {
+      await read('.css', src, (root) => {
+        assert.equal(root.hasError, false);
+        assert.equal(root.descendantsOfType('rule_set').length, rules);
+        assert.ok(root.descendantsOfType('parent_selector').length > 0);
+      });
+    });
+  }
+
+  for (const src of ['/* #{a "b} */\n', '.a { content: "#{x}"; }\n']) {
+    it(`CSS reads ${JSON.stringify(src)} without an error: #{ is no interpolation there`, async () => {
+      await read('.css', src, (root) => {
+        assert.equal(root.hasError, false);
+        assert.deepEqual(root.descendantsOfType('interpolation'), []);
+      });
+    });
+  }
+
+  for (const [ext, rule] of [['.css', '/* c */\n@import "a.css";\n.a { b: url(a.png); .c& { d: e; } }\n'], ['.scss', '// c\n@use "a";\n.a { b: url(a.png); .c-#{$d} { e: f; } }\n']]) {
+    it(`${ext}: a long repeated text parses without an error`, async () => {
+      await read(ext, rule.repeat(5000), (root) => assert.equal(root.hasError, false));
+    });
+  }
 });
 
 describe('failure isolation', () => {

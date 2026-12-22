@@ -71,7 +71,7 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 |---|---|---|
 | Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-package.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
 | Swift | the catalogue's count per language | binds names, not paths, so it follows C# and Kotlin and takes nothing from here |
-| YAML, TOML | a patch in the manifest, as CSS and JSON have one; files known by name (`fileNames` of `LanguageDef`, which [JSON](languages/json.md) uses) | their endings and names |
+| YAML | a patch in the manifest, as CSS, JSON and TOML have one; files known by name (`fileNames` of `LanguageDef`, which [JSON](languages/json.md) and [TOML](languages/toml.md) use) | its endings and names |
 | shell | the pin `bash`, which is there already | a row in the language table |
 
 ## HTML (not built yet)

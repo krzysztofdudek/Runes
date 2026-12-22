@@ -232,3 +232,9 @@ describe('MATRIX — a file whose lines end with a lone CR reports the line an e
   it('typescript-tsconfig-null-unsets-option-edge', () => runCase('typescript-tsconfig-null-unsets-option-edge'));
   it('typescript-require-json-in-mjs-edge', () => runCase('typescript-require-json-in-mjs-edge'));
 });
+
+describe('MATRIX — a stylesheet TypeScript code imports is a dependency', () => {
+  it('typescript-css-side-effect-import-edge', () => runCase('typescript-css-side-effect-import-edge'));
+  it('typescript-css-module-import-edge', () => runCase('typescript-css-module-import-edge'));
+  it('typescript-css-inline-query-edge', () => runCase('typescript-css-inline-query-edge'));
+});

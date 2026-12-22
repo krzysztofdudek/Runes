@@ -2,6 +2,8 @@
 //
 // The runner does not reimplement name resolution. It loads the case, builds an in-memory project from its `## Files`, and drives the real pipeline over the real extractor, symbol table and resolver: the universe symbol table from extractor.declarations(), the C# global-using pre-pass, then the per-reference ordered-candidate walk (resolved: edge and stop; a nearer ambiguous: silence the group; absent: continue). It then asserts every `## Expect` line and that no unexpected cross-owner edge appears, so a case cannot pass while emitting a spurious edge. A line `<file>:<line> answers <answer>` holds what the resolver's `classifyUse` answers for the uses written on that line: the answers listed for one line are exactly the distinct answers of its uses, each written as `resolved <file>`, `ambiguous <file>, <file>, ...`, or `absent`, followed by its reason (`outside`, `unfollowed`, or `unowned <file>`) when it has one.
 //
+// A fence that opens with `asset` (```asset path=r/img/a.png) is a file that is owned and never parsed, whatever its ending: an image, a font, or a source file that only has to be there. A path with a space is written in quotes: path="r/img/a b.png". A `.css` or `.scss` file is a source like any other; any other ending that has no grammar language and is no support file below is an error.
+//
 // Ownership follows the catalogue's `node:<id>` convention: a file at `<root>/<id>/<...>` belongs to `<id>`, the basename of its parent directory, unless its fence names one: ```java path=src/test/java/com/a/OwnerTest.java owner=tests. The attribute is what lets two source roots of one package (`src/main/java/com/a`, `src/test/java/com/a`) be two owners. Only the case's source files are owned; any other file (a support file, or a file the resolver finds on disk) is unowned, exactly as an owner index built from one exact mapping per source file answers.
 //
 // A fence's code keeps the LF line ends of the case file, unless the fence ends with `eol=cr`, which ends every line with a lone CR, as old Mac files do: ```ts path=r/app/use.ts eol=cr. A line in `## Expect` is the line an editor shows, counted by LF, CRLF and lone CR alike.
@@ -22,7 +24,7 @@ import {
 const CONFIG_BASENAMES = new Set(['.npmrc', '.babelrc', 'yarn.lock', 'compile_commands.json', 'go.mod', 'go.work', 'go.sum', 'composer.json', 'Cargo.toml', 'Cargo.lock', 'Directory.Build.props', 'Directory.Build.targets']);
 
 /** Python project manifests the Python resolver reads for its source roots. `pyproject.toml` has a grammar (TOML), so like the TS project files below these are recognised by basename before the language lookup: materialized for the resolver, never parsed, never owned. */
-const PYTHON_MANIFEST_BASENAMES = new Set(['pyproject.toml', 'setup.cfg']);
+const PYTHON_MANIFEST_BASENAMES = new Set(['pyproject.toml', 'setup.cfg', 'pytest.toml', '.pytest.toml', 'pytest.ini', '.pytest.ini', 'tox.ini']);
 
 /** Support-file extensions accepted the same way: a C# project file scopes global usings to its project and carries `<Using>` items. */
 const CONFIG_EXTENSIONS = new Set(['.csproj']);
@@ -80,17 +82,20 @@ export function loadCaseDoc(id, mdPath) {
 
   const files = [];
   const configFiles = [];
-  const fenceRe = /```[a-zA-Z+]*\s+path=([^\s`]+)(?:[ \t]+owner=([^\s`]+))?(?:[ \t]+eol=(cr))?\n([\s\S]*?)```/g;
+  const assets = [];
+  const fenceRe = /```([a-zA-Z+]*)\s+path=(?:"([^"\n]+)"|([^\s`"]+))(?:[ \t]+owner=([^\s`]+))?(?:[ \t]+eol=(cr))?\n([\s\S]*?)```/g;
   const filesSection = sectionBody(body, 'Files');
   let m;
   while ((m = fenceRe.exec(filesSection)) !== null) {
-    const code = withLineEnds(m[4], m[3]);
-    const fpath = m[1].trim();
+    const [, fence, quoted, bare, owner, eol, text] = m;
+    const code = withLineEnds(text, eol);
+    const fpath = quoted ?? bare;
+    if (fence === 'asset') { assets.push({ path: fpath, code, owner: owner ?? ownerOfPath(fpath) }); continue; }
     const ext = path.extname(fpath);
     const base = path.posix.basename(fpath);
     // A Vue/Svelte component has no grammar of its own; relation extraction reads its `<script>` view (sfcScriptView), and so does this runner.
     const lang = TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base) ? null : (getLanguageForExtension(ext) ?? sfcScriptView(fpath, code)?.language ?? null);
-    if (lang) files.push({ path: fpath, language: lang, code, owner: m[2] ?? ownerOfPath(fpath) });
+    if (lang) files.push({ path: fpath, language: lang, code, owner: owner ?? ownerOfPath(fpath) });
     else if (CONFIG_BASENAMES.has(base) || CONFIG_EXTENSIONS.has(ext) || TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base)) configFiles.push({ path: fpath, code });
     else throw new Error(`reference-case ${id}: no language for extension '${ext}' (${fpath})`);
   }
@@ -98,7 +103,7 @@ export function loadCaseDoc(id, mdPath) {
   // The relation language, as extraction decides it: a `.h` beside C++ files is C++.
   for (const f of files) {
     const dir = path.posix.dirname(f.path);
-    const siblings = [...files, ...configFiles].filter((o) => path.posix.dirname(o.path) === dir).map((o) => path.posix.basename(o.path));
+    const siblings = [...files, ...configFiles, ...assets].filter((o) => path.posix.dirname(o.path) === dir).map((o) => path.posix.basename(o.path));
     f.language = relationLanguageForPath(f.path, () => siblings) ?? f.language;
   }
 
@@ -124,7 +129,7 @@ export function loadCaseDoc(id, mdPath) {
     expectEdges.push({ fromFile: edge[1], line: Number(edge[2]), owner: edge[3] });
   }
   if (!expectSilence && expectEdges.length === 0) throw new Error(`reference-case ${id}: ## Expect has neither an edge line nor a 'silence' line`);
-  return { id, language, expectation, files, configFiles, expectEdges, expectSilence, expectAnswers };
+  return { id, language, expectation, files, configFiles, assets, expectEdges, expectSilence, expectAnswers };
 }
 
 /** Every case `.md` of the catalogue: `{ id, language, mdPath }`. */
@@ -149,9 +154,9 @@ function locateCaseMd(id) {
 }
 
 /** Materializes the case's files into a throwaway project root, so the path resolver sees exactly the layout the catalogue documents. The caller removes it. */
-function materializeProject(files, configFiles = []) {
+function materializeProject(files) {
   const root = mkdtempSync(path.join(os.tmpdir(), 'runes-refcase-'));
-  for (const f of [...files, ...configFiles]) {
+  for (const f of files) {
     const abs = path.join(root, f.path);
     mkdirSync(path.dirname(abs), { recursive: true });
     writeFileSync(abs, f.code, 'utf-8');
@@ -179,11 +184,11 @@ export async function caseEdges(doc, through = 'disk', { answers: wantAnswers = 
         for (const decl of extractor.declarations(parsedByPath.get(f.path))) symbolTable.declare(f.language, decl.symbolKey, f.path);
       }
 
-      const owned = new Map(doc.files.map((f) => [f.path, f.owner]));
+      const owned = new Map([...doc.files, ...doc.assets].map((f) => [f.path, f.owner]));
       const ownerIndex = { ownerOf: (file) => owned.get(file) };
 
-      const everyFile = [...doc.files, ...doc.configFiles];
-      const projectRoot = through === 'view' ? path.join(os.tmpdir(), `runes-refcase-absent-${process.pid}-${doc.id}`) : materializeProject(doc.files, doc.configFiles);
+      const everyFile = [...doc.files, ...doc.configFiles, ...doc.assets];
+      const projectRoot = through === 'view' ? path.join(os.tmpdir(), `runes-refcase-absent-${process.pid}-${doc.id}`) : materializeProject(everyFile);
       const contents = new Map(everyFile.map((f) => [f.path, f.code]));
       const files = through === 'view' ? listedFileView(contents.keys(), (p) => contents.get(p)) : undefined;
       try {

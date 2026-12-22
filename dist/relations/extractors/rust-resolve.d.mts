@@ -138,6 +138,8 @@ export interface RustResolveDeps {
     /** The library tree of the in-repo path dependency the importing crate calls `name`, or
      *  undefined when `name` is not such a dependency. Absent → no dependency resolution. */
     dependencyFor?(fromFile: string, name: string): RustCrateTree | undefined;
+    /** Whether `name` is a dependency of the package of `fromFile` that is not followed (its path starts at a Cargo `base`). */
+    unfollowedDependency?(fromFile: string, name: string): boolean;
     /** Does the top level of crate-root file `rootFile` bind `name`: an item the file defines there, a name a top-level `use` brings in by name or through the one glob whose module declares it, an item of a known item macro, or a crate bound there with `extern crate`? Never a name defined inside an inline `mod`, a function body or an initializer, or one that stands only in a string or a comment. With `asItem` a crate bound with `extern crate` does not count: an edition 2015 `use` path names items. Absent → yes. */
     rootDeclares?(rootFile: string, name: string, asItem?: boolean): boolean;
     /** The library tree of the crate that the top level of `file` binds as `name` with `extern crate` (`extern crate a as name;`, or `extern crate name;`), when that crate is an in-repo path dependency of the package of `fromFile`, or that package's own library. Undefined when `file` binds no such name there or the crate is not in the repository. Absent → no name is known to be bound that way. Its presence also says that what a crate root binds is known, which the edition 2015 rule for a path dependency needs. */

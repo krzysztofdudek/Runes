@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.css` and `.scss`, reads no use from them, and gives an edge to a stylesheet only from TypeScript, JavaScript, Vue and Svelte code.
+**(not built yet: everything about uses.)** The two languages and their grammars are there, so both kinds of file parse. Runes reads no use from a stylesheet, and gives an edge to a stylesheet only from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
