@@ -191,6 +191,8 @@ The grammar manifest and its recipe (`buildGrammars`, `verifyGrammarFiles`, `loa
 
 **TOML 1.1.** The TOML grammar reads TOML 1.1 and blanks after a line-ending backslash without an error, and `Cargo.lock`, `uv.lock`, `poetry.lock`, `pdm.lock` and `Pipfile` are TOML by their whole name. A file that had no error keeps its tree. What the grammar does not report, and what a damaged file loses, is in [languages/toml.md](languages/toml.md).
 
+**The YAML reader mended.** A file of any length is read, deep nesting no longer writes outside the reader's memory, the reader goes on after a bad line, the first line included, and a null byte is an error. A file that had no error keeps its tree; a damaged one has another, in which a pair can stand under a wrong key. A damaged line of 16 KB can take seconds, and a longer one much more, so a consumer passes `progressCallback` with a time budget ("Stopping a parse" above). What the reader does not report is in [languages/yaml.md](languages/yaml.md).
+
 **CSS and SCSS in the language table.** `LANGUAGES` gains `css` and `scss`, so `getLanguageForExtension('.css')`, which answered `null`, answers `'css'`, and the manifest pins two grammars for them. A consumer that ships its own list of grammars adds both before it reads stylesheets ([languages/stylesheets.md](languages/stylesheets.md), "What a consumer does").
 
 **HTML in the language table.** `LANGUAGES` gains `html` with the endings `.html` and `.htm`, so `getLanguageForExtension('.html')`, which answered `null`, answers `'html'`, and the manifest pins 26 grammars. Its trees must be read from the start: `parser.parse(text, oldTree)` throws with this grammar ([languages/html.md](languages/html.md)).
