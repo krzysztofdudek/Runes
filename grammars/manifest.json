@@ -306,7 +306,7 @@
       "version": "0.7.2 + long files, deep nesting and reading past an error",
       "cli": "0.27.2",
       "abi": 14,
-      "note": "The patch counts lines and columns in 32 bits, stops saving the scanner state at the end of its buffer, and drops one line of the generated parser.c that took an unknown character, a null byte included, for the end of the file. What it gives up: a damaged line of 8 KB with many colons takes 2 to more than 6 seconds. parser.c is patched by hand, so generate stays false.",
+      "note": "The patch counts lines and columns in 32 bits, stops saving the scanner state at the end of its buffer, and drops one line of the generated parser.c that took an unknown character, a null byte included, for the end of the file. What it gives up: a damaged line of 8 KB with many colons takes about 2 to 6 seconds of processor time, and a line indented by 32,768 spaces or more can take tens of seconds that no progressCallback cuts. parser.c is patched by hand, so generate stays false.",
       "source": {
         "kind": "source",
         "dir": ".",

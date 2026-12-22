@@ -197,6 +197,17 @@ describe('what the YAML reader reads (docs/languages/yaml.md)', () => {
     assert.equal(await hasError('a: 1\nb: [x]\n'), false);
   });
 
+  it('reads 5000 levels of nested flow collections without an error', async () => {
+    for (const [open, close] of [['[', ']'], ['{a: ', '}']]) assert.equal(await hasError(`${open.repeat(5000)}x${close.repeat(5000)}\n`), false);
+  });
+
+  it('loses the file after a bad line that comes before its first entry', async () => {
+    await read(`{{- if .x }}\n${lines(64, '\n')}`, (root) => {
+      assert.equal(root.hasError, true);
+      assert.deepEqual(keys(root), []);
+    });
+  });
+
   const UNCHANGED = [
     ['a: 1\nb: two\n', '(stream (document (block_node (block_mapping (block_mapping_pair key: (flow_node (plain_scalar (string_scalar))) value: (flow_node (plain_scalar (integer_scalar)))) (block_mapping_pair key: (flow_node (plain_scalar (string_scalar))) value: (flow_node (plain_scalar (string_scalar))))))))'],
     ['- a\n- [b, {c: d}]\n', '(stream (document (block_node (block_sequence (block_sequence_item (flow_node (plain_scalar (string_scalar)))) (block_sequence_item (flow_node (flow_sequence (flow_node (plain_scalar (string_scalar))) (flow_node (flow_mapping (flow_pair key: (flow_node (plain_scalar (string_scalar))) value: (flow_node (plain_scalar (string_scalar)))))))))))))'],
