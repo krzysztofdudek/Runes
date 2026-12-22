@@ -74,7 +74,7 @@ In 22 projects this reads the same 1,209 targets a reader with a tree finds. Fou
 
 A file that only Xcode, XcodeGen, Tuist, Bazel or CocoaPods puts in a module belongs to a module Runes does not know. So do manifests, `Snippets`, and files `exclude:` takes out.
 
-- Its imports are followed, as above.
+- Its imports are followed, as above. An `@_exported import` in one such file counts for all of them, because they are often one application.
 - Its names are read in the modules it imports. A name that another file in no target declares may be its own module's, so it is `unfollowed`.
 - The first time a use comes from a file below a folder with a `*.xcodeproj`, a `project.yml` or a `Project.swift`, `onDiagnostic` gets `module-unknown` with that project as the file.
 
