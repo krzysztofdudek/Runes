@@ -1,4 +1,4 @@
-import { type FileSource } from '../file-view.mjs';
+import type { FileSource } from '../file-view.mjs';
 import { type DiagnosticSink, type Failure } from '../diagnostics.mjs';
 import { type AliasAnswer } from './bundler-alias.mjs';
 /** How a specifier was written when its form decides the condition: `require('x')` and `import x = require('x')` read the `require` condition, a dynamic `import('x')` the `import` condition, whatever the format of the file that holds them. A type-only import or an import type whose `resolution-mode` attribute names `require` reads as a `require` does; one that names `import` is `'esm'`, the `import` condition wherever it stands, which a dynamic `import()` is not (the compiler may emit that as a `require`). */
@@ -82,7 +82,7 @@ export interface TsPathConfig {
     /** `target`, lower-cased, when set anywhere in the chain: what the compiler takes its default `module` from. */
     target?: string;
     customConditions?: string[];
-    /** Whether a base that cannot be read may have set `customConditions`, and nothing read since has set them. */
+    /** Whether a base that cannot be read may have set `customConditions`, and nothing read since has set or unset them. */
     customConditionsUnknown?: boolean;
     /** `paths`, when set anywhere in the chain, with the directory its substitutions resolve from. */
     paths?: {
@@ -129,6 +129,6 @@ export declare function parseJsoncAt(text: string, describe?: boolean): {
     failure?: Failure;
 };
 /**
- * Build the {@link TsResolveDeps} for the files of one source: `source` when given (a caller's view), else the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
+ * Build the {@link TsResolveDeps} for the files of one source, a caller's view or the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
  */
-export declare function makeTsResolveDeps(projectRoot: string, isExcluded?: (repoRelPosix: string) => boolean, source?: FileSource, report?: DiagnosticSink): TsResolveDeps;
+export declare function makeTsResolveDeps(source: FileSource, isExcluded?: (repoRelPosix: string) => boolean, report?: DiagnosticSink): TsResolveDeps;

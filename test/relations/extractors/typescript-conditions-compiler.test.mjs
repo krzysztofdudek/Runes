@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync, symlinkSync } 
 import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript6';
-import { resolveTsPath, makeTsResolveDeps, typescriptExtractor } from '../../helpers/internal/relations.mjs';
+import { diskFileView, resolveTsPath, makeTsResolveDeps, typescriptExtractor } from '../../helpers/internal/relations.mjs';
 import { runExtractor } from '../../helpers/tree-sitter.mjs';
 
 const roots = [];
@@ -173,7 +173,7 @@ async function runesTarget(root, ext, code, setting) {
       return false;
     }
   };
-  const target = hint === undefined ? undefined : resolveTsPath(hint.specifier, `app/use.${ext}`, isFile, makeTsResolveDeps(root), hint.callForm);
+  const target = hint === undefined ? undefined : resolveTsPath(hint.specifier, `app/use.${ext}`, isFile, makeTsResolveDeps(diskFileView(root, false)), hint.callForm);
   return target === undefined ? undefined : path.basename(target);
 }
 
@@ -238,7 +238,7 @@ async function runesTargetThroughConfig(root, ext, code, seesPreset) {
       return false;
     }
   };
-  const deps = makeTsResolveDeps(root, seesPreset ? undefined : (p) => p.includes('node_modules/@preset/'));
+  const deps = makeTsResolveDeps(diskFileView(root, false), seesPreset ? undefined : (p) => p.includes('node_modules/@preset/'));
   const target = hint === undefined ? undefined : resolveTsPath(hint.specifier, `app/use.${ext}`, isFile, deps, hint.callForm);
   return target === undefined ? undefined : path.basename(target);
 }
@@ -279,11 +279,11 @@ describe('the conditions Runes enters are the ones the compiler enters', () => {
     expect(mismatches).toEqual([]);
   });
   // One exports entry under every own option set, file kind, package type and form; `fixed` counts the rows whose branch the file kind or the call form fixes. With the preset read Runes gives the compiler's answer for every preset, a rejected pairing included. With the preset not read, the readings are the answers of the presets the compiler accepts: where they name one file Runes binds it, and where they differ it binds the first target in declaration order that one of them names.
-  async function compareUnderPresets(entry, forms) {
+  async function compareUnderPresets(entry, forms, owns = OWN_OPTIONS) {
     const mismatches = [];
     const count = { compared: 0, fixed: 0, decided: 0, open: 0 };
     const order = targetsOf(entry).map((target) => path.basename(target));
-    for (const own of OWN_OPTIONS) for (const ext of EXTENSIONS) for (const packageType of packageTypesOf(ext)) {
+    for (const own of owns) for (const ext of EXTENSIONS) for (const packageType of packageTypesOf(ext)) {
       const root = fixture(ext, packageType, entry);
       mkdirSync(path.join(root, path.dirname(PRESET)), { recursive: true });
       writeFileSync(path.join(root, 'app/node_modules/@preset/base/package.json'), '{ "name": "@preset/base" }');
@@ -350,6 +350,17 @@ describe('the conditions Runes enters are the ones the compiler enters', () => {
     expect(mismatches).toEqual([]);
     // 7 entries x 11 own option sets x 48 rows, each under 18 presets. The rows that stay open are those of a config that sets no module and no Node resolution, where the presets the compiler accepts name different files.
     expect(count).toEqual({ compared: 7 * 11 * 48 * 18, fixed: 7 * 11 * 22, decided: 3396, open: 300 });
+  });
+  it('for a tsconfig that unsets with null what an installed preset may set', async () => {
+    const mismatches = [];
+    let compared = 0;
+    for (const entry of [REQUIRE_FIRST, { node: './a.d.ts', default: './b.d.ts' }]) {
+      const result = await compareUnderPresets(entry, CALL_FORMS, [{ module: null }, { moduleResolution: null }, { module: null, moduleResolution: null }, { module: null, moduleResolution: 'node16' }, { target: null }]);
+      mismatches.push(...result.mismatches);
+      compared += result.count.compared;
+    }
+    expect(mismatches).toEqual([]);
+    expect(compared).toBeGreaterThanOrEqual(2 * 5 * 40 * 18 * 0.95);
   });
   it('for two layouts seen in the field: a CommonJS app over @tsconfig/node20 that sets module nodenext, and an app over @tsconfig/strictest that sets module preserve', async () => {
     const layouts = [

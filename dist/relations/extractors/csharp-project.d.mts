@@ -1,4 +1,4 @@
-import { type FileView } from '../file-view.mjs';
+import type { FileSource } from '../file-view.mjs';
 /**
  * C# PROJECT SCOPING of global usings (M6/M7).
  *
@@ -53,11 +53,5 @@ export interface CsharpProjectScope {
     /** Every type a `global using static` of the file's project names; its nested types and extension methods are imported in every file of the project. */
     statics: string[];
 }
-/**
- * Build the per-file project scope for every C# file. `projectRoot` is the absolute repository
- * root the repo-relative `files[].path` values are relative to. `options.files`, when given, is the view of the repository the project files are found and read through (see `FileView`): a `.csproj` or `Directory.Build.props` the view does not list does not exist; without it the disk under `projectRoot` is read. Deterministic: directory listings
- * are sorted, projects are processed in sorted order, and each returned list is in a stable order.
- */
-export declare function buildCsharpProjectScopes(projectRoot: string, files: readonly CsharpGlobalFacts[], options?: {
-    files?: FileView;
-}): Map<string, CsharpProjectScope>;
+/** The scope of every C# file, from the project files `source` holds. */
+export declare function csharpProjectScopesFrom(source: FileSource, files: readonly CsharpGlobalFacts[]): Map<string, CsharpProjectScope>;

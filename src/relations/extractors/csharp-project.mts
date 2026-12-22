@@ -1,4 +1,4 @@
-import { diskFileView, type FileSource, type FileView } from '../file-view.mjs';
+import type { FileSource } from '../file-view.mjs';
 import { ATTRS, attributes, stripComments, lastProperty, isCsproj, makeProjectLocator } from './csharp-msbuild.mjs';
 
 /**
@@ -119,17 +119,11 @@ function applyUsingItems(xml: string, items: UsingItem[]): void {
   }
 }
 
-/**
- * Build the per-file project scope for every C# file. `projectRoot` is the absolute repository
- * root the repo-relative `files[].path` values are relative to. `options.files`, when given, is the view of the repository the project files are found and read through (see `FileView`): a `.csproj` or `Directory.Build.props` the view does not list does not exist; without it the disk under `projectRoot` is read. Deterministic: directory listings
- * are sorted, projects are processed in sorted order, and each returned list is in a stable order.
- */
-export function buildCsharpProjectScopes(
-  projectRoot: string,
+/** The scope of every C# file, from the project files `source` holds. */
+export function csharpProjectScopesFrom(
+  source: FileSource,
   files: readonly CsharpGlobalFacts[],
-  options?: { files?: FileView },
 ): Map<string, CsharpProjectScope> {
-  const source: FileSource = options?.files ?? diskFileView(projectRoot, false);
   const { list, projectDirOf, nearestFile } = makeProjectLocator(source);
   const read = (rel: string): string => {
     const text = source.read(rel);

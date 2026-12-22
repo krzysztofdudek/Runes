@@ -1,5 +1,4 @@
 import path from 'node:path';
-import { diskFileView } from '../file-view.mjs';
 import { ATTRS, attributes, stripComments, makeProjectLocator } from './csharp-msbuild.mjs';
 /** Project file extensions whose references are read (the C# ones are the projects of `.cs` files; the others are links a reference chain may pass through). */
 const PROJECT_FILE = /\.(?:cs|fs|vb)proj$/i;
@@ -81,11 +80,8 @@ function stem(p) {
     const dot = base.lastIndexOf('.');
     return dot > 0 ? base.slice(0, dot) : base;
 }
-/**
- * The reference graph of the C# projects of a repository, as a predicate the resolver asks. `projectRoot` is the repository root the repo-relative `csFiles` are relative to; `options.files`, when given, is the view the project files are found and read through (see `FileView`): a project file the view does not list does not exist; without it the disk under `projectRoot` is read. A file not in `csFiles`, or under no project file, has no project facts, and a pair with such a file is `unknown`. Deterministic: the answer depends only on the files read.
- */
-export function buildCsharpReachability(projectRoot, csFiles, options) {
-    const source = options?.files ?? diskFileView(projectRoot, false);
+/** The reference graph, from the project files `source` holds. */
+export function csharpReachabilityFrom(source, csFiles) {
     const loc = makeProjectLocator(source);
     const files = [...csFiles];
     const known = new Set(files);
