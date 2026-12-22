@@ -1719,3 +1719,44 @@ describe('package-entry-missing', () => {
     expect(none.diagnostics).toEqual([]);
   });
 });
+
+describe('resolveTsPath — where require() does not append .json, and rootDirs keeps the nearer file', () => {
+  const files = new Set(['d.json', 'd/index.ts', 'e.json', 'e/index.js', 'src/a.ts', 'src/b.ts', 'gen/b.ts']);
+  const has = (p) => files.has(p);
+  it('a TypeScript file and an import keep what TypeScript resolves', () => {
+    expect(resolveTsPath('./d', 'a.ts', has, undefined, 'require')).toBe('d/index.ts');
+    expect(resolveTsPath('./e', 'a.js', has, undefined, 'import')).toBe('e/index.js');
+    expect(resolveTsPath('./e', 'a.cjs', has, undefined, 'require')).toBe('e.json');
+  });
+  it('a file in its own root directory wins over one under another', () => {
+    const deps = { tsconfigFor: () => ({ rootDirs: ['src', 'gen'] }) };
+    expect(resolveTsPath('./b', 'src/a.ts', has, deps)).toBe('src/b.ts');
+  });
+});
+
+describe('resolveTsPath — a relative import reads the tsconfig of its file', () => {
+  it('require() in a JavaScript file takes a file without an extension before the .json beside it', () => {
+    const has = (p) => p === 'LICENSE' || p === 'LICENSE.json';
+    expect(resolveTsPath('./LICENSE', 'a.js', has, undefined, 'require')).toBe('LICENSE');
+  });
+  it('reads each file and lists each directory once, with a report too, and reports nothing for a relative import', () => {
+    const texts = {
+      'package.json': '{ "name": "r", "workspaces": ["*"] }',
+      'cfg/package.json': '{ "name": "cfg", "tsconfig": "base.json" }',
+      'cfg/base.json': '{ "compilerOptions": { "strict": true } }',
+      'a/tsconfig.json': '{ "extends": "cfg" }', 'a/x.ts': '', 'a/y.ts': '',
+      'b/tsconfig.json': '{ "extends": "cfg" }', 'b/x.ts': '', 'b/y.ts': '',
+      'c/tsconfig.json': '{ broken', 'c/x.ts': '', 'c/y.ts': '',
+    };
+    const view = listedFileView(Object.keys(texts), (p) => texts[p]);
+    const asked = [];
+    const source = { ...view, read: (p) => (asked.push(`read ${p}`), view.read(p)), list: (p) => (asked.push(`list ${p}`), view.list(p)) };
+    const said = [];
+    const deps = makeTsResolveDeps('/absent', undefined, source, (code, file) => said.push(file));
+    for (const dir of ['a', 'b', 'c']) expect(resolveTsPath('./y', `${dir}/x.ts`, view.isFile, deps)).toBe(`${dir}/y.ts`);
+    expect(said).toEqual([]);
+    for (const dir of ['a', 'b', 'c']) resolveTsPath('cfg', `${dir}/x.ts`, view.isFile, deps);
+    expect(said).toEqual(['c/tsconfig.json']);
+    expect(asked.filter((a, i) => asked.indexOf(a) !== i)).toEqual([]);
+  });
+});

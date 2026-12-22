@@ -723,6 +723,7 @@ e2e/resolve-conditions/custom-env.js:10	packages/jest-environment-node/src/index
 e2e/resolve-get-paths/babel.config.js:8	babel.config.js
 e2e/resolve-no-extensions/__tests__/test.js:8	e2e/resolve-no-extensions/index.js
 e2e/resolve-no-extensions/babel.config.js:8	babel.config.js
+e2e/resolve-no-extensions/index.js:8	e2e/resolve-no-extensions/some-json-file.json
 e2e/resolve-with-paths/babel.config.js:8	babel.config.js
 e2e/resolve/Test7.js:10	e2e/resolve/requiresUnexistingModule.js
 e2e/resolve/Test7.js:9	e2e/resolve/test1.js
