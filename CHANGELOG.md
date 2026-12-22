@@ -8,6 +8,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 - **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath` or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
 - **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
+- **Imports such as `node:fs`, `bun:test` or `https://…` are uses now.** 1.2.0 gave none; each answers `outside` in `classifyUse`, so a count or a list of the uses that leave the repository grows a lot. They make no edge.
+- **Some edges of `new URL(…, import.meta.url)` go away.** 1.2.0 read the address as an import: a folder was bound to its index file, a name without an ending to a `.ts` or `.js` file, `/x` to a file of the package, and a name with `%20` to nothing. Now only the file the address names is bound.
 - **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
 - **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
 - **A marker in a JSON comment now counts.** A tool that looks for a marker in comments, such as a waiver, ignored it in a `.json` file and now applies it. Search your JSON files for such markers before you upgrade.
@@ -23,6 +25,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+- TypeScript and JavaScript: a use from `new URL(…, import.meta.url)` carries the call form `new-url`. A consumer that passes `callForm` on keeps it.
+- TypeScript and JavaScript: `new URL` addresses with escapes such as `%20` now give an edge to the file they name.
 - `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language. Runes reads no edge from a stylesheet.
 
 ### Changed

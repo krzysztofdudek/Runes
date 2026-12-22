@@ -3,7 +3,7 @@ import path from 'node:path';
 import { walk } from '../../ast/walk.mjs';
 import { lineReader, type LineOf } from './lines.mjs';
 import { walkScoped } from './scope-walk.mjs';
-import type { DependencyExtractor, DetectedDep, DeclaredSymbol, ParsedFile } from './types.mjs';
+import type { DependencyExtractor, DetectedDep, DeclaredSymbol, ParsedFile, TargetHint } from './types.mjs';
 import { single } from './types.mjs';
 
 /**
@@ -17,7 +17,7 @@ import { single } from './types.mjs';
  * other calls of `vi` and `jest` that take a module's path (`jest.requireActual`,
  * `vi.importActual`, `vi.doMock`, `jest.unmock`, a chained `jest.mock('a').mock('b')`),
  * a module augmentation `declare module '<spec>' { … }`,
- * or `new URL('<lit>', import.meta.url)`. Usage-site nodes (extends, implements, calls,
+ * or `new URL('<lit>', import.meta.url)`, whose hint carries the call form `'new-url'`. Usage-site nodes (extends, implements, calls,
  * JSX, type references) would only REFINE the relation type of an
  * already-imported binding, and v1 does not enforce relation type — so this
  * extractor performs NO usage-site refinement. It emits exactly one path hint
@@ -48,8 +48,8 @@ import { single } from './types.mjs';
  * resolver decides: a bare specifier becomes an edge only when the repository
  * itself defines it (a tsconfig `paths`/`baseUrl` mapping, or an in-repo
  * package.json `name`), and stays silent for an external package. A specifier
- * carrying a URL scheme (`node:path`, `https:`, `virtual:`) is never in-repo
- * and is dropped here.
+ * carrying a URL scheme (`node:path`, `https:`, `virtual:`) is emitted as
+ * written too: a consumer that asks where a use goes learns that it leaves.
  *
  * GRAMMAR RECOVERY. A grammar can turn valid modern syntax into an ERROR
  * region that swallows a statement. On the shipped TS/TSX/JS grammars the known
@@ -62,6 +62,8 @@ import { single } from './types.mjs';
  * import/re-export statement (see `recoverFromErrors`); a recovered type-only
  * statement gives its edge like any other.
  */
+
+type CallForm = Extract<TargetHint, { kind: 'path' }>['callForm'];
 
 /** Strip the surrounding quotes from a `string` node by reading its `string_fragment` child. */
 function specifierFromStringNode(stringNode: Node | null): string | undefined {
@@ -98,13 +100,8 @@ function specifierFromCallArg(arg: Node): string | undefined {
   return fragment ?? '';
 }
 
-/** A specifier with a URL scheme (`node:fs`, `https://…`, `virtual:x`, `data:…`) never names a repository file. */
+/** A string with a URL scheme (`https://…`, `data:…`): as the address of a `new URL`, no path from the file that writes it. */
 const URL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
-
-/** True when a specifier may name a repository file (relative, root-absolute, `#imports` or bare). */
-function isCandidateSpecifier(specifier: string): boolean {
-  return specifier !== '' && !URL_SCHEME.test(specifier);
-}
 
 /** First argument of a call_expression / new_expression, or null. */
 function argumentAt(call: Node, index: number): Node | null {
@@ -377,14 +374,14 @@ function uses(file: ParsedFile): DetectedDep[] {
   const mockChains = new Map<number, boolean>();
   const lineOf = lineReader(file.content);
 
-  const emitAt = (specifier: string | undefined, line: number, callForm?: 'require' | 'import' | 'esm'): void => {
-    if (specifier === undefined || !isCandidateSpecifier(specifier)) return;
+  const emitAt = (specifier: string | undefined, line: number, callForm?: CallForm): void => {
+    if (specifier === undefined || specifier === '') return;
     const dedupKey = `${specifier}\n${line}\n${callForm ?? ''}`;
     if (seen.has(dedupKey)) return;
     seen.add(dedupKey);
     out.push(single(callForm === undefined ? { kind: 'path', specifier } : { kind: 'path', specifier, callForm }, 'import', line));
   };
-  const emit = (specifier: string | undefined, node: Node, callForm?: 'require' | 'import' | 'esm'): void =>
+  const emit = (specifier: string | undefined, node: Node, callForm?: CallForm): void =>
     emitAt(specifier, lineOf(node), callForm);
 
   const inModuleFile = isModuleFile(file.tree.rootNode);
@@ -443,18 +440,17 @@ function uses(file: ParsedFile): DetectedDep[] {
         break;
       }
       case 'new_expression': {
-        // `new URL('./worker.js', import.meta.url)` — the asset/worker reference form
-        // bundlers (Vite, webpack 5, Parcel, esbuild) resolve relative to the module.
-        // URL resolution treats a plain 'worker.js' as relative too, so it is emitted
-        // as './worker.js'. Only a literal first argument AND a literal
-        // `import.meta.url` base count; any other base is a runtime URL.
+        // `new URL('./worker.js', import.meta.url)`, the address of an asset or a worker. Only a literal first argument and a literal `import.meta.url` base count; any other base is a runtime URL.
         const ctor = node.childForFieldName('constructor');
         if (ctor === null || ctor.type !== 'identifier' || ctor.text !== 'URL') break;
         if (!isImportMetaUrl(argumentAt(node, 1))) break;
         const first = argumentAt(node, 0);
-        const spec = first === null ? undefined : specifierFromCallArg(first);
-        if (spec === undefined || spec === '' || URL_SCHEME.test(spec) || spec.startsWith('//')) break;
-        emit(spec.startsWith('.') || spec.startsWith('/') ? spec : `./${spec}`, node);
+        // The fragments of a literal with an escape are only parts of the address.
+        if (first === null || first.namedChildren.some((c) => c?.type === 'escape_sequence')) break;
+        const address = specifierFromCallArg(first)?.replace(/[\t\n\r]/g, '').trim();
+        // A query or a fragment alone is the file itself.
+        if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//')) break;
+        emit(address.startsWith('.') || address.startsWith('/') ? address : `./${address}`, node, 'new-url');
         break;
       }
       default:
@@ -511,9 +507,10 @@ export const typescriptExtractor: DependencyExtractor = {
   // import(), `import type = require`) and a module augmentation names its module.
   // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
   // `new URL(…, import.meta.url)`; ERROR-region recovery.
+  // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use.
   // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
   // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.
-  rev: 11,
+  rev: 12,
   declarations,
   uses,
 };

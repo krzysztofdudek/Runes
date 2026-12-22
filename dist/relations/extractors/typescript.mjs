@@ -3,62 +3,6 @@ import { walk } from '../../ast/walk.mjs';
 import { lineReader } from './lines.mjs';
 import { walkScoped } from './scope-walk.mjs';
 import { single } from './types.mjs';
-/**
- * TypeScript / TSX / JavaScript dependency extractor.
- *
- * v1 scope = EXISTENCE, not relation type. A dependency edge is established
- * ONLY by a module-specifier-bearing construct: a static import, a re-export
- * with a source, `import x = require(...)`, a `require(...)` call, an
- * `import(...)` with a string-literal specifier (in a value or a type position),
- * `vi.mock('<lit>')` and `jest.mock('<lit>')` with a string-literal path, and the
- * other calls of `vi` and `jest` that take a module's path (`jest.requireActual`,
- * `vi.importActual`, `vi.doMock`, `jest.unmock`, a chained `jest.mock('a').mock('b')`),
- * a module augmentation `declare module '<spec>' { … }`,
- * or `new URL('<lit>', import.meta.url)`. Usage-site nodes (extends, implements, calls,
- * JSX, type references) would only REFINE the relation type of an
- * already-imported binding, and v1 does not enforce relation type — so this
- * extractor performs NO usage-site refinement. It emits exactly one path hint
- * per import-bearing statement.
- *
- * TYPE-ONLY REFERENCES ARE EDGES — ONE RULE FOR EVERY SPELLING. A relation
- * edge records that one node's code depends on another's, and a file that
- * compiles only because another module declares a type depends on that module
- * as much as a file that loads it: change or remove the type and the importer
- * breaks. So a type-only reference gives its edge exactly like a value import:
- * `import type { T } from`, an all-inline `import { type A } from`,
- * `export type { X } from`, `export type * [as ns] from`,
- * `import type X = require(…)`, an `import('…')` in a TYPE position
- * (`typeof import('./x')`, `let v: import('./x').T`, the type side of
- * `as`/`satisfies`, a type argument). A module augmentation
- * `declare module '<spec>' { … }` extends the declarations of the module it
- * names and compiles only against it, so it gives an edge too — when it IS an
- * augmentation: a relative name (TypeScript accepts a relative name only as an
- * augmentation), or any name without a `*` wildcard in a file that is itself a
- * module (a top-level import or export). The same header in a script file is
- * an ambient module declaration: it declares a module's shape instead of
- * depending on one, and stays silent, as does a wildcard pattern
- * (`declare module '*.css'`). Before 6.1.0 the statement forms were silent
- * while the type-position forms emitted; 6.1.0 makes every spelling an edge.
- *
- * Every non-empty specifier is emitted — relative ('./', '../'), root-absolute
- * ('/src/…'), package-internal ('#…') and bare ('@scope/pkg', 'lib/x'). The
- * resolver decides: a bare specifier becomes an edge only when the repository
- * itself defines it (a tsconfig `paths`/`baseUrl` mapping, or an in-repo
- * package.json `name`), and stays silent for an external package. A specifier
- * carrying a URL scheme (`node:path`, `https:`, `virtual:`) is never in-repo
- * and is dropped here.
- *
- * GRAMMAR RECOVERY. A grammar can turn valid modern syntax into an ERROR
- * region that swallows a statement. On the shipped TS/TSX/JS grammars the known
- * case is a re-export with import attributes (`export … from '…' with { … }`),
- * which disappears as a statement in all three; older builds also swallowed the
- * statements after `for (await using …)` and, in .tsx, after an
- * `import('x').T<U>` annotation, and the palette pins that those imports keep
- * their edge. A swallowed import is a real dependency with no edge, so every
- * source line an ERROR node touches is rescanned for a line-anchored
- * import/re-export statement (see `recoverFromErrors`); a recovered type-only
- * statement gives its edge like any other.
- */
 /** Strip the surrounding quotes from a `string` node by reading its `string_fragment` child. */
 function specifierFromStringNode(stringNode) {
     if (stringNode === null || stringNode.type !== 'string')
@@ -98,12 +42,8 @@ function specifierFromCallArg(arg) {
     // Empty template (``) has no string_fragment → ''. emit() ignores ''.
     return fragment ?? '';
 }
-/** A specifier with a URL scheme (`node:fs`, `https://…`, `virtual:x`, `data:…`) never names a repository file. */
+/** A string with a URL scheme (`https://…`, `data:…`): as the address of a `new URL`, no path from the file that writes it. */
 const URL_SCHEME = /^[a-zA-Z][a-zA-Z0-9+.-]*:/;
-/** True when a specifier may name a repository file (relative, root-absolute, `#imports` or bare). */
-function isCandidateSpecifier(specifier) {
-    return specifier !== '' && !URL_SCHEME.test(specifier);
-}
 /** First argument of a call_expression / new_expression, or null. */
 function argumentAt(call, index) {
     const args = call.childForFieldName('arguments');
@@ -397,7 +337,7 @@ function uses(file) {
     const mockChains = new Map();
     const lineOf = lineReader(file.content);
     const emitAt = (specifier, line, callForm) => {
-        if (specifier === undefined || !isCandidateSpecifier(specifier))
+        if (specifier === undefined || specifier === '')
             return;
         const dedupKey = `${specifier}\n${line}\n${callForm ?? ''}`;
         if (seen.has(dedupKey))
@@ -466,21 +406,21 @@ function uses(file) {
                 break;
             }
             case 'new_expression': {
-                // `new URL('./worker.js', import.meta.url)` — the asset/worker reference form
-                // bundlers (Vite, webpack 5, Parcel, esbuild) resolve relative to the module.
-                // URL resolution treats a plain 'worker.js' as relative too, so it is emitted
-                // as './worker.js'. Only a literal first argument AND a literal
-                // `import.meta.url` base count; any other base is a runtime URL.
+                // `new URL('./worker.js', import.meta.url)`, the address of an asset or a worker. Only a literal first argument and a literal `import.meta.url` base count; any other base is a runtime URL.
                 const ctor = node.childForFieldName('constructor');
                 if (ctor === null || ctor.type !== 'identifier' || ctor.text !== 'URL')
                     break;
                 if (!isImportMetaUrl(argumentAt(node, 1)))
                     break;
                 const first = argumentAt(node, 0);
-                const spec = first === null ? undefined : specifierFromCallArg(first);
-                if (spec === undefined || spec === '' || URL_SCHEME.test(spec) || spec.startsWith('//'))
+                // The fragments of a literal with an escape are only parts of the address.
+                if (first === null || first.namedChildren.some((c) => c?.type === 'escape_sequence'))
                     break;
-                emit(spec.startsWith('.') || spec.startsWith('/') ? spec : `./${spec}`, node);
+                const address = specifierFromCallArg(first)?.replace(/[\t\n\r]/g, '').trim();
+                // A query or a fragment alone is the file itself.
+                if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//'))
+                    break;
+                emit(address.startsWith('.') || address.startsWith('/') ? address : `./${address}`, node, 'new-url');
                 break;
             }
             default:
@@ -540,9 +480,10 @@ export const typescriptExtractor = {
     // import(), `import type = require`) and a module augmentation names its module.
     // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
     // `new URL(…, import.meta.url)`; ERROR-region recovery.
+    // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use.
     // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
     // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.
-    rev: 11,
+    rev: 12,
     declarations,
     uses,
 };

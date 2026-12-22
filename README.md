@@ -200,7 +200,7 @@ PHP is the `php` grammar, not `php_only`: PHP runs only what sits between its ta
 
 **The runtime pin check.** `checkRuntimePins({ resolveFrom, languages })` from the test kit reports every package whose installed version differs from the manifest: the runtime, and the npm grammar packages of the given languages. A grammar package that is not installed is not reported when the installed `@chrisdudek/runes` ships that grammar with its pinned sha256, so a consumer can drop the grammar packages; one installed at another version than its pin is still reported, and `shippedDir` names the folder of shipped grammars it reads. It also hashes the runtime's `web-tree-sitter.wasm` against `runtime.wasmSha256`, so the right version with other engine bytes fails too (`versions` and `runtimeWasm` pass a vendored runtime's recorded version and its copy of the WASM, `cli: true` adds tree-sitter-cli). A consumer runs it in its tests, so the catalogue passing here means the same trees there.
 
-**The catalogue.** `reference/relations/<language>/<id>.md` holds 1119 relation cases in 12 languages, each with its files and its expected edges or silence. `test/relations/reference-case-runner.mjs` drives the real extractors, symbol table and resolver over each case, one test per case in the matrix suites.
+**The catalogue.** `reference/relations/<language>/<id>.md` holds 1122 relation cases in 12 languages, each with its files and its expected edges or silence. `test/relations/reference-case-runner.mjs` drives the real extractors, symbol table and resolver over each case, one test per case in the matrix suites.
 
 ## Vendoring with `tools/vendor.mjs`
 

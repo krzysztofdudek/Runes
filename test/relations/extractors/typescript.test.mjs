@@ -19,11 +19,9 @@ describe('typescript extractor — uses()', () => {
       expect.objectContaining({ candidates: [{ kind: 'path', specifier: '../util/u' }] }),
     );
   });
-  it('drops scheme specifiers (node builtins, URLs) and hands bare ones to the resolver', async () => {
-    // A bare specifier may be a tsconfig alias or an in-repo workspace package, so the
-    // resolver decides; a `node:`/`https:` specifier never names a repository file.
+  it('hands scheme specifiers (node builtins, URLs) and bare ones to the resolver', async () => {
     const { uses } = await run(`import path from 'node:path';\nimport { z } from 'zod';\nimport u from 'https://x.dev/u.js';`);
-    expect(uses.map((u) => u.candidates[0])).toEqual([{ kind: 'path', specifier: 'zod' }]);
+    expect(uses.map((u) => u.candidates[0].specifier)).toEqual(['node:path', 'zod', 'https://x.dev/u.js']);
   });
   it('gives whole-statement import type its edge (a type-only import is a dependency)', async () => {
     const { uses } = await run(`import type { T } from './t';\nimport { a } from './ab';`);
@@ -296,8 +294,8 @@ describe('typescript extractor — one type-only rule, new forms, grammar recove
       `new URL('./a.wasm', import.meta.url);\nnew URL('b.js', import.meta.url);\nnew URL('./c.js', base);\nnew URL('https://x.dev/', import.meta.url);\nnew URL(\`./d-\${n}.js\`, import.meta.url);`,
     );
     expect(uses.map((u) => u.candidates[0])).toEqual([
-      { kind: 'path', specifier: './a.wasm' },
-      { kind: 'path', specifier: './b.js' },
+      { kind: 'path', specifier: './a.wasm', callForm: 'new-url' },
+      { kind: 'path', specifier: './b.js', callForm: 'new-url' },
     ]);
   });
 
