@@ -35,7 +35,7 @@ An extractor never decides whether a path exists, and a resolver never sees a tr
 3. **The proof.** Cases in `reference/relations/<language>/`, run by `test/relations/extractors/<group>-name-resolution-matrix.test.mjs`, and a repository in the corpus.
 4. **The document.** `docs/languages/<name>.md` when the language has rules a consumer must know. `api.md` names it and does not repeat it.
 
-The form a reference is written in travels in `callForm` of a `path` hint. The hint's `specifier` stays the path a person reads in the file, because consumers show it.
+The form a reference is written in travels in `callForm` of a `path` hint. The hint's `specifier` stays the path a person reads in the file, because consumers show it. Shell scripts are the exception (not built yet): there it is the path from where Runes found that it starts.
 
 ## Stylesheets (not built yet)
 
@@ -126,7 +126,7 @@ The list is not the walk that is there for `include` folders and `composer.json`
 
 `FileView` keeps its five methods. A sixth would ask every consumer that writes its own view for an index of its own.
 
-**Two languages on one grammar file.** The manifest pins a file once, under `bash`. `buildGrammars` and `verifyGrammarFiles` take `zsh` in `only` too: an id without a pin of its name stands for the pin of the file that its row in the language table names. Without this, a consumer that builds every language of the table, as Yggdrasil and the tests of Runes do, would stop at `zsh`.
+**Two languages on one grammar file.** The manifest pins a file once, under `bash`. `buildGrammars` and `verifyGrammarFiles` take `zsh` in `only`, and `checkRuntimePins` of the test kit takes it in `languages`: an id without a pin of its name stands for the pin of the file that its row in the language table names. Without this, a consumer that builds every language of the table, as Yggdrasil and the tests of Runes do, would stop at `zsh`.
 
 **The law needs nothing new.** `shell`, `shell-path`, `shell-command` and `shell-tools` are `reader`, `shell-resolve` is `path-resolver`, and `repo-layout` keeps its list. `resolver.mts` does not learn the name of the language. Tried in a copy of the repository: files of these names that use each other as this section says pass, and six mistakes are caught, such as a reader that uses the resolver or a resolver that takes a tree.
 

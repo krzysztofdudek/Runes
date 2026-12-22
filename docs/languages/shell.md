@@ -119,7 +119,9 @@ What another program prints is nothing to go by, also when a variable carries it
 **A variable** has the value the script gave it last, read from top to bottom.
 
 - What a branch, a loop, the right side of `||`, or of `&&` after a test, gives it holds inside. After that the value is unknown. So `[ -n "$X" ] && D=/opt` makes `D` unknown for the lines below.
+- A name that a loop gives a value is unknown from the start of the loop: its second round begins with what the first one left. The folder is unknown there in the same way when the loop moves it.
 - What brackets, `$( … )` or a pipe give it is gone after them.
+- A test of bats, from `@test` to its `}`, runs as a process of its own, once the top level of the file has run. It reads what a function reads, and what it sets, or a folder it moves to, is gone after its `}`. In the tree its commands stand on the level of the file, so the reader has to look for the two words.
 - A function reads the values the top level of the file ends with, and then its own. A name that a function sets without `local` is unknown everywhere else.
 - `read`, `for`, `getopts`, `printf -v`, `mapfile`, `unset`, `+=` and an array make the name unknown in the whole file.
 
@@ -134,7 +136,7 @@ What another program prints is nothing to go by, also when a variable carries it
 
 The first step that answers ends the search. A file is found only under the exact case of its name, a folder is never a target, and no ending is added but bats' `.bash`. The target needs no grammar: any file the `FileView` lists can be one.
 
-1. **Outside.** A path that starts with `/` or `~`, or that climbs out of the repository from the folder of the script or from the root: `outside`.
+1. **Outside.** A path that starts with `/` or `~`, or a path with a known start (`'script-file'`, `'script-root'`) that climbs out of the repository: `outside`. `../lib/x.sh` from an unknown folder is not outside: steps 3 and 4 read it.
 2. **The start is known** (`'script-file'`, `'script-root'`): that very file. When it is not there, `unfollowed`, and the search does not go on. The file is made by a build, or lies outside git.
 3. **One file in the project.** The path has a folder and a name, and exactly one file of the project ends in them: that file. Whoever starts the script from whatever folder, the shell can read no other file of the project. A path that starts with `../` is compared without it. When that file is the script itself, `unfollowed`.
 4. **One of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `cd` before it. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens.
@@ -158,6 +160,7 @@ The first step that answers ends the search. A file is found only under the exac
 
 Three more places where the text of one script is not enough:
 
+- In zsh `$0` inside a function is the name of the function. There Runes takes it for unknown.
 - `$0` is the script somebody started. In a file that another script reads with `source`, it names the folder of that other script. Runes takes the folder of the file itself.
 - A file read with `source` may set the same variable or move the folder. Runes does not follow what it does.
 - A function of the script may move the folder for its caller. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
@@ -171,7 +174,9 @@ Three more places where the text of one script is not enough:
 | scripts without a telling name | let your user name the language and pass the id on: `parseFile(path, text, 'bash')`, then `extractorForLanguage('bash')` and the same id to the resolver. Do not ask `getLanguageForExtension`, `grammarExtensionForPath` or `relationLanguageForPath` about such a file: they know the path alone |
 | an error for a misspelt language | nothing: `parseFile` and `withParsedFile` reject an id that is not in the language table, with the `code` `EUNKNOWNLANGUAGE` |
 
-A script declares no keys, so nothing has to be read before it.
+A script declares no keys, so nothing has to be read before it. A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` on: without it Runes cannot tell where a path starts, and answers `unfollowed`.
+
+`specifier` is the path from its start and not always what the script wrote: `./x.sh` after `cd ..` is `../x.sh`, and `"$ROOT/lib/x.sh"` is `lib/x.sh`. A message that shows it names the line too.
 
 **A misspelt language.** Runes 1.2.0 reads `deploy.json` as JSON when it is asked for `'bahs'`, and for a file without an ending it complains about the ending. Now a given id is taken at its word: the grammar of that language, or the error. `undefined` and `null` still mean "go by the path".
 
