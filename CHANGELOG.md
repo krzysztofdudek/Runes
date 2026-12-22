@@ -2,6 +2,22 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
+## Unreleased
+
+### Before you upgrade
+
+- **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
+- **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
+
+### Added
+
+- `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
+- `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+
+### Fixed
+
+- A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
+
 ## [1.2.0] - 2026-11-17
 
 A minor release of the relation readers and the parser host, for someone upgrading from 1.1.0. The readers find dependencies they used to miss in C#, Rust, Python, Go, Ruby, TypeScript and JavaScript, and in Vue and Svelte components, and drop edges they reported by mistake; `classifyUse` now says where a use points in C, C++ and Ruby too, and settles two known limits of 1.1.0. The package ships its 23 grammars built, so an installed Runes needs no grammar download and no toolchain. A parse can be stopped by a callback, and a runtime abort rejects with a code of its own. A call written for 1.1.0 works unchanged and the new API is optional; the edges, answers, lines and errors it gets change as listed below (Before you upgrade).

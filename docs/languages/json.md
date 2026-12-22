@@ -1,7 +1,5 @@
 # JSON
 
-**(not built yet: the whole page.)** Runes 1.2.0 reads `.json` alone, reports a comma after the last entry and an exponent with a plus (`1e+10`) as errors, and names no comments for JSON.
-
 One grammar reads strict JSON and the looser form that settings files use. Runes reads JSON files; it gives no edges from them.
 
 ## What the grammar accepts
