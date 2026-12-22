@@ -102,17 +102,21 @@ Before Runes looks for a file it works out where the path starts, from the text 
 
 | Start | Written | `callForm` | `specifier` |
 |---|---|---|---|
-| the folder of the script | `$(dirname "$0")`, `${0%/*}`, the same with `${BASH_SOURCE[0]}`, `$BASH_SOURCE`, `${BASH_SOURCE[0]:-$0}`, `$BATS_TEST_DIRNAME`; zsh `${0:h}`, `${0:a:h}`, `${0:A:h}`; `load` of bats; `install=` | `'script-file'` | the path from that folder, `../lib/x.sh` |
+| the folder of the script | `$(dirname "$0")`, `${0%/*}`, the same with `${BASH_SOURCE[0]}`, `$BASH_SOURCE`, `${BASH_SOURCE[0]:-$0}`, `$BATS_TEST_DIRNAME` and `load` in a `.bats` file and in `setup_suite.bash`; zsh `${0:h}`, `${0:a:h}`, `${0:A:h}`; `install=` | `'script-file'` | the path from that folder, `../lib/x.sh` |
 | the root of the repository | `$(git rev-parse --show-toplevel)` | `'script-root'` | the path from the root |
 | the folder the shell stands in | `./x`, `../x`, `a/x`, `x`, `$PWD/x`, `$(pwd)/x`; a ShellCheck line | `'script-process'` | the path from there |
-| a variable with an unknown value | `$ROOT/lib/x.sh`, `${D:-…}/lib/x.sh` | `'script-part'` | what is left after the unknown start, `lib/x.sh` |
+| a variable with an unknown value | `$ROOT/lib/x.sh`, `${D:-…}/lib/x.sh`; `load ../lib/x` in any other `.bash` file | `'script-part'` | what is left after the unknown start, `lib/x.sh` |
 | nothing to go by | `$f`, `$D/x.sh`, `$(brew --prefix)/lib/x.sh`, `lib/*.sh`, `lib/{a,b}.sh`, `source -p` | `'computed'` | as it is written |
 
 A path that starts with `/`, `~` or `$HOME` is `'script-process'` and keeps that start: `~/x`. A tilde in quotes is a plain character: `./~/x`.
 
+bats counts `load` and `$BATS_TEST_DIRNAME` from the folder of the test, also inside a helper that lies elsewhere. So in a helper the start is not known: `load ../lib/x` leads to a file when one file of the project fits, `load x` alone is `unfollowed`, and `$BATS_TEST_DIRNAME` is an unknown variable. `setup_suite.bash` runs for the folder it lies in, so there both are known. No `cd` moves a `load`.
+
 `'script-part'` needs a folder and a name. After an unknown start `..` goes away with what stands before it, so `$ROOT/../lib/x.sh` is `lib/x.sh` too.
 
 **The commands Runes works out:** `dirname`, `realpath`, `readlink -f`, `cd … && pwd`, `echo`, one inside the other, with `$( … )` or backquotes, with `--` or without. Symbolic links are not followed. `${x%/}` and `${x:?…}` are `x`. Every other expansion has an unknown value.
+
+In zsh `$0` inside a function is the name of the function, so there it is unknown.
 
 What another program prints is nothing to go by, also when a variable carries it. `brew --prefix`, `nix-build` and `bazel info` name folders outside the project: of 63 such paths in the trial, one led to a file of the project.
 
@@ -122,15 +126,15 @@ What another program prints is nothing to go by, also when a variable carries it
 - A name that a loop gives a value is unknown from the start of the loop: its second round begins with what the first one left. The folder is unknown there in the same way when the loop moves it.
 - What brackets, `$( … )` or a pipe give it is gone after them.
 - A test of bats, from `@test` to its `}`, runs as a process of its own, once the top level of the file has run. It reads what a function reads, and what it sets, or a folder it moves to, is gone after its `}`. In the tree its commands stand on the level of the file, so the reader has to look for the two words.
-- A function reads the values the top level of the file ends with, and then its own. A name that a function sets without `local` is unknown everywhere else.
+- A function reads the value of a name the top level of the file gives one value, and then its own. When the top level gives a name several values, a function does not know which one holds when it is called. A name that a function sets without `local` is unknown everywhere else.
 - `read`, `for`, `getopts`, `printf -v`, `mapfile`, `unset`, `+=` and an array make the name unknown in the whole file.
 
 **`cd` moves the folder** for what comes after it, by the same rules:
 
 - `cd ..` moves it by that path. `cd "$(dirname "$0")/.."` makes it known. `cd "$X"` makes it unknown, and `cd "$X/t"` followed by `./a.sh` reads as `t/a.sh` after an unknown start.
 - `pushd` and `popd` do the same and go back.
-- `cd a || exit` counts as done. A `cd` in a branch, a loop or after a test makes the folder unknown below it.
-- A function starts in the folder the script starts in.
+- `cd a || exit` counts as done. A `cd` in a branch, a loop or after a test makes the folder unknown below it. A test is every command before `&&` but an assignment, `cd`, `pushd`, `popd`, `mkdir`, `pwd`, `export`, `source`, `.`, `echo`, `printf`, `true` and `:`. So `mkdir -p x && cd x` moves the folder, and `grep -q x f && cd ..` makes it unknown. The same list decides what a variable is worth after `&&`.
+- A function starts in the folder the script starts in, as long as the top level of the file never moves it. When it does, the folder is unknown at the start of a function, and of a test of bats.
 
 ## Which file a path names
 
@@ -160,10 +164,9 @@ The first step that answers ends the search. A file is found only under the exac
 
 Three more places where the text of one script is not enough:
 
-- In zsh `$0` inside a function is the name of the function. There Runes takes it for unknown.
 - `$0` is the script somebody started. In a file that another script reads with `source`, it names the folder of that other script. Runes takes the folder of the file itself.
 - A file read with `source` may set the same variable or move the folder. Runes does not follow what it does.
-- A function of the script may move the folder for its caller. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
+- A function of the script may move the folder for its caller, and `setup` of bats does it for every test. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
 
 ## What a consumer does
 
