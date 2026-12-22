@@ -13,7 +13,7 @@ const LAW = '.lawcheck/law.yaml';
 const USE = 'forbidden-use';
 
 // Files the design names and nobody has built yet. A copy gets an empty one, so that a mistake can point at it.
-const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'style-package', 'style-project'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
+const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'style-package', 'style-project', 'html', 'html-address', 'html-templates', 'html-resolve', 'html-module-resolve'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
 
 const load = (path) => `import '${path}';`;
 const mistake = (file, code, caught) => ({ file, code, caught });
@@ -35,6 +35,12 @@ const LISTS = [
   mistake(`${R}diagnostics.mts`, load('./file-view.mjs'), USE), correct(`${R}diagnostics.mts`, 'export const x = 1;'),
   mistake(`${R}file-view.mts`, load('./diagnostics.mjs'), USE), correct(`${R}file-view.mts`, load('./exact-case.mjs')),
   mistake(`${R}embedded-views.mts`, load('./extractors/typescript.mjs'), USE), correct(`${R}embedded-views.mts`, load('node:path')),
+  mistake(`${R}embedded-views.mts`, load('./extractors/html-resolve.mjs'), USE),
+  mistake(`${R}embedded-views.mts`, load('./file-view.mjs'), USE),
+  mistake(`${X}html.mts`, load('../embedded-views.mjs'), USE),
+  mistake(`${R}resolve-path.mts`, load('./embedded-views.mjs'), USE),
+  mistake(`${X}html-resolve.mts`, load('./html.mjs'), USE), correct(`${X}html-resolve.mts`, `${load('../embedded-views.mjs')}\n${load('./bundler-alias.mjs')}`),
+  correct(`${X}html-module-resolve.mts`, `${load('../embedded-views.mjs')}\n${load('./html-resolve.mjs')}`),
   mistake(`${X}registry.mts`, load('./go-resolve.mjs'), USE), correct(`${X}registry.mts`, load('./css.mjs')),
   mistake(`${X}new.mts`, load('../resolver.mjs'), USE), correct(`${X}new.mts`, load('../../ast/walk.mjs')),
   mistake(`${X}go.mts`, load('./go-resolve.mjs'), USE), correct(`${X}go.mts`, load('./scope-walk.mjs')),
@@ -118,6 +124,7 @@ const RULES = [
   mistake(`${X}css-resolve.mts`, load('./scss-resolve.mjs'), 'languages-apart'),
   mistake(`${X}style-project.mts`, load('./csharp-project.mjs'), 'languages-apart'),
   mistake(`${X}style-package.mts`, load('./go-resolve.mjs'), 'languages-apart'),
+  mistake(`${X}html-resolve.mts`, load('./typescript-resolve.mjs'), 'languages-apart'),
   correct(`${X}kotlin.mts`, `${load('./kotlin-recover.mjs')}\n${load('./jvm-same-package.mjs')}`),
   correct(`${X}scss.mts`, load('./css-urls.mjs')),
   correct(`${X}scss-resolve.mts`, load('./css-resolve.mjs')),

@@ -184,21 +184,11 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `document` | the pages at the top and in `docs/` | where the words for people go |
 | `architecture` | this page and `.lawcheck/law.yaml` | the two change together |
 
-**What HTML needs of the law, before its code.** One entry in one list, one sentence and the planted faults. No new type, and no rule changes:
+**What the law holds for HTML, before its code.** The list of `path-resolver` has `embedded-views`, and `embedded-views` keeps its empty list. HTML needs no new type and no change of a rule. `.lawcheck/faults.mjs` plants the mistakes:
 
-```yaml
-          embedded-views:
-            about: Finds the elements of a component or a page and cuts it.
-            paths: ["src/relations/embedded-views.mts"]
-            may_use: []
-          path-resolver:
-            may_use: [path-resolver, settings, embedded-views, file-source, diagnostics]
-```
-
-- Of `path-resolver` only the list changes. `embedded-views` keeps its empty list.
-- Mistakes to plant, each caught as `forbidden-use`: `embedded-views.mts` that uses `html-resolve.mts` or `file-view.mts`, `html.mts` that uses `embedded-views.mts`, `resolve-path.mts` that uses `embedded-views.mts`, `html-resolve.mts` that uses `html.mts`. Caught as `languages-apart`: `html-resolve.mts` that uses `typescript-resolve.mts`.
+- Each caught as `forbidden-use`: `embedded-views.mts` that uses `html-resolve.mts` or `file-view.mts`, `html.mts` that uses `embedded-views.mts`, `resolve-path.mts` that uses `embedded-views.mts`, `html-resolve.mts` that uses `html.mts`. Caught as `languages-apart`: `html-resolve.mts` that uses `typescript-resolve.mts`.
 - Correct neighbours: `html-resolve.mts` that uses `embedded-views.mts` and `bundler-alias.mts`, `html-module-resolve.mts` that uses `embedded-views.mts` and `html-resolve.mts`.
-- `html`, `html-address`, `html-templates`, `html-resolve` and `html-module-resolve` join `DESIGNED` in `.lawcheck/faults.mjs`.
+- `html`, `html-address`, `html-templates`, `html-resolve` and `html-module-resolve` stand in `DESIGNED`, so a mistake can point at a file that is not built yet.
 
 `embedded-views` reaches nothing, so no resolver reaches a reader, a tree or the disk through it. The list of `path-resolver` holds for every language, so a resolver of another language may take `embedded-views.mts` too. The files of HTML have a type already: `html`, `html-address` and `html-templates` are `reader`, `html-resolve` and `html-module-resolve` are `path-resolver`.
 

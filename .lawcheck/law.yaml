@@ -92,7 +92,7 @@ types:
             paths: ["src/relations/diagnostics.mts"]
             may_use: []
           embedded-views:
-            about: Cuts a component into its languages.
+            about: Finds the elements of a component or a page and cuts it.
             paths: ["src/relations/embedded-views.mts"]
             may_use: []
           registry:
@@ -117,7 +117,7 @@ types:
             about: Finds the file a path names, or why there is none.
             paths: ["src/relations/extractors/*-resolve.mts", "!src/relations/extractors/{csharp-,css-*,scss-*}resolve.mts"]
             rules: [languages-apart, no-tree]
-            may_use: [path-resolver, settings, file-source, diagnostics]
+            may_use: [path-resolver, settings, embedded-views, file-source, diagnostics]
           name-binder:
             about: Binds C# names by the keys of their reader; none joins.
             paths: ["src/relations/extractors/csharp-resolve.mts"]
