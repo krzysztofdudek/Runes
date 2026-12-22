@@ -3,7 +3,6 @@ import { joinRel, type FileSource } from '../file-view.mjs';
 import { joinUnder, matchSubpathKey, splitPackageSpecifier, type TsResolveDeps } from './typescript-resolve.mjs';
 import { pickStyleTarget, resolveStylePackage, type StyleFound, type StylePackageAsk } from './style-package.mjs';
 import type { StyleProject, StyleSettings } from './style-project.mjs';
-import type { AliasAnswer } from './bundler-alias.mjs';
 import type { StyleAnswer, StyleUse } from './types.mjs';
 
 /** What every resolver of a stylesheet address is given. */
@@ -61,7 +60,7 @@ function cssAsk(files: FileSource): StylePackageAsk {
 
 const packageOf = (specifier: string, { use, deps }: Asked): StyleFound | undefined => resolveStylePackage(specifier, use.fromFile, cssAsk(deps.files), deps.files, deps.packages);
 
-type Taken = Exclude<AliasAnswer, { kind: 'unknown' }>;
+type Taken = Exclude<NonNullable<ReturnType<StyleSettings['alias']>>, { kind: 'unknown' }>;
 
 /** An alias that says where an address leads. One that cannot be read says nothing, and stops nothing. */
 function taken(specifier: string, { settings }: Asked): Taken | undefined {
