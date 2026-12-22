@@ -1,3 +1,3 @@
-import type { DetectedDep, ParsedFile } from './types.mjs';
+import { type DetectedDep, type ParsedFile } from './types.mjs';
 /** What Sass itself loads. */
-export declare function scssLoadUses(_file: ParsedFile): DetectedDep[];
+export declare function scssLoadUses(file: ParsedFile): DetectedDep[];
