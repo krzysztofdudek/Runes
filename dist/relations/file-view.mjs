@@ -127,3 +127,16 @@ export function diskFileView(projectRoot, caseExact) {
 export function joinRel(dir, name) {
     return dir === '' ? name : `${dir}/${name}`;
 }
+/** `source` without the paths `isExcluded` names: a reader that is handed it has nothing to ask about exclusion. Paths are written as `joinRel` writes them. */
+export function withoutExcluded(source, isExcluded) {
+    if (isExcluded === undefined)
+        return source;
+    const kept = (p) => p === '' || !isExcluded(p);
+    return {
+        exists: (p) => kept(p) && source.exists(p),
+        isFile: (p) => kept(p) && source.isFile(p),
+        isDirectory: (p) => kept(p) && source.isDirectory(p),
+        list: (dir) => (kept(dir) ? source.list(dir)?.filter((entry) => kept(joinRel(dir, entry.name))) : undefined),
+        read: (p) => (kept(p) ? source.read(p) : undefined),
+    };
+}

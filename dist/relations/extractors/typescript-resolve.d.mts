@@ -130,6 +130,9 @@ export declare function matchSubpathKey(map: unknown, key: string): {
 export declare function matchPattern(map: Record<string, string[]>, spec: string): string[] | undefined;
 /** Join a repo-rel base dir and a relative path; undefined when the result escapes the repo. */
 export declare function joinUnder(baseDir: string, rel: string): string | undefined;
+/** Join a tsconfig path value onto its base directory. A leading '/' marks a value already
+ *  anchored at the repository root (a rewritten `${configDir}`). */
+export declare function joinConfigPath(baseDir: string, value: string): string | undefined;
 /**
  * Parse JSON with comments and trailing commas (the tsconfig dialect). A leading UTF-8 byte order mark (Visual Studio saves one) is skipped, as tsc, Node and npm skip it. Returns undefined for anything that is still not JSON afterwards.
  */

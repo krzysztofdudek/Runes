@@ -9,13 +9,13 @@ import { declarationCount, type SymbolTable } from './symbol-table.mjs';
 import { explainIncludeMiss, resolveIncludePath } from './extractors/include-resolve.mjs';
 import { explainRubyRequireMiss, explainRubyRequireRelativeMiss, resolveRubyRequire, resolveRubyRequireRelative } from './extractors/ruby-resolve.mjs';
 import { makeRepoLayout } from './repo-layout.mjs';
-import type { StyleAnswer, StyleCallForm } from './extractors/types.mjs';
+import type { PathCallForm, StyleAnswer, StyleCallForm } from './extractors/types.mjs';
 import { resolveCssPath, type StyleResolveDeps } from './extractors/css-resolve.mjs';
 import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
-import { diskFileView, joinRel, type FileSource, type FileView } from './file-view.mjs';
+import { diskFileView, joinRel, withoutExcluded, type FileSource, type FileView } from './file-view.mjs';
 import { makeDiagnosticSink, reportUnreadable, strictJsonFailure, type DiagnosticSink, type RelationDiagnostic } from './diagnostics.mjs';
 
 /** What `makeResolvePathToFile` takes besides the root and the owner and exclusion lookups. Every field is optional; a minor release may add more. */
@@ -62,8 +62,8 @@ export function makeResolvePathToFile(
   ownerOf?: (repoRelPosix: string) => string | undefined,
   isExcluded?: (repoRelPosix: string) => boolean,
   options?: ResolvePathOptions,
-): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm' | StyleCallForm) => string | undefined) & {
-  explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm' | StyleCallForm) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
+): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => string | undefined) & {
+  explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
 } {
   // Every read goes through one of two sources, and with a view given they are the same one. On the disk they differ in a single manner: a candidate probe exists only under the name its directory lists (on a case-insensitive file system existsSync would also find lib/root.rs as lib/Root.rs, issue 482), while a configuration read or a repository walk takes the file system's own rule.
   const probe: FileSource = options?.files ?? diskFileView(projectRoot, true);
@@ -156,7 +156,7 @@ export function makeResolvePathToFile(
   // non-relative specifiers read tsconfig `paths`/`baseUrl` and in-repo package.json files.
   const isFile = (repoRelPosix: string): boolean => probe.isFile(repoRelPosix);
   const tsDeps = makeTsResolveDeps(plain, isExcluded, report);
-  const styleDeps: StyleResolveDeps = { files: probe, isExcluded, packages: tsDeps, project: makeStyleProject(plain, isExcluded, report) };
+  const styleDeps: StyleResolveDeps = { files: withoutExcluded(probe, isExcluded), packages: tsDeps, project: makeStyleProject(withoutExcluded(plain, isExcluded), tsDeps, report) };
   const styleAnswer = (specifier: string, fromFile: string, language: 'css' | 'scss', callForm: StyleCallForm): StyleAnswer => {
     const use = { specifier, fromFile, language, callForm };
     switch (callForm) {
@@ -164,6 +164,7 @@ export function makeResolvePathToFile(
       case 'style-from':
         return resolveCssPath(use, styleDeps);
       case 'url':
+      case 'url-string':
         return resolveCssUrl(use, styleDeps);
       case 'style-tool':
         return resolveCssToolModule(use, styleDeps);
@@ -174,7 +175,7 @@ export function makeResolvePathToFile(
         return { miss: 'unfollowed' };
     }
   };
-  const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: 'require' | 'import' | 'esm' | StyleCallForm | undefined = undefined): string | undefined => {
+  const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined): string | undefined => {
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
       return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm as TsCallForm | undefined);
     }
@@ -248,7 +249,7 @@ export function makeResolvePathToFile(
     return undefined;
   };
   // Why a path bound no file, for the resolver's `classifyUse`: asked only after the function above answered undefined for the same arguments.
-  const explainMiss = (specifier: string, fromFile: string, language: string, _isPackage?: boolean, symbolTable?: SymbolTable, callForm?: 'require' | 'import' | 'esm' | StyleCallForm): 'outside' | 'unfollowed' | { split: string[] } | undefined => {
+  const explainMiss = (specifier: string, fromFile: string, language: string, _isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm): 'outside' | 'unfollowed' | { split: string[] } | undefined => {
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') return explainTsMiss(specifier, fromFile, tsDeps);
     if (language === 'css' || language === 'scss') {
       const answer = styleAnswer(specifier, fromFile, language, callForm as StyleCallForm);

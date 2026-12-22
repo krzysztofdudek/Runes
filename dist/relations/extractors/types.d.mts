@@ -65,8 +65,10 @@ export type CsharpArgType = string | {
         name: string;
     };
 } | null;
-/** How a stylesheet writes an address, which decides who resolves it. `computed` is an address the sheet alone cannot settle. */
-export type StyleCallForm = 'style-import' | 'style-from' | 'url' | 'style-tool' | 'sass-use' | 'sass-import' | 'computed';
+/** How a stylesheet writes an address, which decides who resolves it. `url-string` is an asset named by a string (`image-set("a.png" 1x)`, `src("a.png")`): it names a file as `url` does, but no tool moves it out of a Sass partial. `computed` is an address the sheet alone cannot settle. */
+export type StyleCallForm = 'style-import' | 'style-from' | 'url' | 'url-string' | 'style-tool' | 'sass-use' | 'sass-import' | 'computed';
+/** Every form a `path` hint may name. */
+export type PathCallForm = 'require' | 'import' | 'esm' | StyleCallForm;
 /** One address of a stylesheet, as a resolver is asked about it. */
 export interface StyleUse {
     specifier: string;
@@ -74,7 +76,7 @@ export interface StyleUse {
     language: 'css' | 'scss';
     callForm: StyleCallForm;
 }
-/** The file a stylesheet's address names, or why there is none (`split`: the files it could name). undefined: the resolver cannot say. */
+/** The file a stylesheet's address names, or why there is none (`split`: the files it could name, sorted). undefined: the resolver cannot say. */
 export type StyleAnswer = {
     file: string;
 } | {
@@ -86,7 +88,7 @@ export type TargetHint = {
     kind: 'path';
     specifier: string;
     isPackage?: boolean;
-    callForm?: 'require' | 'import' | 'esm' | StyleCallForm;
+    callForm?: PathCallForm;
 } | {
     kind: 'symbol';
     /** The candidate's OWN display key — what `groupContaining`/`symbolKeys` read, and what

@@ -1024,7 +1024,7 @@ describe('a use written in a stylesheet', () => {
   });
   it('of every other form is answered, with no file yet', () => {
     for (const language of ['css', 'scss']) {
-      for (const form of ['style-import', 'style-from', 'url', 'style-tool', 'sass-use', 'sass-import']) expect(use(form, language)).toEqual({ kind: 'absent' });
+      for (const form of ['style-import', 'style-from', 'url', 'url-string', 'style-tool', 'sass-use', 'sass-import']) expect(use(form, language)).toEqual({ kind: 'absent' });
     }
   });
 });

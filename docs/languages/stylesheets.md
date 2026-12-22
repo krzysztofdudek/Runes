@@ -38,7 +38,8 @@ The line of a use is the line its address starts on. For `from v` it is the line
 | `@value a from "a.css"`, and `from v` after `@value v: "a.css"` | both | `'style-from'` |
 | `:import("a.css") { }` | both | `'style-from'` |
 | `var(--x from "a.css")` | both | `'style-from'` |
-| `url(a.png)`, `src("a.png")`, a bare string in `image-set()`, in the value of any property, of `@font-face` or of another block | both | `'url'` |
+| `url(a.png)` in the value of any property, of `@font-face` or of another block | both | `'url'` |
+| `src("a.png")` and a bare string in `image-set()`, in the same places | both | `'url-string'` |
 | the same in a custom property, `--x: url(a.png)`, when the address has no scheme and starts with neither `/` nor `~` | both | `'computed'` |
 | `@config "a.js"`, `@plugin "a"` (Tailwind) | both | `'style-tool'` |
 | `@use`, `@forward`, `meta.load-css()`, `meta.load()` | SCSS | `'sass-use'` |
@@ -52,7 +53,7 @@ The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dep
 - an empty address, `url(#id)`, `?x=1` alone, and `data:` (the content is in the address);
 - `from global`, `composes` without `from`, `@value p: "a.css"` that no `from p` reads;
 - an address in a string (`content: "url(a.png)"`), in a selector, in a comment (a source map included), in the condition of `@supports` or `@container`, in `@namespace` and in `@-moz-document`;
-- a broken `url()`: with a space inside, a comment inside, or `var()` inside;
+- a broken `url()`: with a space in an address without quotes, a comment in such an address or before a string, `var()`, or a second string. A comment after the string, `url("a.png" /* x */)`, and url modifiers, `integrity("…")`, do no harm;
 - `@source`, `@import … source("…")`, `@tailwind`, `@apply`: a pattern or a name, not a file;
 - every name: a class, `--x`, `@keyframes`, a font, a layer, `$x`, a mixin, a function, `@extend`. The stylesheet does not say which file a name comes from.
 
@@ -92,7 +93,7 @@ A `_` is never added to a CSS name. That is Sass's habit.
 
 ## Which file an asset address names
 
-For `'url'`. Steps 1 and 2 as above, then:
+For `'url'` and `'url-string'`. Steps 1 and 2 as above, then:
 
 1. The exact file beside the sheet, with or without `./`. No ending is added and a folder is never a target. A bare address that an alias takes to another file is `ambiguous`: every bundler asks the alias first, and the browser knows none.
 2. `/a.png`, `~/a.png`: step 5 above.
@@ -148,11 +149,11 @@ The nearest folder at or above the sheet that sets any of them decides. JavaScri
 |---|---|---|---|---|
 | `url()` in a value, a custom property included | the file | the file | the file | the starting sheet |
 | `@import "x.css"`, `@import url(x.css)` | the file | the starting sheet | the file for `url()` only | the starting sheet |
-| `@import url(x.scss)`, `@import "x" screen`, a string in `image-set()`, `composes … from`, `@value … from` | the starting sheet | the starting sheet | the file for `url()` only | the starting sheet |
+| `@import url(x.scss)`, `@import "x" screen`, a string in `image-set()` or `src()`, `composes … from`, `@value … from` | the starting sheet | the starting sheet | the file for `url()` only | the starting sheet |
 
 - A file whose name does not start with `_` can be compiled by itself: every form is read from the file. A `<style>` of a component is such a file.
 - In a partial, `url()` in a value is read from the file when the nearest configuration at or above it, among those of Vite, Next.js, Angular and webpack, is one of the first three. Otherwise it is `unfollowed`.
-- In a partial, every other form is `unfollowed`.
+- In a partial, every other form is `unfollowed`. The two forms of an asset have a `callForm` each for this rule alone.
 
 **Known limit.** A sheet of another folder may load a file without a `_`. Where the table says "the starting sheet", the tool then reads the address from that other folder. Runes does not look for such a sheet, so the edge is wrong if a file of that name stands in both places. This is accepted: the other way is silence about every image of a project without Vite, Next.js or Angular.
 

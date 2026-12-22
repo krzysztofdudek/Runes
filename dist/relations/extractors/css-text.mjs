@@ -1,18 +1,18 @@
 const NEWLINE = new Set(['\n', '\r', '\f']);
 const SPACE = new Set([' ', '\t', '\n', '\r', '\f']);
 const HEX = /[0-9a-fA-F]/;
-/** What an unquoted url() may not hold unescaped (CSS Syntax, "consume a url token"). */
-const NOT_IN_URL = /["'()\x00-\x08\x0b\x0e-\x1f\x7f]/;
+/** A run of characters that stand for themselves, in a string and in an unquoted url() (CSS Syntax, "consume a url token"). An embedded image is one run of a megabyte. */
+const PLAIN_IN_STRING = /[^"'\\\n\r\f]+/y;
+const PLAIN_IN_URL = /[^"'()\\/\x00-\x20\x7f]+/y;
+/** What may follow the string of a url(): comments and url modifiers, `integrity("…")`. Each branch starts with another character and takes all it can, so the match is linear. */
+const AFTER_STRING = /^(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/|[-\w]+(?![-\w])(?:\([^()]*\))?)*$/;
 /** The escape whose backslash stands before `at`: what it reads as, and where it ends. */
 function escapeAt(text, at) {
     let end = at;
     while (end < at + 6 && HEX.test(text[end] ?? ''))
         end++;
     if (end === at) {
-        const point = text.codePointAt(at);
-        if (point === undefined)
-            return ['', at];
-        const char = String.fromCodePoint(point);
+        const char = String.fromCodePoint(text.codePointAt(at));
         return [char, at + char.length];
     }
     const point = Number.parseInt(text.slice(at, end), 16);
@@ -21,12 +21,23 @@ function escapeAt(text, at) {
         return [char, end + 2];
     return [char, SPACE.has(text[end] ?? '') ? end + 1 : end];
 }
-/** The string that opens at `start`: its value and the place behind its closing quote; undefined when it has none on its line. */
-function stringAt(text, start) {
-    const quote = text[start];
+/** The end of the run of `plain` characters at `at`; `at` when there is none. */
+function runEnd(plain, text, at) {
+    plain.lastIndex = at;
+    return plain.test(text) ? plain.lastIndex : at;
+}
+/** The string that opens at the start of `text`: its value and the place behind its closing quote; undefined when it has none on its line. */
+function stringAtStart(text) {
+    const quote = text[0];
     const out = [];
-    let i = start + 1;
+    let i = 1;
     while (i < text.length) {
+        const run = runEnd(PLAIN_IN_STRING, text, i);
+        if (run > i) {
+            out.push(text.slice(i, run));
+            i = run;
+            continue;
+        }
         const char = text[i];
         if (char === quote)
             return [out.join(''), i + 1];
@@ -36,7 +47,10 @@ function stringAt(text, start) {
             out.push(char);
             i++;
         }
-        else if (NEWLINE.has(text[i + 1] ?? '')) {
+        else if (i + 1 === text.length) {
+            return undefined;
+        }
+        else if (NEWLINE.has(text[i + 1])) {
             i += text[i + 1] === '\r' && text[i + 2] === '\n' ? 3 : 2;
         }
         else {
@@ -51,47 +65,89 @@ function unquoted(body) {
     const out = [];
     let i = 0;
     while (i < body.length) {
-        const char = body[i];
-        if (SPACE.has(char)) {
+        const run = runEnd(PLAIN_IN_URL, body, i);
+        if (run > i) {
+            out.push(body.slice(i, run));
+            i = run;
+            continue;
+        }
+        if (body[i] === '/' && body[i + 1] !== '*') {
+            out.push('/');
+            i++;
+            continue;
+        }
+        if (SPACE.has(body[i])) {
             while (SPACE.has(body[i] ?? ''))
                 i++;
             return i === body.length ? out.join('') : undefined;
         }
-        if (NOT_IN_URL.test(char) || (char === '/' && body[i + 1] === '*'))
+        if (body[i] !== '\\' || i + 1 === body.length || NEWLINE.has(body[i + 1]))
             return undefined;
-        if (char !== '\\') {
-            out.push(char);
-            i++;
-        }
-        else {
-            if (NEWLINE.has(body[i + 1] ?? ''))
-                return undefined;
-            const [value, end] = escapeAt(body, i + 1);
-            out.push(value);
-            i = end;
-        }
+        const [value, end] = escapeAt(body, i + 1);
+        out.push(value);
+        i = end;
     }
     return out.join('');
 }
+const isQuoted = (text) => text[0] === '"' || text[0] === "'";
+/** Where the character `offset` of `node` stands. */
+function placeIn(node, text, offset) {
+    const lines = text.slice(0, offset).split('\n');
+    const { row, column } = node.startPosition;
+    const point = { row: row + lines.length - 1, column: (lines.length === 1 ? column : 0) + lines[lines.length - 1].length };
+    return { startIndex: node.startIndex + offset, startPosition: point };
+}
+/** What a quoted `text` gives, and what stands behind the string. `node` holds it from `offset` on. */
+function quotedIn(node, sass, text, offset) {
+    // The quotes of `"a#{"b"}"` do not pair as in CSS, so the tree says where such a string ends.
+    const string = !sass ? undefined : node.type === 'string' ? node : node.descendantsOfType('string')[0];
+    if (string !== undefined && string.startIndex === node.startIndex + offset && string.descendantsOfType('interpolation').length > 0) {
+        const end = string.endIndex - string.startIndex;
+        return { specifier: text.slice(1, end - 1), computed: true, end };
+    }
+    const read = stringAtStart(text);
+    return read === undefined ? undefined : { specifier: read[0], computed: false, end: read[1] };
+}
 /**
- * The value of a `string` node or of a `url()` as CSS reads it, escapes included, for both stylesheet grammars. It is taken from the source text, because a grammar cuts an address into pieces. undefined: CSS reads no address there (a broken string, or a `url()` with a space, a comment or `var()` inside). What Sass interpolates is returned as written: whether an address is computed is the reader's question.
+ * The address a `string` node or a `url()` holds, for both stylesheet grammars; a `url()` of a custom property is a `call_expression`. It is read from the source text, because a grammar cuts an address into pieces. undefined: there is no address, because the string is broken, or the `url()` holds a space, `var()` or a comment that CSS does not allow there. The argument of `src()` and a string of `image-set()` are `string` nodes, to be asked about by themselves.
+ *
+ * `language` is the sheet's: Sass evaluates what CSS reads as it stands.
  */
-export function cssText(node) {
+export function cssAddress(node, language) {
     const text = node.text;
-    if (text[0] === '"' || text[0] === "'") {
-        const read = stringAt(text, 0);
-        return read !== undefined && read[1] === text.length ? read[0] : undefined;
+    const sass = language === 'scss';
+    if (isQuoted(text)) {
+        const read = quotedIn(node, sass, text, 0);
+        return read?.end === text.length ? { specifier: read.specifier, computed: read.computed, ...placeIn(node, text, 0) } : undefined;
     }
     if (!/^url\(/i.test(text) || !text.endsWith(')'))
         return undefined;
-    const body = text.slice(4, -1);
-    let start = 0;
-    while (SPACE.has(body[start] ?? ''))
+    let start = 4;
+    while (SPACE.has(text[start] ?? ''))
         start++;
-    if (body[start] !== '"' && body[start] !== "'")
-        return unquoted(body.slice(start));
-    const read = stringAt(body, start);
-    if (read === undefined)
+    const body = text.slice(start, -1);
+    const place = placeIn(node, text, start);
+    // Sass evaluates a url() it cannot read as CSS, but in a custom property only what stands in `#{}`.
+    const evaluated = sass && node.type === 'url';
+    const holds = (type) => node.namedChildren.some((child) => child.type === type);
+    const written = { specifier: body.trimEnd(), computed: true, ...place };
+    if (isQuoted(body)) {
+        const read = quotedIn(node, sass, body, start);
+        if (read === undefined)
+            return undefined;
+        const rest = body.slice(read.end);
+        if (/var\(/i.test(rest))
+            return undefined;
+        if (AFTER_STRING.test(rest))
+            return { specifier: read.specifier, computed: read.computed, ...place };
+        return evaluated && (rest.includes('$') || holds('operator') || holds('interpolation')) ? written : undefined;
+    }
+    if (/var\(/i.test(body))
         return undefined;
-    return /\/\*|var\(/i.test(body.slice(read[1])) ? undefined : read[0];
+    if (sass && node.descendantsOfType('interpolation').length > 0)
+        return written;
+    if (evaluated && (/(?:^|[^\\])\$/.test(body) || holds('call_expression')))
+        return written;
+    const specifier = unquoted(body);
+    return specifier === undefined ? undefined : { specifier, computed: false, ...place };
 }

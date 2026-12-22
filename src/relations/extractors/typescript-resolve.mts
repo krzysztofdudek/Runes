@@ -718,7 +718,7 @@ export function joinUnder(baseDir: string, rel: string): string | undefined {
 
 /** Join a tsconfig path value onto its base directory. A leading '/' marks a value already
  *  anchored at the repository root (a rewritten `${configDir}`). */
-function joinConfigPath(baseDir: string, value: string): string | undefined {
+export function joinConfigPath(baseDir: string, value: string): string | undefined {
   return value.startsWith('/') ? joinUnder('', value.slice(1)) : joinUnder(baseDir, value);
 }
 

@@ -14,7 +14,7 @@ import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
-import { diskFileView, joinRel } from './file-view.mjs';
+import { diskFileView, joinRel, withoutExcluded } from './file-view.mjs';
 import { makeDiagnosticSink, reportUnreadable, strictJsonFailure } from './diagnostics.mjs';
 /** Production resolvePathToFile: dispatches by language to the per-language path resolver.
  *  Checks existence against the project's files: the disk under `projectRoot`, or, when `options.files` is given, only the files that view holds (every read of every resolver goes through it, so build output, a generated config or an installed package that the view does not list cannot decide where an import lands). Symbol-resolved languages (and
@@ -146,7 +146,7 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     // non-relative specifiers read tsconfig `paths`/`baseUrl` and in-repo package.json files.
     const isFile = (repoRelPosix) => probe.isFile(repoRelPosix);
     const tsDeps = makeTsResolveDeps(plain, isExcluded, report);
-    const styleDeps = { files: probe, isExcluded, packages: tsDeps, project: makeStyleProject(plain, isExcluded, report) };
+    const styleDeps = { files: withoutExcluded(probe, isExcluded), packages: tsDeps, project: makeStyleProject(withoutExcluded(plain, isExcluded), tsDeps, report) };
     const styleAnswer = (specifier, fromFile, language, callForm) => {
         const use = { specifier, fromFile, language, callForm };
         switch (callForm) {
@@ -154,6 +154,7 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             case 'style-from':
                 return resolveCssPath(use, styleDeps);
             case 'url':
+            case 'url-string':
                 return resolveCssUrl(use, styleDeps);
             case 'style-tool':
                 return resolveCssToolModule(use, styleDeps);
