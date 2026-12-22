@@ -1,0 +1,62 @@
+diff --git a/src/scanner.c b/src/scanner.c
+index b636da4..e2cdebb 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -190,35 +190,33 @@ static unsigned hash_bit(uint64_t hash, uint8_t bit) {
+     return (hash >> bit) & 1;
+ }
+ 
++// The comment states of the HTML Standard, 13.2.5.43 to 13.2.5.52: `<!-->` and `<!--->` are whole comments, `--!>` ends one, and one that never ends runs to the end of the file.
+ static bool scan_comment(TSLexer *lexer) {
+-    if (lexer->lookahead != '-') {
+-        return false;
+-    }
+-    advance(lexer);
+-    if (lexer->lookahead != '-') {
+-        return false;
++    for (unsigned i = 0; i < 2; i++) {
++        if (lexer->lookahead != '-') {
++            return false;
++        }
++        advance(lexer);
+     }
+-    advance(lexer);
+ 
+-    unsigned dashes = 0;
+-    while (lexer->lookahead) {
+-        switch (lexer->lookahead) {
+-            case '-':
+-                ++dashes;
+-                break;
+-            case '>':
+-                if (dashes >= 2) {
+-                    lexer->result_symbol = COMMENT;
+-                    advance(lexer);
+-                    lexer->mark_end(lexer);
+-                    return true;
+-                }
+-            default:
+-                dashes = 0;
+-        }
++    enum { COMMENT_START, COMMENT_START_DASH, COMMENT_BODY, COMMENT_DASH, COMMENT_END, COMMENT_END_BANG } state = COMMENT_START;
++    while (!at_eof(lexer)) {
++        int32_t character = lexer->lookahead;
+         advance(lexer);
++        if (character == '>' && state != COMMENT_BODY && state != COMMENT_DASH) {
++            break;
++        }
++        if (character == '-') {
++            state = state == COMMENT_START ? COMMENT_START_DASH
++                  : state == COMMENT_BODY || state == COMMENT_END_BANG ? COMMENT_DASH
++                  : COMMENT_END;
++        } else {
++            state = character == '!' && state == COMMENT_END ? COMMENT_END_BANG : COMMENT_BODY;
++        }
+     }
+-    return false;
++    lexer->mark_end(lexer);
++    lexer->result_symbol = COMMENT;
++    return true;
+ }
+ 
+ static bool is_raw_name_boundary(TSLexer *lexer);
