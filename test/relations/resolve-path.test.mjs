@@ -732,6 +732,31 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     expect(answer('shop.m', 'app/main.py')).toBe('svc/shop/m.py');
   });
 
+  it('a Python import gets the same answer whatever was asked before it', () => {
+    const told = '[tool.setuptools]\npackages = ["x.shop"]\n';
+    const contents = {
+      // The file is installed as x.shop.m from one project, and is shop.m of another that says nothing of what it installs.
+      'svc/pyproject.toml': told, 'svc/src/y.py': '', 'svc/x/pyproject.toml': '[project]\nname = "x"\n', 'svc/x/shop/__init__.py': '', 'svc/x/shop/m.py': '',
+      'app/pyproject.toml': '[project]\nname = "app"\n', 'app/run.py': '', 'app/shop/__init__.py': '', 'app/shop/m.py': '', 'app/shop/n.py': '',
+      'tests/sample/pyproject.toml': told, 'tests/sample/run.py': '', 'tests/sample/src/y.py': '', 'tests/sample/x/shop/m.py': '',
+    };
+    const fresh = () => makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    const questions = ['x.shop.m', 'shop.m', 'x.shop', 'shop', 'shop.m.name', 'y'].flatMap((specifier) => ['app/run.py', 'app/shop/n.py', 'svc/x/shop/m.py', 'tests/sample/run.py'].map((from) => [specifier, from, 'python']));
+    const alone = questions.map((q) => fresh()(...q));
+    const inOrder = fresh();
+    expect(questions.map((q) => inOrder(...q))).toEqual(alone);
+    const reversed = fresh();
+    expect([...questions].reverse().map((q) => reversed(...q)).reverse()).toEqual(alone);
+    expect(fresh()('shop.m', 'app/run.py', 'python')).toBeUndefined();
+  });
+
+  it('a test finds its own project before what setuptools installs from another, also through the pythonpath of pytest', () => {
+    const service = (dir) => ({ [`${dir}/pyproject.toml`]: '[tool.setuptools]\npackages = ["src"]\n[tool.pytest.ini_options]\npythonpath = ["."]\n', [`${dir}/src/__init__.py`]: '', [`${dir}/src/config.py`]: '', [`${dir}/tests/test_a.py`]: '' });
+    const contents = { ...service('one'), ...service('two') };
+    const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    expect(['one', 'two'].map((dir) => resolve('src.config', `${dir}/tests/test_a.py`, 'python'))).toEqual(['one/src/config.py', 'two/src/config.py']);
+  });
+
   it('the manifest reader gives each named root relative to the manifest, and nothing for setup.py or a file it cannot read', () => {
     expect(pythonManifestRoots('pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib", "./py/", "a/../b", "."]\n[tool.hatch.build.targets.wheel]\npackages = ["pkg", "src/x/"]\n')).toEqual(['lib', 'py', 'b', '.', '.', 'src']);
     expect(pythonManifestRoots('pyproject.toml', '[tool.poetry]\npackages = [{ include = "a" }, { include = "b", from = "lib" }]\n')).toEqual(['.', 'lib']);

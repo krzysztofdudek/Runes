@@ -120,19 +120,12 @@ export function makePythonResolver(
   const installed = (root: string, file: string): boolean => discovered().installs.get(root)!.some((has) => has === undefined || has(path.posix.relative(root, file)));
   // Whether every project of the root `root` says what it installs from it.
   const listsInstalled = (root: string): boolean => discovered().installs.get(root)?.every((has) => has !== undefined) === true;
-  // The files found at such a root.
-  const listed = new Set<string>();
   // `probeRoot` at a discovered root, which holds nothing where every project of the root leaves the file it finds out of what it installs.
-  const probeDiscovered = (root: string, modulePath: string, parentPath: string, into: RootMatches): void => {
+  const probeDiscovered = (root: string, modulePath: string, parentPath: string, into: DiscoveredMatches): void => {
     const hit = emptyMatches();
     probeRoot(root, modulePath, parentPath, ctx, hit);
-    for (const kind of MATCH_KINDS) {
-      for (const file of hit[kind]) {
-        if (!installed(root, file)) continue;
-        into[kind].add(file);
-        if (listsInstalled(root)) listed.add(file);
-      }
-    }
+    const matches = listsInstalled(root) ? into.listed : into.open;
+    for (const kind of MATCH_KINDS) for (const file of hit[kind]) if (installed(root, file)) matches[kind].add(file);
   };
   // The roots of the fixture projects whose directory holds `dir`, which serve its imports beside the usable roots.
   const fixtureRootsFor = (dir: string): string[] =>
@@ -167,7 +160,7 @@ export function makePythonResolver(
   const belowPackage = new Map<string, boolean>();
   const sourceRootsAbove = new Map<string, readonly string[]>();
   const fromTool = new Map<string, boolean>();
-  const underDiscovered = new Map<string, RootMatches>();
+  const underDiscovered = new Map<string, DiscoveredMatches>();
   const fromPytest = new Map<string, readonly string[]>();
   const ctx: AbsoluteContext = {
     exists: has,
@@ -186,7 +179,6 @@ export function makePythonResolver(
     unclearAt,
     probeDiscovered,
     listsInstalled,
-    isListed: (file) => listed.has(file),
     namedRoots: (ownDir, modulePath) => [...discovered().usable, ...fixtureRootsFor(ownDir)].filter((root) => discovered().named.has(root) && serves(root, modulePath)),
     isExcluded: isExcluded ?? ((): boolean => false),
     insideRegularPackage: insidePackage,
@@ -230,14 +222,16 @@ export function makePythonResolver(
     matchesUnderDiscoveredRoots: (segments, modulePath, parentPath, ownDir) => {
       let matches = underDiscovered.get(modulePath);
       if (matches === undefined) {
-        matches = emptyMatches();
+        matches = { open: emptyMatches(), listed: emptyMatches() };
         // Every candidate (a/b/c/__init__.py, a/b/c.py, a/b/__init__.py, a/b.py) lies on the path a/b; for a one-segment module, on a.
         for (const root of holders(segments.length > 1 ? segments.slice(0, -1) : segments)) if (serves(root, modulePath)) probeDiscovered(root, modulePath, parentPath, matches);
         underDiscovered.set(modulePath, matches);
       }
       const fixtureRoots = fixtureRootsFor(ownDir);
       if (fixtureRoots.length === 0) return matches;
-      const scoped: RootMatches = { exact: new Set(matches.exact), parentPackages: new Set(matches.parentPackages), parentModules: new Set(matches.parentModules) };
+      const scoped: DiscoveredMatches = { open: emptyMatches(), listed: emptyMatches() };
+      addMatches(scoped.open, matches.open);
+      addMatches(scoped.listed, matches.listed);
       for (const root of fixtureRoots) if (serves(root, modulePath)) probeDiscovered(root, modulePath, parentPath, scoped);
       return scoped;
     },
@@ -297,10 +291,20 @@ interface RootMatches {
   readonly parentModules: Set<string>;
 }
 
+/** What the discovered roots hold: `listed` at a root whose every project says what it installs from it, `open` at any other. A file both hold is in both. */
+interface DiscoveredMatches {
+  readonly open: RootMatches;
+  readonly listed: RootMatches;
+}
+
 const MATCH_KINDS = ['exact', 'parentPackages', 'parentModules'] as const;
 
 function emptyMatches(): RootMatches {
   return { exact: new Set(), parentPackages: new Set(), parentModules: new Set() };
+}
+
+function addMatches(into: RootMatches, from: RootMatches): void {
+  for (const kind of MATCH_KINDS) for (const file of from[kind]) into[kind].add(file);
 }
 
 /** What absoluteMatches needs from its resolver: the memoized probes and the discovered roots. */
@@ -316,10 +320,9 @@ interface AbsoluteContext {
   readonly unsearched: (dir: string) => boolean;
   readonly unclearAt: (dir: string, top: string) => boolean;
   readonly listsInstalled: (root: string) => boolean;
-  readonly isListed: (file: string) => boolean;
-  readonly probeDiscovered: (root: string, modulePath: string, parentPath: string, into: RootMatches) => void;
+  readonly probeDiscovered: (root: string, modulePath: string, parentPath: string, into: DiscoveredMatches) => void;
   readonly namedRoots: (ownDir: string, modulePath: string) => readonly string[];
-  readonly matchesUnderDiscoveredRoots: (segments: readonly string[], modulePath: string, parentPath: string, ownDir: string) => RootMatches;
+  readonly matchesUnderDiscoveredRoots: (segments: readonly string[], modulePath: string, parentPath: string, ownDir: string) => DiscoveredMatches;
 }
 
 /**
@@ -381,12 +384,13 @@ function absoluteMatches(specifier: string, fromFile: string, ctx: AbsoluteConte
     const namesake = ctx.unclearAt(dir, segments[0]) || (runRoots.selfParent !== undefined && ctx.listsInstalled(dir));
     if (dir === ownParent || !namesake) probeRoot(dir, modulePath, parentPath, ctx, found);
   }
+  // A file finds its own project and its own package before what a project with a setuptools list or `find` installs from beside a `src/`: several services of one repository may each call their package `src`. Between other projects, a module two of them hold still binds no file.
+  const own = ownParent !== undefined || found.exact.size > 0 || found.parentModules.size > 0;
   if (!stdlibName) {
     // A discovered root that is also an ancestor root adds the same file of the same kind again: the sets keep one.
     const under = ctx.matchesUnderDiscoveredRoots(segments, modulePath, parentPath, ownDir);
-    // A file finds its own project and its own package before what a project with a setuptools list or `find` installs from beside a `src/`: several services of one repository may each call their package `src`. Between other projects, a module two of them hold still binds no file.
-    const own = ownParent !== undefined || found.exact.size > 0 || found.parentModules.size > 0;
-    for (const kind of MATCH_KINDS) for (const file of under[kind]) if (!own || !ctx.isListed(file)) found[kind].add(file);
+    addMatches(found, under.open);
+    if (!own) addMatches(found, under.listed);
   }
   const answer = strongest(found);
   const onPytestPath = stdlibName ? [] : ctx.pytestRoots(ownDir);
@@ -403,7 +407,7 @@ function absoluteMatches(specifier: string, fromFile: string, ctx: AbsoluteConte
         // What stands beside it: the directories running the file puts on `sys.path`, and the roots a project's configuration names.
         const certain = ancestorDirs(ownDir).filter((dir) => (dir === ownDir && !ctx.insideRegularPackage(dir)) || dir === runRoots.basedir || dir === runRoots.selfParent || ctx.toolRoot(dir));
         for (const dir of certain) probeRoot(dir, modulePath, parentPath, ctx, kept);
-        for (const root of ctx.namedRoots(ownDir, modulePath)) ctx.probeDiscovered(root, modulePath, parentPath, kept);
+        for (const root of ctx.namedRoots(ownDir, modulePath)) ctx.probeDiscovered(root, modulePath, parentPath, { open: kept, listed: own ? emptyMatches() : kept });
         return strongest(kept);
       }
     }
@@ -415,7 +419,7 @@ function absoluteMatches(specifier: string, fromFile: string, ctx: AbsoluteConte
     return hit;
   });
   const hit = hits.find((h) => h.exact.size > 0 || h.parentModules.size > 0) ?? hits.find((h) => h.parentPackages.size > 0);
-  if (hit !== undefined) for (const kind of MATCH_KINDS) for (const file of hit[kind]) found[kind].add(file);
+  if (hit !== undefined) addMatches(found, hit);
   return strongest(found);
 }
 
