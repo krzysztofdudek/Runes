@@ -23,6 +23,11 @@ export interface PythonProject {
         readonly dirs: readonly string[];
         readonly names: readonly string[];
     };
+    /** The packages the configuration puts in a directory of their own, by dotted name, each with the root that holds it, or none where the directory has another name: no other root of the project serves them. */
+    readonly moved?: ReadonlyArray<{
+        readonly name: string;
+        readonly root?: string;
+    }>;
 }
 /** The Python projects of a repository, and each pytest configuration's `pythonpath` directories by the configuration's own directory. */
 export interface PythonLayout {

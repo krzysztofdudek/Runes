@@ -148,4 +148,13 @@ describe('MATRIX — a file whose lines end with a lone CR reports the line an e
   it('python-config-root-uv-module-root-missing-silence', () => runCase('python-config-root-uv-module-root-missing-silence'));
   it('python-config-root-uv-module-root-over-src-edge', () => runCase('python-config-root-uv-module-root-over-src-edge'));
   it('python-config-root-pytest-pythonpath-namespace-across-distributions-edge', () => runCase('python-config-root-pytest-pythonpath-namespace-across-distributions-edge'));
+  it('python-config-root-pytest-pythonpath-parent-dir-edge', () => runCase('python-config-root-pytest-pythonpath-parent-dir-edge'));
+  it('python-config-root-pytest-pythonpath-shell-words-edge', () => runCase('python-config-root-pytest-pythonpath-shell-words-edge'));
+  it('python-config-root-pytest-pythonpath-package-before-namespace-edge', () => runCase('python-config-root-pytest-pythonpath-package-before-namespace-edge'));
+  it('python-config-root-pytest-pythonpath-extended-package-edge', () => runCase('python-config-root-pytest-pythonpath-extended-package-edge'));
+  it('python-config-root-package-dir-named-beside-empty-edge', () => runCase('python-config-root-package-dir-named-beside-empty-edge'));
+  it('python-config-root-package-dir-renamed-beside-empty-silence', () => runCase('python-config-root-package-dir-renamed-beside-empty-silence'));
+  it('python-config-root-package-dir-unnamed-package-edge', () => runCase('python-config-root-package-dir-unnamed-package-edge'));
+  it('python-config-root-hatch-build-packages-edge', () => runCase('python-config-root-hatch-build-packages-edge'));
+  it('python-config-root-uv-module-root-without-backend-edge', () => runCase('python-config-root-uv-module-root-without-backend-edge'));
 });
