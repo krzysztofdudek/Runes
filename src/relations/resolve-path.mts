@@ -1317,7 +1317,7 @@ function setuptoolsInstalls(install: SetuptoolsInstall, isFile: (belowDir: strin
       pkg !== 'ez_setup' &&
       include.some((pattern) => pattern.test(pkg)) &&
       !exclude.some((pattern) => pattern!.test(pkg)) &&
-      dirs.every((dir, i) => !dir.includes('.') && (packages.namespaces || isFile(`${dirs.slice(0, i + 1).join('/')}/__init__.py`)));
+      (packages.namespaces || dirs.every((_, i) => isFile(`${dirs.slice(0, i + 1).join('/')}/__init__.py`)));
   } else holds = (pkg) => packages.includes(pkg);
   return (belowDir) => {
     const dirs = belowDir.split('/');

@@ -675,6 +675,38 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     }
   });
 
+  it('what setuptools is told gives way to a directory a setting names, and to what nobody can read', () => {
+    const resolver = (contents) => makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    const both = { 'app/main.py': '', 'svc/run.py': '', 'svc/pkg/m.py': '', 'svc/src/pkg/m.py': '', 'svc/lib/pkg/m.py': '' };
+    const from = (manifests, more = {}) => resolver({ ...both, ...Object.fromEntries(Object.entries(manifests).map(([name, text]) => [`svc/${name}`, text])), ...more });
+    const answer = (manifests) => from(manifests)('pkg.m', 'app/main.py', 'python');
+    const cfg = (text) => ({ 'setup.cfg': `[options]\n${text}\n` });
+    const toml = (text) => ({ 'pyproject.toml': `[tool.setuptools]\n${text}\n` });
+    // The other file names a directory, or one that nobody can follow.
+    expect(answer({ ...cfg('packages = pkg'), ...toml('packages.find.where = ["lib"]') })).toBe('svc/lib/pkg/m.py');
+    expect(answer({ ...cfg('packages = find:\npackage_dir =\n    = lib'), ...toml('packages = ["pkg"]') })).toBe('svc/lib/pkg/m.py');
+    expect(answer({ ...cfg('packages = pkg'), ...toml('packages.find.where = "lib"') })).toBeUndefined();
+    // A named directory that is not there leaves the guess, and so does a file that says nothing of packages.
+    for (const m of [toml('packages = ["pkg"]\npackage-dir = { "" = "gone" }'), toml('packages.find.where = ["gone"]'), cfg('packages = pkg\npackage_dir =\n    = gone'), cfg('packages = find:\n[options.packages.find]\nwhere = gone'), { 'setup.cfg': '[metadata]\nname = x\n' }]) {
+      expect(answer(m), JSON.stringify(m)).toBe('svc/src/pkg/m.py');
+    }
+    // Without a src/, what the list leaves out is followed as before.
+    expect(resolver({ 'svc/pyproject.toml': '[tool.setuptools]\npackages = ["other"]\n', 'svc/pkg/m.py': '', 'app/main.py': '' })('pkg.m', 'app/main.py', 'python')).toBe('svc/pkg/m.py');
+    // An empty list leaves no root, so a package in src/ still finds itself.
+    expect(from(toml('packages = []'), { 'svc/src/own/__init__.py': '', 'svc/src/own/a.py': '', 'svc/src/own/b.py': '' })('own.a', 'svc/src/own/b.py', 'python')).toBe('svc/src/own/a.py');
+    // Behind a backend of the project's own, and in a test fixture, src/ serves the project's own files alone.
+    const only = { 'svc/src/only/m.py': '', 'tests/one/src/only2/m.py': '', 'tests/one/setup.py': '', 'tests/one/pyproject.toml': toml('packages = ["x"]')['pyproject.toml'], 'tests/one/run.py': '' };
+    const own = from({ 'pyproject.toml': '[build-system]\nbuild-backend = "b"\nbackend-path = ["."]\n[tool.setuptools]\npackages = ["pkg"]\n' }, only);
+    expect([own('only.m', 'svc/run.py', 'python'), own('only.m', 'app/main.py', 'python'), own.explainMiss('only.m', 'app/main.py', 'python')]).toEqual(['svc/src/only/m.py', undefined, 'unfollowed']);
+    expect([own('only2.m', 'tests/one/run.py', 'python'), own('only2.m', 'app/main.py', 'python')]).toEqual(['tests/one/src/only2/m.py', undefined]);
+    // Beside a setup.py, a module both directories hold is followed in neither, as a package is.
+    const module = from({ ...toml('packages = ["pkg"]'), 'setup.py': '' }, { 'svc/conf.py': '', 'svc/src/conf.py': '' });
+    expect(['app/main.py', 'svc/run.py'].map((file) => module('conf', file, 'python'))).toEqual([undefined, undefined]);
+    // A module pytest's pythonpath holds binds no file when setuptools installs another of that name, and does when setuptools leaves that one out.
+    const tested = (listed) => from(toml(`packages = ["${listed}"]`), { 'svc/pkg/__init__.py': '', 'app/pytest.ini': '[pytest]\npythonpath = lib\n', 'app/lib/pkg/__init__.py': '', 'app/lib/pkg/m.py': '', 'app/tests/test_a.py': '' })('pkg.m', 'app/tests/test_a.py', 'python');
+    expect([tested('pkg'), tested('other')]).toEqual([undefined, 'app/lib/pkg/m.py']);
+  });
+
   it('the manifest reader gives each named root relative to the manifest, and nothing for setup.py or a file it cannot read', () => {
     expect(pythonManifestRoots('pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib", "./py/", "a/../b", "."]\n[tool.hatch.build.targets.wheel]\npackages = ["pkg", "src/x/"]\n')).toEqual(['lib', 'py', 'b', '.', '.', 'src']);
     expect(pythonManifestRoots('pyproject.toml', '[tool.poetry]\npackages = [{ include = "a" }, { include = "b", from = "lib" }]\n')).toEqual(['.', 'lib']);

@@ -87,7 +87,7 @@ export function makePythonResolver(exists, isExcluded, projectRoots, listDir, py
     const probeDiscovered = (root, modulePath, parentPath, into) => {
         const hit = emptyMatches();
         probeRoot(root, modulePath, parentPath, ctx, hit);
-        const installed = (file) => discovered().installs.get(root).some((has) => has === undefined || has(root === '' ? file : file.slice(root.length + 1)));
+        const installed = (file) => discovered().installs.get(root).some((has) => has === undefined || has(path.posix.relative(root, file)));
         for (const kind of MATCH_KINDS)
             for (const file of hit[kind])
                 if (installed(file))

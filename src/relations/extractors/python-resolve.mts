@@ -120,7 +120,7 @@ export function makePythonResolver(
   const probeDiscovered = (root: string, modulePath: string, parentPath: string, into: RootMatches): void => {
     const hit = emptyMatches();
     probeRoot(root, modulePath, parentPath, ctx, hit);
-    const installed = (file: string): boolean => discovered().installs.get(root)!.some((has) => has === undefined || has(root === '' ? file : file.slice(root.length + 1)));
+    const installed = (file: string): boolean => discovered().installs.get(root)!.some((has) => has === undefined || has(path.posix.relative(root, file)));
     for (const kind of MATCH_KINDS) for (const file of hit[kind]) if (installed(file)) into[kind].add(file);
   };
   // The roots of the fixture projects whose directory holds `dir`, which serve its imports beside the usable roots.
