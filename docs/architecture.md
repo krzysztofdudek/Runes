@@ -73,7 +73,32 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-package.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
 | Swift | the catalogue's count per language | binds names, not paths, so it follows C# and Kotlin and takes nothing from here |
 | YAML | a patch in the manifest, as CSS, JSON and TOML have one; files known by name (`fileNames` of `LanguageDef`, which [JSON](languages/json.md) and [TOML](languages/toml.md) use) | its endings and names |
-| shell | the pin `bash`, which is there already | a row in the language table |
+
+## Shell scripts (not built yet)
+
+[languages/shell.md](languages/shell.md) holds the rules these files carry out. `bash` and `zsh` share a grammar, an extractor and a resolver.
+
+| File | One responsibility |
+|---|---|
+| `extractors/shell.mts` | the extractor: walks a script in the order it runs, keeps the values of variables and the current folder, and hands out the uses |
+| `extractors/shell-path.mts` | what a word of a script is as a path: its text without quotes, and where it starts |
+| `extractors/shell-command.mts` | which word of a command names a file: words that run another command, `source`, shells and interpreters with their options |
+| `extractors/shell-tools.mts` | what other tools write in a script: ShellCheck's line, `load` of bats, `install=` of a `PKGBUILD` |
+| `extractors/shell-resolve.mts` | the file a path of a script names, or why there is none |
+
+**How the start of a path travels.** The extractor works out where a path starts and puts it in `callForm`: `'script-file'`, `'script-root'`, `'script-process'`, `'script-part'`, or `'computed'`, which stylesheets have too. `specifier` is the path from that start. So the resolver sees no tree and no variable, and no consumer has to carry a new field.
+
+**Two candidates, one use.** A ShellCheck line gives the path of the author first and the path of the command second. `load x` of bats gives `x.bash` first and `x` second. The walk over candidates that every language uses picks the first that binds.
+
+**Which files end in this path.** `repo-layout.mts` answers `filesNamed(name)`: every file of the project with that last name. It is the one owner of this list. It walks the `FileSource` it is given, once for a resolver and only when the first path asks. `shell-resolve.mts` gets the function from `resolve-path.mts`, as `include-resolve.mts` gets its folders, and compares the ends itself.
+
+The list is not the walk that is there for `include` folders and `composer.json`. That walk passes over `vendor` and folders with a dot, stops at a depth of 12 and after 50 000 folders. A rule that says "exactly one" may not overlook a file, so this walk has no such limits. It passes over `.git` and `node_modules`. On a disk a symbolic link counts when it leads to a file, as it does in a listed view.
+
+`FileView` keeps its five methods. A sixth would ask every consumer that writes its own view for an index of its own.
+
+**Two languages on one grammar file.** The manifest pins a file once, under `bash`. `buildGrammars` and `verifyGrammarFiles` take `zsh` in `only` too: an id without a pin of its name stands for the pin of the file that its row in the language table names. Without this, a consumer that builds every language of the table, as Yggdrasil and the tests of Runes do, would stop at `zsh`.
+
+**The law needs nothing new.** `shell`, `shell-path`, `shell-command` and `shell-tools` are `reader`, `shell-resolve` is `path-resolver`, and `repo-layout` keeps its list. `resolver.mts` does not learn the name of the language.
 
 ## The boundaries
 
@@ -89,9 +114,9 @@ What must not reach what, and what breaks when it does. The law in `.lawcheck/` 
 | A file of `src/` imports no other package. | A consumer installs nothing beside Runes. The import would work here, where the development dependencies are, and fail there. |
 | A file in `extractors/` does not use `resolver`, `resolve-path`, `repo-layout` or `index` of `src/relations/`. | One language could change how all of them are resolved. |
 | A language's files do not use another language's. What two share has a file of its own: `lines`, `scope-walk`, `types`, `<a>-<b>-shared`, `jvm-same-package`. | A fix in one language would move the edges of another. |
-| `extractors/registry.mts` and `resolve-path.mts` are the only places that know every language. `resolver.mts` still knows C#, Ruby and Java by name, and takes no new one. `repo-layout.mts` knows C, C++, PHP and Ruby, whose resolvers need facts about the whole repository. | A new language would be spread over the resolver. |
+| `extractors/registry.mts` and `resolve-path.mts` are the only places that know every language. `resolver.mts` still knows C#, Ruby and Java by name, and takes no new one. `repo-layout.mts` knows C, C++, PHP and Ruby, whose resolvers need facts about the whole repository. Shell scripts will ask it for files by name, which belongs to no language (not built yet). | A new language would be spread over the resolver. |
 
-These hold for the files of stylesheets and are not built yet:
+These hold for the files of stylesheets and of shell scripts and are not built yet:
 
 | Boundary | What breaks without it |
 |---|---|
@@ -100,6 +125,8 @@ These hold for the files of stylesheets and are not built yet:
 | Files named `css-` do not use files named `scss-`. The other direction is free. | Less, which takes the `css-` files, would bring Sass along. |
 | `style-project.mts` alone reads the configuration of a build tool for stylesheets, through `bundler-alias.mts`. | Two readers of one configuration would disagree. |
 | `embedded-views.mts` uses no extractor and no resolver. | HTML could not take it as it is. |
+| `shell.mts`, `shell-path.mts`, `shell-command.mts` and `shell-tools.mts` use no resolver and no list of files. | What a script says would depend on the files around it, and a consumer's cache of it would be wrong. |
+| `shell-resolve.mts` uses no `web-tree-sitter` type and no reader, and takes the list of files from its caller. | The rule "exactly one file" could not be tested on a list written by hand. |
 
 Three older files cross the line between reader and resolver. `ruby.mts` uses `ruby-resolve.mts` and `rust.mts` uses `rust-resolve.mts`, for the names of keys. `csharp-resolve.mts` uses `csharp.mts`, whose keys it decodes. The law draws the line for every language and names these three files as they are.
 
