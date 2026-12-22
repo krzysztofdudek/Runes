@@ -8,6 +8,9 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 - **Python edges move where a project says where its code lies.** With uv's `module-root`, pytest's `pythonpath` or a setting 1.2.0 passed over, 1.2.0 could name a file of the same name under `src/` or in the project's directory. That edge now points at the file the setting names, or goes away.
 - **Rust edges go away for a Cargo path dependency with `base`** (nightly). 1.2.0 could name another package of the same name.
+- **Imports such as `node:fs`, `bun:test` or `https://…` are uses now.** 1.2.0 gave none; each answers `outside` in `classifyUse`, so a count or a list of the uses that leave the repository grows a lot.
+- **An import with a scheme can be an edge or an unfollowed use.** Where a tsconfig `paths` entry or a bundler alias names a file for `virtual:icons` or `node:fs`, that file is bound. A name such as `virtual:pwa` that a `.d.ts` file of the repository declares answers `unfollowed`, and so does a Windows path such as `C:/lib/x.js`. 1.2.0 gave no use for any of them.
+- **Some edges of `new URL(…, import.meta.url)` go away.** 1.2.0 read the address as an import: a folder was bound to its index file, a name without an ending to a `.ts` or `.js` file, `./worker.js` to the `worker.ts` it is compiled from, and `/x` to a file of the package. Now only the file the address names is bound. A folder answers `absent` without a `reason`: a consumer that lists the uses without a file leaves out those with the call form `new-url` and no `reason`.
 - **A comma after the last entry of a JSON file is no longer an error.** The JSON grammar accepts it, because settings files such as `tsconfig.json` allow it. In `package.json`, `composer.json` and other strict files that comma is still a mistake, and Runes no longer reports it; neither does it report `1.e+5`. A check that relied on the error calls `JSON.parse`, or looks for a `,` before a closing bracket.
 - **More files are JSON.** `.jsonc`, `.code-workspace`, `.ipynb` and other endings, and `bun.lock`, `.swcrc`, `.babelrc` and other names, had no language. A check that runs on every JSON file now gets them too.
 - **A marker in a JSON comment now counts.** A tool that looks for a marker in comments, such as a waiver, ignored it in a `.json` file and now applies it. Search your JSON files for such markers before you upgrade.
@@ -26,6 +29,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
+- TypeScript and JavaScript: a use from `new URL(…, import.meta.url)` carries the call form `new-url`. A consumer that passes `callForm` on keeps it.
 - `.css` and `.scss` files parse, with grammars the package carries. `.sass`, `.less` and `.pcss` still have no language. Runes reads no edge from a stylesheet.
 - `.html` and `.htm` files parse, with a grammar the package carries. `.xhtml` and `.shtml` still have no language. Runes reads no edge from a page. `parser.parse(text, oldTree)` throws with this grammar and leaves the parser unusable, so parse a page from the start.
 
@@ -40,6 +44,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Fixed
 
+- A `new URL` address in TypeScript or JavaScript with `%20` or another escape binds the file it names. 1.2.0 bound nothing.
+- An import path written with an escape, such as `'./it\'s.js'`, is read whole. 1.2.0 read only a part of it, which could name another file.
 - `null` for an option in a `tsconfig.json` or `jsconfig.json` drops the value its base sets, as in TypeScript. 1.2.0 kept the base's value, for `baseUrl`, `module` or `outDir` for example. With `null` for `paths`, `compilerOptions` or `extends`, it resolved nothing through the config.
 - A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
 - Spaces or tabs after a line-ending `\` in a `"""` TOML string are valid and no longer give an error.
