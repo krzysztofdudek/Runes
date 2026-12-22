@@ -54,7 +54,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `css-url-resolve.mts` | the file an asset address names |
 | `css-tool-module.mts` | the script `@config` and `@plugin` name |
 | `scss-resolve.mts` | the file a Sass load names, by Sass's own order |
-| `scss-package.mts` | the stylesheet a package of the repository gives Sass |
+| `style-package.mts` | the stylesheet a package of the repository gives, from its `exports` and its fields. The conditions, the fields and the spellings of a path are arguments, so CSS and Sass ask the same reader |
 | `style-project.mts` | the settings that govern a stylesheet: which tool, its aliases, its load paths, its public folder |
 
 `src/relations/embedded-views.mts` holds the reader of languages inside a component. The reader of `<script>` moves there from `typescript.mts`, because a component is not TypeScript.
@@ -70,7 +70,7 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | Language | Takes | Needs of its own |
 |---|---|---|
 | HTML | `embeddedViews` (one view per element is the shape its scripts and styles need), the `url` form, `css-url-resolve.mts` for addresses that start with `/`, asset files in the catalogue | a grammar pin with a patch, its own extractor |
-| Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
+| Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-package.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
 | Swift | the catalogue's count per language | binds names, not paths, so it follows C# and Kotlin and takes nothing from here |
 | YAML, TOML | a patch in the manifest, as CSS and JSON have one; files known by name (`fileNames` of `LanguageDef`, which comes with [JSON](languages/json.md), not built yet) | their endings and names |
 | shell | the pin `bash`, which is there already | a row in the language table |
@@ -95,7 +95,7 @@ These hold for the files of stylesheets and are not built yet:
 | Boundary | What breaks without it |
 |---|---|
 | Readers (`css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`) use no resolver and no `style-project`. | Whether an address counts as a use would depend on the files around it. |
-| Resolvers (`css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-package`) and `style-project` use no `web-tree-sitter` type and no reader. | An answer about a path could not be tested without a tree. |
+| Resolvers (`css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `style-package`) and `style-project` use no `web-tree-sitter` type and no reader. | An answer about a path could not be tested without a tree. |
 | Files named `css-` do not use files named `scss-`. The other direction is free. | Less, which takes the `css-` files, would bring Sass along. |
 | `style-project.mts` alone reads the configuration of a build tool for stylesheets, through `bundler-alias.mts`. | Two readers of one configuration would disagree. |
 | `embedded-views.mts` uses no extractor and no resolver. | HTML could not take it as it is. |

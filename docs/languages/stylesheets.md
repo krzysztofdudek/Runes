@@ -135,8 +135,6 @@ A `.sass` file can be a target. It is not read: see "Left out".
 | Where | What is read |
 |---|---|
 | `vite.config.*` | `css.preprocessorOptions.scss.loadPaths` |
-| `webpack.config.*` | `loadPaths` in the `sassOptions` of `sass-loader` |
-| `next.config.*` | `sassOptions.loadPaths` |
 | `angular.json`, which may hold comments and a comma after the last entry | `stylePreprocessorOptions.includePaths` in the build options of the project whose `root` holds the sheet, the longest `root` when several do; from the folder of `angular.json` |
 | a folder with a `Gemfile` and `app/assets/stylesheets` | that folder, as Rails gives it to Sass |
 
@@ -156,7 +154,7 @@ The nearest folder at or above the sheet that sets any of them decides. JavaScri
 - In a partial, `url()` in a value is read from the file when the nearest configuration at or above it, among those of Vite, Next.js, Angular and webpack, is one of the first three. Otherwise it is `unfollowed`.
 - In a partial, every other form is `unfollowed`.
 
-**Known limit.** A sheet of another folder may load a file without a `_`. Where the table says "the starting sheet", the tool then reads the address from that other folder. Runes does not look for such a sheet, so the edge is wrong if a file of that name stands in both places.
+**Known limit.** A sheet of another folder may load a file without a `_`. Where the table says "the starting sheet", the tool then reads the address from that other folder. Runes does not look for such a sheet, so the edge is wrong if a file of that name stands in both places. This is accepted: the other way is silence about every image of a project without Vite, Next.js or Angular.
 
 ## Which script Tailwind names
 
@@ -198,6 +196,7 @@ A stylesheet declares no keys, so nothing has to be read before it and a consume
 | edges from names: `ns.$x`, `@include m`, `@extend .a`, `var(--x)`, a class | `@use` already gives the edge to the loaded file, and a name could only move it past a `@forward`. A bare name, a class and a custom property do not say which file they come from |
 | a relative address in a custom property | an edge would need every `var()` of the repository: three kinds of keys, and a consumer that reads every stylesheet before it answers for one. A consumer that reads only a part of them would get a wrong edge. The 14 projects of the research hold about 100 such addresses, 86 of them in pdf.js |
 | `.pcss`, `.postcss` and `.sss` | their syntax depends on PostCSS plugins in a configuration Runes does not read, or on indentation, and no such file was measured. They can be targets |
+| load paths in `webpack.config.*` and `next.config.*` | the 15 projects of the research hold 31 webpack and 17 Next.js configurations, and none writes such a path out. GitLab computes its own. A missing name is `unfollowed` |
 | load paths of Parcel (`.sassrc`), Jekyll, Hugo, esbuild plugins, `SASS_PATH`, `--load-path` in a script and importers written in JavaScript | each is a format of its own for few addresses. Bulma's 71 come from `--load-path=..` in a script of `docs/package.json`. Gutenberg, Carbon and Nextcloud set paths this way too. A missing name is `unfollowed`, so nothing wrong is said |
 | a keyword or a module reached another way: `@\69mport`, `@us\65`, `sass:meta` forwarded by another file, `meta.apply()` | nobody in the research writes them. They give no use |
 | styles in Astro files, in templates of JavaScript (``css`…` ``) and in `styles` of an Angular component | Runes has no view of the first, and the others are strings of a script |
