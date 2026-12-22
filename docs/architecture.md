@@ -71,9 +71,49 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 |---|---|---|
 | HTML | `embeddedViews` (one view per element is the shape its scripts and styles need), the `url` form, `css-url-resolve.mts` for addresses that start with `/`, asset files in the catalogue | a grammar pin with a patch, its own extractor |
 | Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-package.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
-| Swift | the catalogue's count per language | binds names, not paths, so it follows C# and Kotlin and takes nothing from here |
+| Swift | the catalogue's count per language | binds names, not paths: [below](#swift-not-built-yet) |
 | YAML, TOML | a patch in the manifest, as CSS and JSON have one; files known by name (`fileNames` of `LanguageDef`, which [JSON](languages/json.md) uses) | their endings and names |
 | shell | the pin `bash`, which is there already | a row in the language table |
+
+## Swift (not built yet)
+
+Swift binds names over the whole repository, as C# does. [languages/swift.md](languages/swift.md) holds the rules these files carry out.
+
+| File in `src/relations/extractors/` | One responsibility |
+|---|---|
+| `swift.mts` | the extractor; it only puts together the readers below |
+| `swift-syntax.mts` | the names a node writes: segments, backticks, module selectors, modifiers |
+| `swift-declares.mts` | the record of one file: what it declares, extends and imports, and what an error or a dead branch may hide |
+| `swift-scope.mts` | the names a file binds by itself around a node: type parameters, values, types of a function |
+| `swift-uses.mts` | names in the place of a type, in an expression, after `extension` and in an attribute |
+| `swift-imports.mts` | imports |
+| `swift-macros.mts` | macros by name, and the module and type `#externalMacro` writes |
+| `swift-environment.mts` | the key paths of SwiftUI's environment |
+| `swift-facts.mts` | the shape of the record, and its text in a key |
+| `swift-manifest.mts` | the targets and the local packages a `Package.swift` writes, read as text |
+| `swift-modules-lookup.mts` | the module of a file, its files, and the module an import names |
+| `swift-types-lookup.mts` | the types of all records put together: extensions bound to their types, supertypes, aliases, members |
+| `swift-lookup.mts` | the file a written name leads to, in the order of the language, or why there is none |
+
+**How a name travels.** `declarations()` writes one key for each file, `file\t<record>`, which `SymbolTable.valuesOf` gives back with its file. `uses()` writes a `path` hint: the name as `specifier`, its form as `callForm`, and in `within` the types around it (`Card+Found`; in an extension `extension API.V2+Req`). `resolver.mts` hands `within` on, as it hands on `callForm`, and knows nothing of Swift. The Swift branch of `resolve-path.mts` takes the records out of the table and gives them to `swift-lookup.mts`, which sees neither the table nor a tree.
+
+**One index for a pass.** The lookup puts the records together when it is first asked, and again only after the table took a new declaration. Each question about a type and a name is answered once and kept. The module of a file is found once.
+
+**One owner or none.** The lookup answers with all the files a name may lead to. The branch in `resolve-path.mts` turns them into one file when one owner holds them all, as it does for a package of Java, and into `{ split }` when not. So `import Core` and a type with a declaration in each branch of an `#if` need no rule of their own.
+
+The path axis was taken over the symbol axis for one reason: the symbol axis would need the resolver to know Swift's modules, access and extensions, and `resolver-languages` lets no fourth language in. Nothing in the law has to be loosened for this design.
+
+### Types the law gains
+
+The law is not changed yet. The change that lands before the code gives it these three types, by pattern, so that another language that binds names needs nothing new:
+
+| Type | Files | Starts from | Rules | May use |
+|---|---|---|---|---|
+| `facts` | `extractors/*-facts.mts` | `settings` | `languages-apart`, `no-tree` | nothing |
+| `name-lookup` | `extractors/*-lookup.mts` | `path-resolver` | `languages-apart`, `no-tree` | `name-lookup`, `facts`, `settings`, `file-source`, `diagnostics` |
+| `settings`, which is there | also `extractors/*-manifest.mts` | | as today | as today |
+
+`reader` leaves the three patterns out of its paths and gains `facts` in its list. `path-dispatch` gains `name-lookup`. Neither reaches through them anything its own list refuses. The faults to plant: a reader that uses a lookup, a lookup that uses a reader or the symbol table, a record that uses anything, a manifest reader that takes a type of `web-tree-sitter`.
 
 ## The boundaries
 
@@ -100,6 +140,15 @@ These hold for the files of stylesheets and are not built yet:
 | Files named `css-` do not use files named `scss-`. The other direction is free. | Less, which takes the `css-` files, would bring Sass along. |
 | `style-project.mts` alone reads the configuration of a build tool for stylesheets, through `bundler-alias.mts`. | Two readers of one configuration would disagree. |
 | `embedded-views.mts` uses no extractor and no resolver. | HTML could not take it as it is. |
+
+These hold for the files of Swift and are not built yet:
+
+| Boundary | What breaks without it |
+|---|---|
+| Readers (`swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment`) use no lookup and no manifest. | What a file states would depend on the files around it, and a consumer's cache of it would be wrong. |
+| Lookups use no reader, no `web-tree-sitter` type and no symbol table. They get the records and a `FileSource`. | The order of lookup, the hardest part, could not be tested on records written by hand. |
+| `swift-manifest.mts` is given the text of a manifest and gives back what it writes. It looks for no file. | The same manifest would mean another thing on another machine. |
+| `swift-modules-lookup.mts` alone says which module a file is in. | Two answers to one question, as with two readers of one configuration. |
 
 Three older files cross the line between reader and resolver. `ruby.mts` uses `ruby-resolve.mts` and `rust.mts` uses `rust-resolve.mts`, for the names of keys. `csharp-resolve.mts` uses `csharp.mts`, whose keys it decodes. The law draws the line for every language and names these three files as they are.
 
