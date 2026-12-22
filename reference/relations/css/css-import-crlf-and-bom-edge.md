@@ -17,10 +17,9 @@ A byte order mark and CRLF line ends change nothing.
 ```
 
 ```css path=r/app/m.css
-﻿/* c */
-@import "../base/a.css";
+﻿@import "../base/a.css";
 ```
 
 ## Expect
 
-r/app/m.css:2 -> node:base
+r/app/m.css:1 -> node:base
