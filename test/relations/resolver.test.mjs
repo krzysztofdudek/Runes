@@ -1013,3 +1013,18 @@ describe('resolver.classifyUse — a simple Java name of java.lang leaves the re
     expect(r.classifyUse(group('String'), 'src/a/Use.java', 'java')).toEqual({ kind: 'resolved', owner: 'lang', resolvedFile: 'jdk/lang/String.java' });
   });
 });
+
+describe('a use written in a stylesheet', () => {
+  const files = listedFileView(['a.css', 'b.css'], () => '');
+  const resolver = makeResolver({ ownerIndex: { ownerOf: () => 'o' }, symbolTable: new SymbolTable(), resolvePathToFile: makeResolvePathToFile('/nowhere', undefined, undefined, { files }) });
+  const use = (callForm, language) => resolver.classifyUse([{ kind: 'path', specifier: 'b.css', callForm }], `a.${language}`, language);
+
+  it('that is computed is not followed', () => {
+    for (const language of ['css', 'scss']) expect(use('computed', language)).toEqual({ kind: 'absent', reason: 'unfollowed' });
+  });
+  it('of every other form is answered, with no file yet', () => {
+    for (const language of ['css', 'scss']) {
+      for (const form of ['style-import', 'style-from', 'url', 'url-string', 'style-tool', 'sass-use', 'sass-import']) expect(use(form, language)).toEqual({ kind: 'absent' });
+    }
+  });
+});

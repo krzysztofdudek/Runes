@@ -169,7 +169,7 @@ function resolveBare(spec, from, lookup, plain, deps, callForm, aliases) {
     return packages();
 }
 /** `@scope/name/sub/path` → ['@scope/name', './sub/path']; `name` → ['name', '.']. */
-function splitPackageSpecifier(spec) {
+export function splitPackageSpecifier(spec) {
     const segs = spec.split('/');
     const nameLen = spec.startsWith('@') ? 2 : 1;
     if (segs.length < nameLen || segs.slice(0, nameLen).some((s) => s === ''))
@@ -214,7 +214,7 @@ function entryFile(pkg, target, lookup, deps, missing, exact = false) {
     return undefined;
 }
 /** `exports` shorthand forms (a string, an array, a conditions object) mean the root subpath. */
-function normalizeExports(exportsField) {
+export function normalizeExports(exportsField) {
     if (typeof exportsField === 'string' || Array.isArray(exportsField))
         return { '.': exportsField };
     if (isRecord(exportsField)) {
@@ -375,7 +375,7 @@ function pickTarget(match, conditions, resolve) {
     return [...named][0] ?? undefined;
 }
 /** The entry of a subpath map `key` selects: the exact key, else the `*` pattern with the longest prefix, with what its `*` captured. */
-function matchSubpathKey(map, key) {
+export function matchSubpathKey(map, key) {
     if (!isRecord(map))
         return undefined;
     if (Object.hasOwn(map, key))
@@ -447,7 +447,7 @@ function collectTargets(value, captured) {
     return out;
 }
 /** tsconfig `paths` lookup: the exact key, else the `*` pattern with the longest prefix. */
-function matchPattern(map, spec) {
+export function matchPattern(map, spec) {
     if (Object.hasOwn(map, spec) && !spec.includes('*'))
         return map[spec];
     let best;
@@ -612,7 +612,7 @@ function withJson(extensions, addsJson) {
     return addsJson ? extensions.flatMap((e) => (e === '.js' ? [e, '.json'] : [e])) : extensions;
 }
 /** Join a repo-rel base dir and a relative path; undefined when the result escapes the repo. */
-function joinUnder(baseDir, rel) {
+export function joinUnder(baseDir, rel) {
     const joined = path.posix.normalize(path.posix.join(baseDir === '' ? '.' : baseDir, rel));
     if (joined === '..' || joined.startsWith('../') || path.posix.isAbsolute(joined))
         return undefined;
@@ -620,7 +620,7 @@ function joinUnder(baseDir, rel) {
 }
 /** Join a tsconfig path value onto its base directory. A leading '/' marks a value already
  *  anchored at the repository root (a rewritten `${configDir}`). */
-function joinConfigPath(baseDir, value) {
+export function joinConfigPath(baseDir, value) {
     return value.startsWith('/') ? joinUnder('', value.slice(1)) : joinUnder(baseDir, value);
 }
 /** A tsconfig directory option (`rootDir`, `outDir`, `declarationDir`) joined onto its base: a trailing slash names the same directory, and normalising keeps it, so it is dropped. */
