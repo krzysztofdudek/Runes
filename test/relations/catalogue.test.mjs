@@ -16,7 +16,7 @@ const PER_LANGUAGE = {
   css: 42,
   csharp: 320,
   go: 25,
-  html: 0,
+  html: 21,
   java: 76,
   javascript: 10,
   kotlin: 77,
@@ -25,7 +25,7 @@ const PER_LANGUAGE = {
   ruby: 38,
   rust: 207,
   scss: 64,
-  typescript: 187,
+  typescript: 192,
 };
 
 test('the catalogue holds these cases of each language', () => {

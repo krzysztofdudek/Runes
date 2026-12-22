@@ -1045,7 +1045,8 @@ describe('a use written in a page', () => {
   it('that is computed is not followed', () => {
     expect(use('computed')).toEqual({ kind: 'absent', reason: 'unfollowed' });
   });
-  it('of every other form is answered, with no file yet', () => {
-    for (const form of ['page', 'page-base', 'page-module']) expect(use(form)).toEqual({ kind: 'absent' });
+  it('names its file, and after a base it is not followed', () => {
+    for (const form of ['page', 'page-module']) expect(use(form)).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.js' });
+    expect(use('page-base')).toEqual({ kind: 'absent', reason: 'unfollowed' });
   });
 });
