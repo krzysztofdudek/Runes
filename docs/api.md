@@ -157,6 +157,8 @@ To tell these, `ResolverDeps.resolvePathToFile` may carry the method `explainMis
 
 **Angular components (from 1.3.0).** The TypeScript extractor gives a use for `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of a `@Component(…)` decorator of a class, written from the folder of the component, with `./` added where the source leaves it out. The hint carries the call form `'new-url'`, so it resolves as the address of a `new URL` does (above): only the file it names is an edge. A template or a stylesheet that is not there answers `absent` with the reason `unfollowed`, and so does an address that starts with `/`. A broken `new URL` gives the same answer, and nothing in the hint tells the two apart: a consumer that needs to know reads the line of the use. The decorator counts by its name, whatever package it comes from. A consumer's graph can show new edges from a component to its template and its stylesheets.
 
+**Shell scripts (not built yet).** `extractorForLanguage('bash')` and `extractorForLanguage('zsh')` give one extractor, so a consumer's graph gets edges from a script to the scripts and programs it loads and runs, in any language. A path counts when exactly one file of the project fits it; several files answer `ambiguous`, none `unfollowed`. The rules are in [languages/shell.md](languages/shell.md). `callForm` gains the values `'script-file'`, `'script-root'`, `'script-process'` and `'script-part'`, and `'computed'` serves scripts too. A use can carry two candidates. Without a `FileView` the first such path reads every folder of the project from the disk, `.git` and `node_modules` left out.
+
 ## `@chrisdudek/runes/ast`
 
 `walk` and `closest` over syntax nodes, the parse cache, and the parser host over an injected `web-tree-sitter` runtime.
@@ -198,6 +200,8 @@ The grammar manifest and its recipe (`buildGrammars`, `verifyGrammarFiles`, `loa
 **CSS and SCSS in the language table.** `LANGUAGES` gains `css` and `scss`, so `getLanguageForExtension('.css')`, which answered `null`, answers `'css'`, and the manifest pins two grammars for them. A consumer that ships its own list of grammars adds both before it reads stylesheets ([languages/stylesheets.md](languages/stylesheets.md), "What a consumer does").
 
 **HTML in the language table.** `LANGUAGES` gains `html` with the endings `.html` and `.htm`, so `getLanguageForExtension('.html')`, which answered `null`, answers `'html'`, and the manifest pins 26 grammars. Its trees must be read from the start: `parser.parse(text, oldTree)` throws with this grammar ([languages/html.md](languages/html.md)).
+
+**Shell scripts in the language table (not built yet).** `LANGUAGES` gains `bash` and `zsh`, which share the grammar file `tree-sitter-bash.wasm`, so `getLanguageForExtension('.sh')`, which answered `null`, answers `'bash'`. The pin `bash` moves from `tree-sitter-bash` 0.25.1 to `@willbooster/tree-sitter-bash` 2.1.9: a consumer that reads these trees already meets other node names ([languages/shell.md](languages/shell.md), "What a rule meets in the tree"). The option `only` of `buildGrammars` and `verifyGrammarFiles`, and `languages` of `checkRuntimePins`, take any id of the language table: `zsh`, which has no pin of its own name, stands for the pin of its grammar file.
 
 | Export | Kind | Consumers |
 |---|---|---|
