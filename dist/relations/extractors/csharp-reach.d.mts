@@ -1,4 +1,4 @@
-import { type FileView } from '../file-view.mjs';
+import type { FileSource } from '../file-view.mjs';
 /**
  * C# REACHABILITY: which projects the code of one project can see.
  *
@@ -31,9 +31,5 @@ export interface Reachability {
     /** Whether `fromFile` may see the internal declarations of `targetFile`: the two share a compilation, or a compilation of the target that the caller's project reaches names the caller's assembly as a friend (`InternalsVisibleTo`). True whenever the graph cannot say. A resolver given a `Reachability` without it reads no declaration as internal. */
     internalsVisible?(fromFile: string, targetFile: string): boolean;
 }
-/**
- * The reference graph of the C# projects of a repository, as a predicate the resolver asks. `projectRoot` is the repository root the repo-relative `csFiles` are relative to; `options.files`, when given, is the view the project files are found and read through (see `FileView`): a project file the view does not list does not exist; without it the disk under `projectRoot` is read. A file not in `csFiles`, or under no project file, has no project facts, and a pair with such a file is `unknown`. Deterministic: the answer depends only on the files read.
- */
-export declare function buildCsharpReachability(projectRoot: string, csFiles: Iterable<string>, options?: {
-    files?: FileView;
-}): Reachability;
+/** The reference graph, from the project files `source` holds. */
+export declare function csharpReachabilityFrom(source: FileSource, csFiles: Iterable<string>): Reachability;

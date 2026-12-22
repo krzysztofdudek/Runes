@@ -149,7 +149,7 @@ export function makeResolvePathToFile(
   // TS/JS: a candidate is a FILE (a directory named like `./x.config` is never a module), and
   // non-relative specifiers read tsconfig `paths`/`baseUrl` and in-repo package.json files.
   const isFile = (repoRelPosix: string): boolean => probe.isFile(repoRelPosix);
-  const tsDeps = makeTsResolveDeps(projectRoot, isExcluded, plain, report);
+  const tsDeps = makeTsResolveDeps(plain, isExcluded, report);
   const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: 'require' | 'import' | 'esm' | undefined = undefined): string | undefined => {
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
       return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm);
