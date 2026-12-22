@@ -68,7 +68,7 @@ export type CsharpArgType = string | {
 /** How a stylesheet writes an address, which decides who resolves it. `url-string` is an asset named by a string (`image-set("a.png" 1x)`, `src("a.png")`): it names a file as `url` does, but no tool moves it out of a Sass partial. `computed` is an address the sheet alone cannot settle. */
 export type StyleCallForm = 'style-import' | 'style-from' | 'url' | 'url-string' | 'style-tool' | 'sass-use' | 'sass-import' | 'computed';
 /** Every form a `path` hint may name. */
-export type PathCallForm = 'require' | 'import' | 'esm' | 'page' | 'page-base' | 'page-module' | StyleCallForm;
+export type PathCallForm = 'require' | 'import' | 'esm' | 'new-url' | 'page' | 'page-base' | 'page-module' | StyleCallForm;
 /** One address of a stylesheet, as a resolver is asked about it. */
 export interface StyleUse {
     specifier: string;

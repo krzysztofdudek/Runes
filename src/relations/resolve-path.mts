@@ -258,7 +258,7 @@ export function makeResolvePathToFile(
   };
   // Why a path bound no file, for the resolver's `classifyUse`: asked only after the function above answered undefined for the same arguments.
   const explainMiss = (specifier: string, fromFile: string, language: string, _isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm): 'outside' | 'unfollowed' | { split: string[] } | undefined => {
-    if (language === 'typescript' || language === 'tsx' || language === 'javascript') return explainTsMiss(specifier, fromFile, tsDeps);
+    if (language === 'typescript' || language === 'tsx' || language === 'javascript') return explainTsMiss(specifier, fromFile, tsDeps, callForm as TsCallForm | undefined);
     if (language === 'css' || language === 'scss') {
       const answer = styleAnswer(specifier, fromFile, language, callForm as StyleCallForm);
       return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
