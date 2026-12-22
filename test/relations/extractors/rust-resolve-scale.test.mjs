@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeResolvePathToFile, SymbolTable, listedFileView } from '@chrisdudek/runes/relations';
-import { assertCpuRatio, cheapest, cpu, SMALL } from '../../helpers/work.mjs';
+import { assertLinear, cpu, SMALL } from '../../helpers/work.mjs';
 
 const FILES = 16_000;
 const PER_DIR = 100;
@@ -55,8 +55,6 @@ const timed = (count) => {
 
 describe('the Rust questions of a pass grow linearly with the package', () => {
   it(`a package of ${FILES} Rust files is resolved in work linear in its files`, async () => {
-    const small = await cheapest(() => timed(FILES * SMALL));
-    const full = await cheapest(() => timed(FILES));
-    assertCpuRatio(small, full);
+    await assertLinear(() => timed(FILES * SMALL), () => timed(FILES));
   });
 });

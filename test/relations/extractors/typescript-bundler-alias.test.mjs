@@ -2,7 +2,7 @@
 import v8 from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from '../../helpers/expect.mjs';
-import { assertCpuRatio, cheapest, cpu, SMALL } from '../../helpers/work.mjs';
+import { assertCpuRatio, assertLinear, cheapest, cpu, SMALL } from '../../helpers/work.mjs';
 import { makeResolver, makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
 import { readBundlerAliases, applyBundlerAliases, combineAliasAnswers } from '../../helpers/internal/relations.mjs';
 
@@ -439,27 +439,23 @@ describe('makeResolvePathToFile — a later member the reader cannot read gives 
   });
   // The reader of aliases works on text and tables of its own, so nothing of it can be counted: each guard compares the processor time of two sizes.
   it('a configuration of 20000 configuration objects inside 100000 brackets is read in linear time', async () => {
-    const timed = (scale) => cheapest(() => {
+    const timed = (scale) => () => {
       const configs = Array.from({ length: 20000 * scale }, () => "{ resolve: { alias: { a: '/x' } } }").join(',');
       const r = resolverWith(`const c = ${'('.repeat(100000 * scale)}[${configs}]${')'.repeat(100000 * scale)};\nexport default c;`);
       return cpu(() => r.explainMiss('@first/x', 'app/a.ts', 'typescript'));
-    });
-    const small = await timed(SMALL);
-    const full = await timed(1);
+    };
+    const full = await assertLinear(timed(SMALL), timed(1));
     expect(full.value).toBe('unfollowed');
-    assertCpuRatio(small, full);
   });
   it('a specifier of 5000 segments under 64 alias lists costs a bounded time', async () => {
     const lists = Array.from({ length: 64 }, (_, k) => `{ resolve: { alias: { k${k}: '/src', 'a/a': '/src' } } }`).join(',');
-    const timed = (segments) => cheapest(() => {
+    const timed = (segments) => () => {
       const r = resolverWith(`module.exports = [${lists}];`, 'webpack.config.js');
       r('@first/x', 'app/a.js', 'javascript');
       return cpu(() => Array.from({ length: 4 }, (_, k) => r(`${'a/'.repeat(segments)}x${k}`, 'app/a.js', 'javascript')));
-    });
-    const small = await timed(5000 * SMALL);
-    const full = await timed(5000);
+    };
+    const full = await assertLinear(timed(5000 * SMALL), timed(5000));
     expect(full.value).toEqual([undefined, undefined, undefined, undefined]);
-    assertCpuRatio(small, full);
   });
   it('a configuration of 131072 alias lists, or one list of 131072 keys, costs each import a bounded time', async () => {
     const shapes = [

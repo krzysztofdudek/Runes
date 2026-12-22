@@ -25,8 +25,10 @@ export async function cheapest(run, reads = 2) {
   return best;
 }
 
+const within = (small, full, max) => full.ms < max * Math.max(small.ms, FLOOR_MS);
+
 export function assertCpuRatio(small, full, max = MAX_CPU_RATIO) {
-  assert.ok(full.ms < max * Math.max(small.ms, FLOOR_MS), `the small input took ${Math.round(small.ms)} ms of processor time, the full one ${Math.round(full.ms)} ms: over ${max} times`);
+  assert.ok(within(small, full, max), `the small input took ${Math.round(small.ms)} ms of processor time, the full one ${Math.round(full.ms)} ms: over ${max} times`);
 }
 
 // Tree-sitter keeps neither a child index nor a parent pointer: `child(i)` steps over the i children before, and `parent` and the siblings search past everything before the node, taken here as its offset in the source.
@@ -67,4 +69,20 @@ export function withinTreeSteps(node, budget, fn) {
   } finally {
     for (const [name, own] of saved) Object.defineProperty(proto, name, own);
   }
+}
+
+// How many more times both sizes are read before a ratio over the limit stands. A burst of load during one read can reach it; the square is over it every time.
+const RETRIES = 3;
+const cheaper = (a, b) => (b.ms < a.ms ? b : a);
+
+/** `assertCpuRatio` over the cheapest reads of the small input and of the full one, giving the full read. The full read is eight times the work, so it is read once, and both sizes are read again, in turn, only while the cheapest reads so far are over the limit. */
+export async function assertLinear(runSmall, runFull, max = MAX_CPU_RATIO) {
+  let small = await cheapest(runSmall);
+  let full = await runFull();
+  for (let i = 0; i < RETRIES && !within(small, full, max); i++) {
+    small = cheaper(small, await runSmall());
+    full = cheaper(full, await runFull());
+  }
+  assertCpuRatio(small, full, max);
+  return full;
 }

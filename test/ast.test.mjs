@@ -6,7 +6,7 @@ import { createRequire } from 'node:module';
 import path from 'node:path';
 import * as TreeSitter from 'web-tree-sitter';
 import { createParserHost, fileSha256, walk, closest, destroyParseCache } from '@chrisdudek/runes/ast';
-import { assertCpuRatio, cheapest, cpu, SMALL, withinTreeSteps } from './helpers/work.mjs';
+import { assertLinear, cpu, SMALL, withinTreeSteps } from './helpers/work.mjs';
 import { kotlinExtractor } from './helpers/internal/relations.mjs';
 import { kotlinView } from './helpers/internal/relations.mjs';
 import { GRAMMAR_DIR, host } from './helpers/tree-sitter.mjs';
@@ -151,10 +151,8 @@ describe('walk and closest', () => {
       return { ms, children: root.childCount };
     });
     const lines = 140_000;
-    const small = await cheapest(() => read(lines * SMALL));
-    const full = await cheapest(() => read(lines));
+    const full = await assertLinear(() => read(lines * SMALL), () => read(lines));
     assert.ok(full.children >= 200_000, `the root has ${full.children} children`);
-    assertCpuRatio(small, full);
   });
 });
 

@@ -1,7 +1,7 @@
 // Moved from Yggdrasil source/cli/tests/unit/relations/extractors/rust.test.ts (vitest) to node:test; the assertions are unchanged.
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertCpuRatio, cheapest, cpu, SMALL } from '../../helpers/work.mjs';
+import { assertLinear, cpu, SMALL } from '../../helpers/work.mjs';
 import { rustExtractor } from '../../helpers/internal/relations.mjs';
 
 const run = (code) => runExtractor(rustExtractor, 'rust', '.rs', code);
@@ -592,10 +592,8 @@ describe('rust extractor — a file of 16 000 nested blocks is read in time line
     return out;
   };
   const readsLinearly = async (line) => {
-    const small = await cheapest(() => timed(nested(DEPTH * SMALL, line)));
-    const full = await cheapest(() => timed(nested(DEPTH, line)));
-    assertCpuRatio(small, full);
-    return full.uses;
+    const [small, full] = [nested(DEPTH * SMALL, line), nested(DEPTH, line)];
+    return (await assertLinear(() => timed(small), () => timed(full))).uses;
   };
 
   it('with a use declaration in each block', async () => {

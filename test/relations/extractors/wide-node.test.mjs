@@ -3,7 +3,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
 import * as relations from '../../helpers/internal/relations.mjs';
-import { assertCpuRatio, cheapest, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 
 const SIZE = 388_000;
 // Room for a hundred parent reads at the end of a file, or a few passes over every child; a quadratic read takes thousands of times the file's length.
@@ -24,10 +24,8 @@ const timed = async (extractor, filePath, language, code) => {
 
 // `make(scale)` builds the input at `scale` times its full size; the result is that of the full read.
 const readsLinearly = async (extractor, filePath, language, make) => {
-  const small = await cheapest(() => timed(extractor, filePath, language, make(SMALL)));
-  const full = await cheapest(() => timed(extractor, filePath, language, make(1)));
-  assertCpuRatio(small, full);
-  return full;
+  const [small, full] = [make(SMALL), make(1)];
+  return assertLinear(() => timed(extractor, filePath, language, small), () => timed(extractor, filePath, language, full));
 };
 
 describe('a node with very many children is read in time linear in their number', () => {

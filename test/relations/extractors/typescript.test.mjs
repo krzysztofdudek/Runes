@@ -1,7 +1,7 @@
 // Moved from Yggdrasil source/cli/tests/unit/relations/extractors/typescript.test.ts (vitest) to node:test; the assertions are unchanged.
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertCpuRatio, cheapest, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 import { sfcScriptView } from '@chrisdudek/runes/relations';
 import { typescriptExtractor } from '../../helpers/internal/relations.mjs';
 
@@ -570,10 +570,8 @@ describe('typescript extractor — about 1 MB of source is read in linear time (
   };
   // `make(size)` builds about `size` characters; the result is that of the full read.
   const readsLinearly = async (make) => {
-    const small = await cheapest(() => timed(make(MB * SMALL).code));
-    const built = make(MB);
-    const full = await cheapest(() => timed(built.code));
-    assertCpuRatio(small, full);
+    const [small, built] = [make(MB * SMALL), make(MB)];
+    const full = await assertLinear(() => timed(small.code), () => timed(built.code));
     return { ...built, ...full };
   };
 
@@ -610,11 +608,8 @@ describe('sfcScriptView — a component of about 1 MB is read in linear time', (
   const MB = 1024 * 1024;
   // The reader works on the text alone, so nothing of it can be counted: the processor time of about 1 MB is held to a multiple of that of an eighth of it. The result is that of the full read.
   const readsLinearly = async (file, make) => {
-    const timed = (size) => { const code = make(size); return cheapest(() => cpu(() => sfcScriptView(file, code))); };
-    const small = await timed(MB * SMALL);
-    const full = await timed(MB);
-    assertCpuRatio(small, full);
-    return full.value;
+    const timed = (code) => () => cpu(() => sfcScriptView(file, code));
+    return (await assertLinear(timed(make(MB * SMALL)), timed(make(MB)))).value;
   };
 
   it('a comment that never closes, repeated, leaves the script after them read', async () => {
