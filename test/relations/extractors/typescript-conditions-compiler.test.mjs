@@ -4,7 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync, symlinkSync } 
 import os from 'node:os';
 import path from 'node:path';
 import ts from 'typescript6';
-import { resolveTsPath, makeTsResolveDeps, typescriptExtractor } from '../../helpers/internal/relations.mjs';
+import { diskFileView, resolveTsPath, makeTsResolveDeps, typescriptExtractor } from '../../helpers/internal/relations.mjs';
 import { runExtractor } from '../../helpers/tree-sitter.mjs';
 
 const roots = [];
@@ -173,7 +173,7 @@ async function runesTarget(root, ext, code, setting) {
       return false;
     }
   };
-  const target = hint === undefined ? undefined : resolveTsPath(hint.specifier, `app/use.${ext}`, isFile, makeTsResolveDeps(root), hint.callForm);
+  const target = hint === undefined ? undefined : resolveTsPath(hint.specifier, `app/use.${ext}`, isFile, makeTsResolveDeps(diskFileView(root, false)), hint.callForm);
   return target === undefined ? undefined : path.basename(target);
 }
 
@@ -238,7 +238,7 @@ async function runesTargetThroughConfig(root, ext, code, seesPreset) {
       return false;
     }
   };
-  const deps = makeTsResolveDeps(root, seesPreset ? undefined : (p) => p.includes('node_modules/@preset/'));
+  const deps = makeTsResolveDeps(diskFileView(root, false), seesPreset ? undefined : (p) => p.includes('node_modules/@preset/'));
   const target = hint === undefined ? undefined : resolveTsPath(hint.specifier, `app/use.${ext}`, isFile, deps, hint.callForm);
   return target === undefined ? undefined : path.basename(target);
 }

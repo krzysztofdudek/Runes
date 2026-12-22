@@ -4,6 +4,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync } from 'node:fs
 import os from 'node:os';
 import path from 'node:path';
 import {
+  diskFileView,
   resolveTsPath, makeTsResolveDeps, parseJsonc,
 } from '../../helpers/internal/relations.mjs';
 import { makeResolvePathToFile, listedFileView } from '@chrisdudek/runes/relations';
@@ -85,7 +86,7 @@ function project(files, isExcluded) {
       return false;
     }
   };
-  const deps = makeTsResolveDeps(root, isExcluded);
+  const deps = makeTsResolveDeps(diskFileView(root, false), isExcluded);
   return (spec, from, callForm) => resolveTsPath(spec, from, isFile, deps, callForm);
 }
 
@@ -1185,7 +1186,7 @@ describe('resolveTsPath — workspace membership', () => {
     const cfg = (name) => JSON.stringify({ compilerOptions: { paths: { [`marker/${name}`]: ['./x'] } } });
     const inherited = (ext, files, leaf = 'tsconfig.json') => {
       const root = materialize({ ...files, [leaf]: JSON.stringify({ extends: ext }) });
-      const config = makeTsResolveDeps(root).tsconfigFor(path.posix.join(path.posix.dirname(leaf), 'x.ts'));
+      const config = makeTsResolveDeps(diskFileView(root, false)).tsconfigFor(path.posix.join(path.posix.dirname(leaf), 'x.ts'));
       return config === 'unknown' ? 'unknown' : Object.keys(config?.paths?.map ?? {}).join(',') || 'none';
     };
     const nm = (exportsField, files, extra = {}) => ({
@@ -1752,7 +1753,7 @@ describe('resolveTsPath — a relative import reads the tsconfig of its file', (
     const asked = [];
     const source = { ...view, read: (p) => (asked.push(`read ${p}`), view.read(p)), list: (p) => (asked.push(`list ${p}`), view.list(p)) };
     const said = [];
-    const deps = makeTsResolveDeps('/absent', undefined, source, (code, file) => said.push(file));
+    const deps = makeTsResolveDeps(source, undefined, (code, file) => said.push(file));
     for (const dir of ['a', 'b', 'c']) expect(resolveTsPath('./y', `${dir}/x.ts`, view.isFile, deps)).toBe(`${dir}/y.ts`);
     expect(said).toEqual([]);
     for (const dir of ['a', 'b', 'c']) resolveTsPath('cfg', `${dir}/x.ts`, view.isFile, deps);

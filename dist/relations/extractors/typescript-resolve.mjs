@@ -1,6 +1,5 @@
 import path from 'node:path';
 import { isBuiltin } from 'node:module';
-import { diskFileView } from '../file-view.mjs';
 import { failureOffset, lineColumnAt, reportUnreadable, PACKAGE_ENTRY_MISSING } from '../diagnostics.mjs';
 import { satisfiesRange } from './semver-range.mjs';
 import { typeScriptSatisfies } from './typescript-version-range.mjs';
@@ -951,12 +950,11 @@ function pnpmWorkspacePackages(text) {
     return globs;
 }
 /**
- * Build the {@link TsResolveDeps} for the files of one source: `source` when given (a caller's view), else the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
+ * Build the {@link TsResolveDeps} for the files of one source, a caller's view or the disk under the project root. Each tsconfig, package.json and directory lookup is cached for the life of the returned object, which one relation pass owns. The in-repo package index is built on the first bare specifier that reaches package lookup: one walk of the repository that skips `node_modules` (where a workspace package's own symlink lives), dot-directories and any path `isExcluded` names. An excluded tsconfig, jsconfig or package.json is never read: it acts as though it does not exist.
  */
-export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
-    const direct = source ?? diskFileView(projectRoot, false);
+export function makeTsResolveDeps(source, isExcluded, report) {
     // With a report there are two sets of caches, this one and that of `quietTsconfigFor`: what one has read or listed the other takes from here.
-    const files = report === undefined ? direct : readOnce(direct);
+    const files = report === undefined ? source : readOnce(source);
     const jsonCache = new Map();
     const readJson = (repoRel) => {
         if (jsonCache.has(repoRel))
@@ -1723,7 +1721,7 @@ export function makeTsResolveDeps(projectRoot, isExcluded, source, report) {
         report(PACKAGE_ENTRY_MISSING, manifest, `${manifest} names ${target}, which is not in the repository, and ${why}; an import that resolves to this entry binds nothing`);
     };
     let quiet;
-    const quietTsconfigFor = (fromFile) => report === undefined ? tsconfigFor(fromFile) : (quiet ??= makeTsResolveDeps(projectRoot, isExcluded, files)).tsconfigFor(fromFile);
+    const quietTsconfigFor = (fromFile) => report === undefined ? tsconfigFor(fromFile) : (quiet ??= makeTsResolveDeps(files, isExcluded)).tsconfigFor(fromFile);
     return {
         tsconfigFor,
         quietTsconfigFor,

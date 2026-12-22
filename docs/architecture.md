@@ -84,6 +84,7 @@ What must not reach what, and what breaks when it does. The law in `.lawcheck/` 
 | `src/grammars/` uses no other part. `src/ast/` uses `src/grammars/` alone, without the recipe. Both take the version from `src/version.mts`. | A consumer that vendors `dist/grammars` would have to take the rest with it. |
 | `src/relations/`, `src/ast/` and `src/grammars/` never use `src/cli/`, `src/mcp/`, `src/testkit/` or `src/fs/`, nor the other way round. The exception is `src/testkit/runtime/`, which reads the grammar manifest. | The same, for each subpath. |
 | Under `src/relations/`, `node:fs` is imported by `file-view.mts` and `exact-case.mts` alone. | A resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine. |
+| A file in `extractors/` does not name `diskFileView`. The disk is the default of the public functions, in `index.mts` and `resolve-path.mts`. | A resolver whose caller forgets the files reads the disk without a word, and the view the consumer chose does not hold. |
 | A network call stands in `src/grammars/build.mts` alone. A child process starts there and in `src/mcp/`, `src/testkit/` and `src/fs/`. | Runes promises no network and no program at run time of its readers. |
 | No file imports `web-tree-sitter` as a value. | Trees and parsers would come from two copies of the runtime. |
 | A file of `src/` imports no other package. | A consumer installs nothing beside Runes. The import would work here, where the development dependencies are, and fail there. |
@@ -160,7 +161,7 @@ A list of types says which part uses which. These rules hold what a list cannot 
 |---|---|---|---|
 | `known-part` | a file belongs to a type of its own, and not only to one that gathers others | `source`, `relations` | a file of no known kind has no list, so it may use anything |
 | `built-ins-only` | a file loads Node's own modules and files of the repository, and `web-tree-sitter` only by `import type` | `source`, `grammar-build`, `vendor-tool` | a consumer installs nothing beside Runes, so another package is missing there |
-| `no-disk` | no file loads `node:fs`, in any form of loading, or uses `createRequire`, which looks for packages on the disk | `relations` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
+| `no-disk` | no file loads `node:fs`, in any form of loading, or uses `createRequire`, which looks for packages on the disk; no file of `extractors/` names `diskFileView`, so what a resolver reads is a required argument of it | `relations` | a resolver that reads the disk by itself sees build output, and the same commit gives other edges on another machine |
 | `no-network` | no file loads a network module or names `fetch` or `WebSocket`, called or handed on | `source` | the promise in the README, no network at run time |
 | `no-program` | no file loads `node:child_process` or `node:cluster` | `version`, `grammars`, `grammars-index`, `ast`, `file-source`, `relations`, `cli` | reading code would start a program on the consumer's machine |
 | `no-tree` | no import of `web-tree-sitter`, a type included | `path-resolver`, `name-binder`, `settings`, `style-resolver`, `style-package`, `style-project` | an answer about a path could not be tested without a parser |
@@ -176,6 +177,5 @@ What the law does not hold:
 
 - That an extractor takes only the type of `symbol-table.mts`. A list does not tell a type from a value.
 - A module or a file named by a variable, and `fetch` unpacked from `globalThis`. Both are seen in review.
-- That a resolver takes its files from its caller. `typescript-resolve.mts`, `csharp-project.mts` and `csharp-reach.mts` make a view of the disk with `diskFileView` when the caller gives none, and the law does not stop another file from doing the same.
 - That a stylesheet's resolver leaves a build tool's configuration to `style-project.mts`. The law keeps `settings` from it, and cannot see it read the file through its `FileSource`.
 - That a file does what its type says. `lawcheck explain` prints the sentence, and a person or an agent reads it.

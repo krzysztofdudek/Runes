@@ -18,6 +18,7 @@ export * from '../../../dist/relations/extractors/semver-range.mjs';
 export * from '../../../dist/relations/resolver.mjs';
 export * from '../../../dist/relations/resolve-path.mjs';
 export * from '../../../dist/relations/exact-case.mjs';
+export { diskFileView } from '../../../dist/relations/file-view.mjs';
 export * from '../../../dist/relations/diagnostics.mjs';
 export * from '../../../dist/relations/repo-layout.mjs';
 export * from '../../../dist/relations/extractors/typescript.mjs';
