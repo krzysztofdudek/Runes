@@ -6,7 +6,7 @@ Shared code for the Yggdrasil tool family.
 
 Status: 1.2.0, a minor release after 1.1.0. 1.0.0 was the first release for npm (the 0.1.x tags were for vendoring only, and 1.0.1 was never published). Every subpath carries code: the relation extractors, the parser host and the grammar recipe moved in from Yggdrasil with the relation catalogue (1075 cases today) and their unit tests, and the command table, the MCP adapter, the test kit and the skill fragments. What 1.x keeps stable is in [docs/api.md](docs/api.md): only what a family tool imports today, so the file-system code and most of the CLI code ship as internal modules (below).
 
-**The stable API.** [docs/api.md](docs/api.md) lists every name the six subpaths export, which family tool imports it, and what semver 1.x promises and does not; a test holds that page and the exports together.
+**The stable API.** [docs/api.md](docs/api.md) lists every name the six subpaths export, which family tool imports it, and what semver 1.x promises and does not; a test holds that page and the exports together. [docs/architecture.md](docs/architecture.md) says what each kind of file is for and where a new language goes, and `docs/languages/` holds the rules of a language a consumer has to know.
 
 ## What goes in: the entry rule
 
