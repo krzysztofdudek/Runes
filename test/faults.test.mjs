@@ -118,11 +118,13 @@ test('a round names each fault no test notices, catches one that never ends and 
   assert.deepEqual(files(), before);
   assert.deepEqual(left(), [], 'nothing is left behind');
   assert.match(r.stdout, /left out, since it reaches none of them: test\/red\.test\.mjs/);
-  const survived = faultLines(r.stdout).map((l) => l.split('  |  ')[0]);
+  const [unnoticed, overLimit] = r.stdout.split('Caught by the limit of time or memory alone:');
+  assert.deepEqual(faultLines(overLimit).map((l) => l.split('  |  ')[0]), ['src/grade.mts:8  always false'], r.stdout);
+  const survived = faultLines(unnoticed).map((l) => l.split('  |  ')[0]);
   const has = (l) => survived.includes(l);
   assert.ok(has('src/grade.mts:8  >= for >'), r.stdout);
   assert.ok(has('src/grade.mts:10  without && n < 900'), r.stdout);
-  assert.ok(faultLines(r.stdout).some((l) => l.startsWith('src/grade.mts:12  always true') && l.endsWith('(no test gets there)')), r.stdout);
+  assert.ok(faultLines(unnoticed).some((l) => l.startsWith('src/grade.mts:12  always true') && l.endsWith('(no test gets there)')), r.stdout);
   const planted = plantFaults(ts, 'src/grade.mts', before[0], new Set(before[0].split('\n').map((_, i) => i + 1))).faults.map((f) => `${f.file}:${f.line}  ${f.change}`);
   for (const caught of ['src/grade.mts:3  > for >=', 'src/grade.mts:3  always true', 'src/grade.mts:8  always false', 'src/grade.mts:10  without n > 500 &&']) {
     assert.ok(planted.includes(caught), caught);

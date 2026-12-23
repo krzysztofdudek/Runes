@@ -323,8 +323,11 @@ async function round() {
   const survivors = mine.filter((f) => !caught.has(f.id));
   if (survivors.length > 0) console.log('\nNo test notices:');
   for (const f of survivors) console.log(`${label(f)}${reaching.get(f.id).length === 0 ? '  (no test gets there)' : ''}`);
-  const late = [...caught.values()].filter((c) => c.late).length;
-  console.log(`\n${mine.length} faults, ${caught.size} caught${late > 0 ? ` (${late} over the limit of time or memory)` : ''}, ${survivors.length} survived, ${seconds(from)}`);
+  // Without this limit such a fault may only make the suite slow, so a person sees which ones it caught.
+  const slow = mine.filter((f) => caught.get(f.id)?.late);
+  if (slow.length > 0) console.log('\nCaught by the limit of time or memory alone:');
+  for (const f of slow) console.log(label(f));
+  console.log(`\n${mine.length} faults, ${caught.size} caught${slow.length > 0 ? ` (${slow.length} over the limit of time or memory)` : ''}, ${survivors.length} survived, ${seconds(from)}`);
   return options.strict && survivors.length > 0 ? 1 : 0;
 }
 
