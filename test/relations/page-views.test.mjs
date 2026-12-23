@@ -74,12 +74,30 @@ test('the references of a style attribute are read, and each address keeps its p
 
 test('a style attribute that a browser would not read as written, or that would take the next with it, is left out', () => {
   const next = '<p style="b:url(y)">';
-  for (const value of ['a:url(x&copy;.png)', "a:'x", 'a:url(x', 'a:url(x) /*', 'a:url(x)}', '{a:url(x)}', '@import "x.css"; a:url(x)', 'w:{{w}}px;a:url(x)', 'a:url(x))', 'a:url(x\\']) {
+  for (const value of ['a:url(x&copy;.png)', "a:'x", 'a:url(x', 'a:url(x) /*', 'a:url(x)}', '{a:url(x)}', '@import "x.css"; a:url(x)', 'a:url(x))', 'a:url(x\\', 'a:url(x) /*/', 'a:url(x) */', 'a:url(x)[', 'a:url(x)([)]', 'a:url(x/*b*/c)', 'a:url({{b}}/x)', "a:url('{{b}}/x')", 'w:{{w;a:url(x)', 'w:${w};a:url(x)', 'a:url(x) /* {{b}} */']) {
     const all = views(`<p style="${value.replaceAll('"', '&quot;')}">${next}`);
     assert.deepEqual(all.map(lines), [['1|a{b:url(y)}']], value);
   }
   assert.equal(views('<p style="a:\';\'; b:url(x) /* ) */">').length, 1);
   assert.deepEqual(views('<p style="a:url(x)" style="a:url(z)">').map(lines), [['1|a{a:url(x)}']]);
+});
+
+test('a comment or braces of a template between the values of a style attribute read as spaces', () => {
+  for (const [value, expected] of [
+    ['width:{{w}}px; background:url(x.png)', 'width:     px; background:url(x.png)'],
+    ['{% if a %}b:url(x.png){% endif %}', '          b:url(x.png)           '],
+    ['{# a:url(y) #}b:url(x.png);{{ c }}', '              b:url(x.png);       '],
+    ['a:url(x@2x.png)', 'a:url(x@2x.png)'],
+    ['a:url(x[1].png) [b]', 'a:url(x[1].png) [b]'],
+    ['a:url(x) /*/ */', 'a:url(x) /*/ */'],
+  ]) assert.equal(views(`<p style="${value}">`)[0]?.content, `        a{${expected}} `, value);
+  assert.deepEqual(views('<p style="a:{{\nw\n}};b:url(x)">').map(lines), [['1|a{a:', '3|;b:url(x)}']]);
+});
+
+test('a style attribute inside a comment or the braces of a template is none, and the next one counts', () => {
+  assert.deepEqual(views('<p {# style="a:url(x)" #}>'), []);
+  assert.deepEqual(views('<p {# style="a:url(x)" #} style="b:url(y)" style="c:url(z)">').map(lines), [['1|a{b:url(y)}']]);
+  assert.deepEqual(views('<p {{ a }} style=b:url(y)>').map(lines), [['1|a{b:url(y)}']]);
 });
 
 const SCRIPTS = {
@@ -107,10 +125,12 @@ test('the elements of a page are found as a tokenizer finds them', () => {
     [`<script>var a="</script><script>j1</script>`, ['j1']], [`<script>j1;"</scripting>";j2</script>`, ['j1', 'j2']], [`<script>j1</script/><script>j2</script>`, ['j1', 'j2']], [`<script>j1</script a="b>c"><script>j2</script>`, ['j1', 'j2']],
     [`<script><!--\n'</script>';<script>j2</script>`, ['j2']], [`<script><!--\n'<script></script>';j1\n--></script>`, ['j1']], [`<script><!--\n'<script>'\n</script><script>j2</script>-->`, []], [`<script><!-->'<script>';j1</script><script>j2</script>`, ['j1', 'j2']], [`<script><!--\n'<script>' -->\nj1</script><script>j2</script>`, ['j1', 'j2']],
     [`<style>/* </style> */s1</style>`, []], [`<style><!--<script>--></style>${S}`, ['j1']],
-    [`<script>j1`, []], [`<style>s1`, ['s1']], [`<script a="x`, []], [`<script>j1</script`, []], [`<style>s1</style `, ['s1']],
+    [`<script>j1`, []], [`<style>s1`, ['s1']], [`<script a="x`, []], [`<script>j1</script`, []], [`<script>j1</script `, []], [`<script>j1</script a="`, []], [`<style>s1</style `, ['s1']],
     [`<template>${S}<style>s1</style></template><script>j2</script>`, ['s1', 'j2']], [`<template><template></template>${S}</template>`, []], [`<noscript>${S}<style>s1</style></noscript><script>j2</script>`, ['s1', 'j2']],
     [`<svg>${S}</svg>`, ['j1']], [`<svg><script src="x.js">j1</script></svg>`, ['j1']], [`<svg><script href="x.js">j1</script></svg>`, []], [`<svg><script xlink:href="x.js">j1</script></svg>`, []], [`<svg><script/></svg>${S}`, ['j1']], [`<svg/><script><!--</script><script>j2</script>`, ['j2']],
     [`<svg><style><![CDATA[s1]]></style></svg>`, ['s1']], [`<svg><style>s1<!-- </style> --></style></svg>`, []], [`<svg><script>a(&apos;j1&apos;)</script></svg>`, []], [`<svg><script><g></g>j1</script></svg>`, []], [`<svg><foreignObject><textarea>${S}</textarea></foreignObject></svg>`, []], [`<svg><p><textarea>${S}</textarea>`, []], [`<svg><title><script>j1</script></title></svg>`, ['j1']],
+    [`<div><svg></div><script>1<a;j1</script>`, ['j1']], [`<svg><foreignObject><div></svg><script>1<a;j1</script>`, ['j1']], [`<svg></body><script>1<a;j1</script>`, []], [`<svg a=b/><script>1<a;j1</script>`, []], [`<svg a="b"/><script>1<a;j1</script>`, ['j1']],
+    [`<div><template></div>${S}</template><script>j2</script>`, ['j2']], [`<div><noscript></div>${S}</noscript><script>j2</script>`, ['j2']], [`<template><svg><template></template>${S}</svg></template>`, []], [`<select><style>s1</style></select>`, ['s1']],
   ]) assert.deepEqual(marked(content), expected, content);
 });
 
@@ -161,6 +181,6 @@ test('a page of 1 MB, 5 000 scripts and 100 000 `<` are read in linear time', ()
   const piece = '<div a="1"><!-- c --><br></div><svg><g/></svg>{{ x }}<style></style><template></template>';
   assert.ok(run(piece.repeat(Math.ceil(1e6 / piece.length))).value.length > 1000);
   assert.equal(run('<script></script>'.repeat(5000)).value.length, 5000);
-  for (const [unit, head = ''] of [['<'], ['< '], ['<a '], ['<!'], ['<!-'], ['<?'], ['</'], ['</a '], ['{{'], ['{#'], ['{%'], ['<%'], ['<!--', '<script>'], ['<script>', '<script><!--'], ['</scrip', '<script>'], ['</style', '<style>'], ['a=" '], ['<svg>'], ['<template>'], ['</p>', '<svg>'], ['<![CDATA[', '<svg>']]) run(head + unit.repeat(100000));
+  for (const [unit, head = ''] of [['<'], ['< '], ['<a '], ['<!'], ['<!-'], ['<?'], ['</'], ['</a '], ['{{'], ['{#'], ['{%'], ['<%'], ['<!--', '<script>'], ['<script>', '<script><!--'], ['</scrip', '<script>'], ['</style', '<style>'], ['a=" '], ['<svg>'], ['<template>'], ['</p>', '<svg>'], ['<script>', '<svg>'], ['<style>', '<svg>'], ['<style><![CDATA[]]>', '<svg>'], ['<div>'], ['{{ a }} style="{{ b }}" ', '<p '], ['<![CDATA[', '<svg>']]) run(head + unit.repeat(100000));
   for (const content of ['<script>j</script>'.repeat(5000), `<p ${'style="a:url(x)" b '.repeat(2000)}>`, '<p style="a:url(x)">'.repeat(5000)]) withinTextSteps(40 * content.length * (content.startsWith('<script') ? 2 : 1), () => embeddedViews('r/index.html', content));
 });
