@@ -1,6 +1,7 @@
 import type { Node } from 'web-tree-sitter';
 import { cssDropped } from './css-dropped.mjs';
-import { valueNamed, valueNames } from './css-from.mjs';
+import { valueNames } from './css-from.mjs';
+import { valueNamed } from './css-less-shared.mjs';
 import { cssAddress, type CssAddress } from './css-text.mjs';
 import { lineReader } from './lines.mjs';
 import { single, type DetectedDep, type ParsedFile } from './types.mjs';

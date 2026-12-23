@@ -8,6 +8,11 @@ export declare function escapeAt(text: string, at: number): [string, number];
 /** The string that opens at the start of `text`: its value and the place behind its closing quote; undefined when it has none on its line. */
 export declare function stringAtStart(text: string): [string, number] | undefined;
 export declare function unquoted(body: string): string | undefined;
+/** Whether a tool puts the value of a name of `@value` into `text`: it replaces a whole word wherever one stands, in a string and in a `url()` too. */
+export declare const valueNamed: (names: {
+    size: number;
+    has(name: string): boolean;
+}, text: string) => boolean;
 export declare const isQuoted: (text: string) => boolean;
 /** Where the character `offset` of `text` stands, `text` being the source from `start` on. */
 export declare function placeIn(start: Start, text: string, offset: number): Start;
