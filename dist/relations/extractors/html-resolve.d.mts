@@ -1,4 +1,4 @@
-import type { FileSource } from '../file-view.mjs';
+import { type FileSource } from '../file-view.mjs';
 /** One address of a page, as a resolver is asked about it. */
 export interface PageUse {
     specifier: string;
@@ -17,6 +17,12 @@ export type PageAnswer = {
 export interface PageResolveDeps {
     /** The files an address may name, each under its exact case. A file the caller excludes is not among them. */
     files: FileSource;
+    /** The path of the nearest `package.json` at or above the folder of a file. */
+    nearestPackageJson(fromFile: string): string | undefined;
+    /** What an `import` of TypeScript written in that file names. */
+    asTypeScript(specifier: string, fromFile: string): PageAnswer;
 }
-/** The file an address of a page names. The start of the site and `<base href>` are not followed, so such an address is `unfollowed`. */
+/** The file an address of a page names. */
 export declare function resolvePageAddress(use: PageUse, deps: PageResolveDeps): PageAnswer;
+/** What an address in a style of a page means apart from the rules of stylesheets: from `/` it counts as the page's own, and after a `<base href>` a relative one is not followed. null: the rules of stylesheets hold. */
+export declare function resolvePageStyleAddress(specifier: string, page: string, deps: PageResolveDeps): PageAnswer | null;
