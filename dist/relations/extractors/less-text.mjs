@@ -1,0 +1,77 @@
+import { AFTER_STRING, isQuoted, placeIn, SPACE, stringAtStart, unquoted } from './css-less-shared.mjs';
+import { single } from './types.mjs';
+/** `@{a}`, `${a}` and `@{m[k]}`. No branch takes a `{`, so a long run of `@{` is read once. */
+const INTERPOLATION = /[@$]\{[\w-]+(?:\[[^\][{}]*\])*\}/;
+const VARIABLE_AT_START = /^(?:@@?|\$)[\w-]/;
+const ESCAPED_STRING = /^~\s*["']/;
+/** The string at the start of `text`, `~` before it or not; `open` is where its quote stands, `end` the place behind it. */
+function quoted(text) {
+    const escaped = text[0] === '~';
+    let open = escaped ? 1 : 0;
+    while (escaped && SPACE.has(text[open] ?? ''))
+        open++;
+    const string = text.slice(open);
+    if (!isQuoted(string))
+        return undefined;
+    const read = stringAtStart(string);
+    if (read === undefined)
+        return undefined;
+    const written = string.slice(1, read[1] - 1);
+    const computed = INTERPOLATION.test(written);
+    return { written, specifier: computed ? written : read[0], computed, escaped, open, end: open + read[1] };
+}
+/** The end of an address without quotes: the white space behind it left off, but for one a `\` escapes. */
+function trimmed(body) {
+    let end = body.length;
+    while (end > 0 && SPACE.has(body[end - 1]) && body[end - 2] !== '\\')
+        end--;
+    return body.slice(0, end);
+}
+/**
+ * The address a `string_value` node or a `call_expression` named `url` holds, read from its source text; a `url` of any other case is none. The node may stand anywhere: whether an address there counts is the caller's to say. undefined: there is no address, because the node is something else, the string is broken, or the `url()` holds a space, `var()` or a comment that CSS does not allow there.
+ */
+export function lessAddress(node) {
+    if (node.type !== 'string_value' && node.type !== 'call_expression')
+        return undefined;
+    const text = node.text;
+    if (node.type === 'string_value') {
+        const read = quoted(text);
+        if (read === undefined || read.end !== text.length)
+            return undefined;
+        const { written, specifier, computed, escaped, open } = read;
+        return { written, specifier, computed, escaped, ...placeIn(node, text, open) };
+    }
+    if (!text.startsWith('url(') || !text.endsWith(')'))
+        return undefined;
+    let start = 4;
+    while (SPACE.has(text[start] ?? ''))
+        start++;
+    const body = text.slice(start, -1);
+    const place = placeIn(node, text, start);
+    if (isQuoted(body) || ESCAPED_STRING.test(body)) {
+        const read = quoted(body);
+        if (read === undefined)
+            return undefined;
+        const rest = body.slice(read.end);
+        if (/var\(/i.test(rest) || !AFTER_STRING.test(rest))
+            return undefined;
+        const { written, specifier, computed, escaped } = read;
+        return { written, specifier, computed, escaped, ...place };
+    }
+    if (/var\(/i.test(body))
+        return undefined;
+    const written = trimmed(body);
+    const computed = VARIABLE_AT_START.test(written) || INTERPOLATION.test(written);
+    const specifier = computed ? written : unquoted(body);
+    return specifier === undefined ? undefined : { written, specifier, computed, escaped: false, ...place };
+}
+/**
+ * The use an address gives under `callForm`, on `line`: the `specifier` of a `less-` form is what the file writes, of any other the address with its escapes read; a computed address takes the form `computed`. undefined: it names no file, being empty, a query alone, `data:`, or, in a `url` or `url-string`, a fragment.
+ */
+export function lessUse(address, callForm, line) {
+    const specifier = callForm.startsWith('less-') ? address.written : address.specifier;
+    const fragment = (callForm === 'url' || callForm === 'url-string') && specifier.startsWith('#');
+    if (/^data:/i.test(specifier) || (!address.computed && (specifier === '' || specifier.startsWith('?') || fragment)))
+        return undefined;
+    return single({ kind: 'path', specifier, callForm: address.computed ? 'computed' : callForm }, 'import', line);
+}

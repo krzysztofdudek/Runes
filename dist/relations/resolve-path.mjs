@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { explainTsMiss, resolveTsPath, resolveViteName, makeTsResolveDeps } from './extractors/typescript-resolve.mjs';
+import { explainTsMiss, resolveTsPath, resolveViteName, makeTsResolveDeps, splitPackageSpecifier } from './extractors/typescript-resolve.mjs';
 import { makePythonResolver } from './extractors/python-resolve.mjs';
 import { explainGoImport, resolveGoImport } from './extractors/go-resolve.mjs';
 import { resolveJavaFqn, resolveJavaPackageFiles } from './extractors/java-resolve.mjs';
@@ -13,6 +13,8 @@ import { resolveCssPath } from './extractors/css-resolve.mjs';
 import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
+import { resolveLessImport } from './extractors/less-resolve.mjs';
+import { resolveLessFile } from './extractors/less-file-resolve.mjs';
 import { resolvePageImport } from './extractors/html-module-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
 import { explainShellMiss, resolveShellPath } from './extractors/shell-resolve.mjs';
@@ -152,6 +154,17 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     const isFile = (repoRelPosix) => probe.isFile(repoRelPosix);
     const tsDeps = makeTsResolveDeps(plain, isExcluded, report);
     const styleDeps = { files: withoutExcluded(probe, isExcluded), packages: tsDeps, project: makeStyleProject(withoutExcluded(plain, isExcluded), tsDeps, report) };
+    const lessDeps = {
+        files: styleDeps.files,
+        packageOf: (specifier, fromFile) => {
+            const name = splitPackageSpecifier(specifier)?.[0];
+            if (name === undefined)
+                return undefined;
+            if (tsDeps.packageNamed(name, fromFile) !== undefined)
+                return 'repository';
+            return tsDeps.declaresDependency?.(name, fromFile) === true ? 'outside' : undefined;
+        },
+    };
     const styleAnswer = (specifier, fromFile, language, callForm) => {
         const use = { specifier, fromFile, language, callForm };
         // A style written in a page counts `/` and `<base href>` as the page does.
@@ -174,6 +187,13 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             case 'sass-use':
             case 'sass-import':
                 return resolveScssLoad(use, styleDeps);
+            case 'less-import':
+            case 'less-inline':
+                return resolveLessImport(use, lessDeps);
+            case 'less-plugin':
+            case 'less-data-uri':
+            case 'less-image':
+                return resolveLessFile(use, lessDeps);
             case 'computed':
                 return { miss: 'unfollowed' };
         }
@@ -265,7 +285,7 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
                 return answer !== undefined && 'file' in answer ? answer.file : undefined;
             return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm);
         }
-        if (language === 'css' || language === 'scss') {
+        if (language === 'css' || language === 'scss' || language === 'less') {
             const answer = styleAnswer(specifier, fromFile, language, callForm);
             return answer !== undefined && 'file' in answer ? answer.file : undefined;
         }
@@ -355,7 +375,7 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
                 return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
             return explainTsMiss(specifier, fromFile, tsDeps, callForm);
         }
-        if (language === 'css' || language === 'scss') {
+        if (language === 'css' || language === 'scss' || language === 'less') {
             const answer = styleAnswer(specifier, fromFile, language, callForm);
             return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
         }

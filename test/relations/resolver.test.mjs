@@ -1042,6 +1042,17 @@ describe('a use written in a stylesheet', () => {
   it('that Sass loads is answered with the file', () => {
     for (const form of ['sass-use', 'sass-import']) expect(use(form, 'scss')).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.css' });
   });
+  // The target is not among the files, so these hold whatever the orders of lookup find.
+  it('of a Less file, in the forms Less opens itself, is asked of the resolvers of Less', () => {
+    for (const form of ['less-import', 'less-inline', 'less-plugin', 'less-data-uri', 'less-image']) {
+      expect(resolver.classifyUse([{ kind: 'path', specifier: 'gone', callForm: form }], 'a.less', 'less')).toEqual({ kind: 'absent', reason: 'unfollowed' });
+    }
+  });
+  it('of a Less file, in a form it shares with CSS, is read as that of CSS', () => {
+    for (const form of ['style-import', 'style-from', 'url', 'url-string']) expect(use(form, 'less')).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.css' });
+    expect(use('style-tool', 'less')).toEqual({ kind: 'absent', reason: 'outside' });
+    expect(use('computed', 'less')).toEqual({ kind: 'absent', reason: 'unfollowed' });
+  });
 });
 
 describe('a use written in a page', () => {

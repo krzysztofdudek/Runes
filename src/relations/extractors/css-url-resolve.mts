@@ -1,4 +1,5 @@
-import { agreed, fileLookup, resolveCssAddress, type StyleResolveDeps } from './css-resolve.mjs';
+import { agreed } from './css-less-shared.mjs';
+import { fileLookup, resolveCssAddress, type StyleResolveDeps } from './css-resolve.mjs';
 import type { StyleAnswer, StyleUse } from './types.mjs';
 
 /** The conditions of `exports` each tool holds for a file of a `url()`, its build mode aside (asked of Vite 8.4.5 and of webpack 5.114.2 with css-loader 7.1.5). `style`, which both hold for a stylesheet, is not among them. */

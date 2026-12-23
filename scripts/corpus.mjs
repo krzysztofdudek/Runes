@@ -256,7 +256,8 @@ const EMBEDS = /\.(?:vue|svelte|html?)$/i;
 /** What of one file is parsed: the file itself where its language has an extractor, and the views of what it embeds (a component, a page), each in its own language. */
 function piecesOf(relations, file, language, read) {
   const whole = language !== null && relations.extractorForLanguage(language) ? [{ language, parsePath: file, content: read(file) }] : [];
-  return [...whole, ...(EMBEDS.test(file) ? relations.embeddedViews(file, read(file)) : [])];
+  // Less is passed over until the corpus holds repositories written in it: each new edge needs an entry in corpus/explained.md.
+  return [...whole, ...(EMBEDS.test(file) ? relations.embeddedViews(file, read(file)) : [])].filter((piece) => piece.language !== 'less');
 }
 
 /**
