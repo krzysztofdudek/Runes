@@ -1090,6 +1090,20 @@ describe('resolveTsPath — workspace membership', () => {
     // Only the importer's own package.json counts.
     expect(r('local-a', 'packages/other/x.ts')).toBeUndefined();
   });
+  it('a dependency written as a bare ./ or ../ path is the package of that folder, and / and ~/ lead out of the repository', () => {
+    const r = project({
+      'package.json': '{ "workspaces": ["packages/*"] }',
+      'packages/app/package.json': JSON.stringify({ name: 'app', dependencies: { inner: './tools/inner', outer: '../../vendor/outer/', disk: '/packages/disk', home: '~/packages/home', tarball: './member.tgz' } }),
+      'packages/app/tools/inner/package.json': '{ "name": "inner" }',
+      'packages/app/tools/inner/index.ts': '',
+      'vendor/outer/package.json': '{ "name": "outer" }',
+      'vendor/outer/index.ts': '',
+      ...Object.fromEntries(['inner', 'outer', 'disk', 'home', 'tarball'].flatMap((name) => [[`packages/${name}/package.json`, `{ "name": "${name}" }`], [`packages/${name}/index.ts`, '']])),
+    });
+    expect(r('inner', 'packages/app/src/x.ts')).toBe('packages/app/tools/inner/index.ts');
+    expect(r('outer', 'packages/app/src/x.ts')).toBe('vendor/outer/index.ts');
+    for (const name of ['disk', 'home', 'tarball']) expect(r(name, 'packages/app/src/x.ts')).toBeUndefined();
+  });
   it('the workspace: protocol binds a member by the dependency name, an alias, or a relative path', () => {
     const r = project({
       'package.json': '{ "workspaces": ["packages/*"] }',
