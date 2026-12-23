@@ -65,6 +65,7 @@ jobs:
             echo "published=false" >> "$GITHUB_OUTPUT"
           fi
       # Runs before the publish on purpose: npm publish cannot be taken back, and a version without its CHANGELOG section must never reach the registry.
+      # A release page resolves no path of the repository, so the notes link the docs at the tag; CHANGELOG.md keeps its relative links.
       - name: Release notes from CHANGELOG
         if: steps.npm-check.outputs.published == 'false'
         env:
@@ -73,7 +74,7 @@ jobs:
           awk -v want="## [${VERSION}]" '
             /^## \[/ { if (found) exit; found = (index($0, want) == 1); next }
             found { print }
-          ' CHANGELOG.md | sed '/./,$!d' > "${RUNNER_TEMP}/release-notes.md"
+          ' CHANGELOG.md | sed '/./,$!d' | sed "s|](docs/|](https://github.com/krzysztofdudek/Runes/blob/v${VERSION}/docs/|g" > "${RUNNER_TEMP}/release-notes.md"
           if [ ! -s "${RUNNER_TEMP}/release-notes.md" ]; then
             echo "::error::CHANGELOG.md has no section for ${VERSION}. Add '## [${VERSION}] - <date>' before releasing."
             exit 1
