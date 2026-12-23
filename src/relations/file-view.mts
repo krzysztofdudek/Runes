@@ -115,7 +115,7 @@ export function diskFileView(projectRoot: string, caseExact: boolean): FileSourc
   const spelled = (p: string): boolean => exactCase === undefined || exactCase(p);
   const stat = (p: string): import('node:fs').Stats | undefined => {
     try {
-      return statSync(at(p));
+      return statSync(at(p), { throwIfNoEntry: false });
     } catch {
       return undefined;
     }

@@ -2,6 +2,16 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
+## Unreleased
+
+### Changed
+
+- **Resolving from the disk, without a file view, is faster for TypeScript.** On the typeorm repository, 3615 files, the resolution took 275 ms instead of 565, median of five runs on one Linux computer. Parsing comes on top of that and takes as long as before. A Java repository, jsoup, and a listed file view took the same time as before. The edges are the same.
+
+### Fixed
+
+- **A shell comment that starts with `<(` is no longer read as a command in a script with a parse error.** 1.3.1 reported a use for a line such as `# <(cat ./x.sh)`.
+
 ## [1.3.1] - 2026-12-23
 
 ### Before you upgrade
