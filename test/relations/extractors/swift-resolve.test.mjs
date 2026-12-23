@@ -202,7 +202,7 @@ test('step 1: a name a supertype from outside may declare is outside, and unfoll
   assert.deepEqual(type(l, 'Element', B, 'Row'), 'unfollowed');
   assert.deepEqual(value(l, 'Element', B, 'Row'), 'unfollowed');
   assert.deepEqual(type(l, 'Element.Part', B, 'Row'), 'unfollowed');
-  assert.deepEqual(type(l, 'ID', B, 'Row'), 'unfollowed', 'in a module the file imports');
+  assert.deepEqual(type(l, 'ID', B, 'Row'), files(CORE), 'a Sequence has no ID');
   assert.deepEqual(type(l, 'Index', B, 'Out+In'), 'unfollowed', 'in a type further out');
   assert.deepEqual(type(l, 'Body', B, 'Row'), files(B), 'the own member comes before');
   assert.deepEqual(type(l, 'Success', B, 'Row'), 'outside', 'no type of the name');
@@ -987,4 +987,56 @@ test('an import that names several modules does not say which of two types of on
     ['use/x.swift', record([], [], { imports: [scoped('Core.Lang', 'typealias')] })],
   ], { manifests: { 'a/Package.swift': manifest(['Core'], ['../c']), 'b/Package.swift': manifest(['Core'], ['../c']), 'c/Package.swift': manifest(['Base']) } });
   assert.deepEqual(type(l, 'Lang', 'use/x.swift'), ambiguous(at('a'), at('b')));
+});
+
+// Each answer below is that of swiftc 6.4.4, on the same declarations as text.
+test('step 1: a supertype from outside that brings no name of that kind does not hide the repository type', () => {
+  const l = lookup([
+    [A, record([pub('Element'), pub('Output'), pub('RawValue'), pub('Content'), pub('Body'), pub('Context')])],
+    [B, record([decl('Model', 'typealias', { alias: ['Codable', 'Sendable'] }), decl('Own', 'protocol'), decl('Mine', 'protocol', { supers: ['Equatable'] })])],
+    [USE, record([
+      decl('Plain', 'struct', { supers: ['Equatable', 'Sendable', 'Swift.Error'] }),
+      decl('Both', 'struct', { supers: ['Model'] }),
+      decl('Through', 'struct', { supers: ['Mine'] }),
+      decl('Raw', 'enum', { supers: ['String', 'CodingKey'] }),
+      decl('Seq', 'struct', { supers: ['Equatable', 'Sequence'] }),
+      decl('Foreign', 'struct', { supers: ['Equatable', 'Drawable'] }),
+      decl('Qualified', 'struct', { supers: ['Other.Sendable'] }),
+      decl('Shown', 'struct', { supers: ['View'] }),
+    ], [ext('Equatable'), ext('Sequence'), ext('Int'), ext('Plain', { selfTypes: [] })], { imports: imports('SwiftUI') })],
+  ]);
+  for (const within of ['Plain', 'Both', 'Through', 'extension Equatable']) {
+    assert.deepEqual(type(l, 'Output', USE, within), files(A), within);
+    assert.deepEqual(value(l, 'Element', USE, within), files(A), within);
+  }
+  assert.deepEqual(type(l, 'Output', USE, 'Raw'), files(A));
+  assert.deepEqual(type(l, 'RawValue', USE, 'Raw'), 'unfollowed');
+  assert.deepEqual(type(l, 'Element', USE, 'Seq'), 'unfollowed');
+  assert.deepEqual(type(l, 'Output', USE, 'Seq'), files(A));
+  assert.deepEqual(type(l, 'Element', USE, 'extension Sequence'), 'outside');
+  assert.deepEqual(type(l, 'Output', USE, 'extension Sequence'), files(A));
+  assert.deepEqual(type(l, 'Output', USE, 'extension Int'), 'outside', 'a type that is not on the table');
+  for (const within of ['Foreign', 'Qualified']) assert.deepEqual(type(l, 'Output', USE, within), 'unfollowed', within);
+  assert.deepEqual(type(l, 'Body', USE, 'Shown'), 'unfollowed');
+  assert.deepEqual(type(l, 'Content', USE, 'Shown'), files(A));
+});
+
+test('step 1: a protocol of the repository, and a name of the table no file imports, do not use the table', () => {
+  const l = lookup([
+    [A, record([pub('Output'), pub('Context')])],
+    [B, record([decl('Equatable', 'protocol', { supers: ['Drawable'] })])],
+    [USE, record([decl('Mine', 'struct', { supers: ['Equatable'] }), decl('Unseen', 'struct', { supers: ['View'] })])],
+  ]);
+  assert.deepEqual(value(l, 'Output', USE, 'Mine'), 'unfollowed');
+  assert.deepEqual(type(l, 'Output', USE, 'Unseen'), 'unfollowed', 'View without import SwiftUI may be any');
+});
+
+test('step 1: a name a supertype brings that is in no older list is silent too', () => {
+  const l = lookup([
+    [A, record([pub('Coordinator'), pub('AllCases')])],
+    [USE, record([decl('Host', 'struct', { supers: ['UIViewRepresentable'] }), decl('All', 'enum', { supers: ['CaseIterable'] }), decl('Other', 'struct', { supers: ['Equatable'] })], [], { imports: imports('SwiftUI') })],
+  ]);
+  assert.deepEqual(type(l, 'Coordinator', USE, 'Host'), 'unfollowed');
+  assert.deepEqual(type(l, 'AllCases', USE, 'All'), 'unfollowed');
+  assert.deepEqual(type(l, 'Coordinator', USE, 'Other'), files(A));
 });
