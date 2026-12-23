@@ -78,17 +78,28 @@ function identifierPart(node) {
     const part = { name: swiftName(name), node: name };
     return selector ? { module: swiftName(selector), part } : { part };
 }
-/** A type that names one thing by segments: `A`, `M::A.B`, `A<C>.B`; `[C].B` is `Swift.Array.B`. Undefined for any other type. */
+/** `(A)` is `A`: a type in brackets by itself is no tuple. */
+function withoutBrackets(type) {
+    let node = type;
+    while (node?.type === 'tuple_type' && node.namedChildCount === 1) {
+        const inner = node.namedChild(0).childForFieldName('type');
+        if (inner === null)
+            break;
+        node = inner;
+    }
+    return node;
+}
+/** A type that names one thing by segments: `A`, `M::A.B`, `A<C>.B`, `(A).B`; `[C].B` is `Swift.Array.B`. Undefined for any other type. */
 export function swiftTypePath(type) {
     const members = [];
-    let node = type;
+    let node = withoutBrackets(type);
     while (node !== null && node.type === 'qualified_type') {
         const member = node.childForFieldName('member');
         const read = member === null ? undefined : identifierPart(member);
         if (read === undefined)
             return undefined;
         members.push(read.part);
-        node = node.childForFieldName('base');
+        node = withoutBrackets(node.childForFieldName('base'));
     }
     if (node === null)
         return undefined;
@@ -111,10 +122,10 @@ export function swiftTypesNamed(type) {
     const out = [];
     const queue = [type];
     for (let i = 0; i < queue.length; i++) {
-        const node = queue[i];
+        const node = withoutBrackets(queue[i]);
         if (WRAPPERS.has(node.type)) {
             for (const child of node.namedChildren)
-                if (child !== null && child.type !== 'attribute')
+                if (child !== null)
                     queue.push(child);
             continue;
         }
@@ -140,13 +151,13 @@ export function swiftSupers(node) {
             if (type !== null)
                 out.push(...swiftTypesNamed(type));
     }
-    if (node.type !== 'protocol_declaration' && node.type !== 'associatedtype_declaration')
+    if (node.type !== 'protocol_declaration')
         return out;
     for (const clause of parts(node, 'generic_where_clause')) {
         for (const requirement of parts(clause, 'generic_requirement')) {
             const left = requirement.childForFieldName('left');
             const right = requirement.childForFieldName('right');
-            if (left?.text === 'Self' && right !== null && right !== undefined && requirement.children.some((c) => c?.type === ':'))
+            if (left?.text === 'Self' && right)
                 out.push(...swiftTypesNamed(right));
         }
     }

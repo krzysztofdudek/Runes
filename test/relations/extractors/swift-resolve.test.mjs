@@ -419,6 +419,22 @@ test('a damaged body may hold the name, and a record that cannot be read anythin
   assert.deepEqual(type(lookup([[B, undefined], [USE, record()]]), 'String'), 'unfollowed');
 });
 
+test('a further name a damaged file may declare is not taken for the type\'s own', () => {
+  const l = lookup([[CORE, record([pub('Box')], [], {})], [A, record([decl('Mine')])], [B, record([], [], { damaged: true, unseen: ['Lost'] })], [USE, importing('Core')]]);
+  assert.deepEqual([type(l, 'Mine.Lost'), type(l, 'Core.Box.Lost')], ['unfollowed', 'unfollowed']);
+  assert.deepEqual([type(l, 'Mine.Own'), type(l, 'Core.Box.Own')], [files(A), files(CORE)]);
+  const extended = lookup([[A, record([decl('Mine', 'struct', { supers: ['Sendable'] })])], [B, record([], [], { damaged: true, unseen: ['Lost'] })], [USE, record([], [ext('Mine.Lost', { members: ['x'] })])]]);
+  assert.deepEqual(value(extended, 'Self.x', USE, 'extension Mine.Lost'), 'unfollowed', 'the extended type is not one of a library');
+  const there = lookup([[CORE, record([pub('Box')], [], { damaged: true, unseen: ['Lost'] })], [USE, importing('Core')]]);
+  assert.deepEqual([type(there, 'Box.Lost'), type(there, 'Box.Own')], ['unfollowed', files(CORE)]);
+});
+
+test('inside a type its damaged file does not record, a name is not looked up further out', () => {
+  const l = lookup([[A, record([decl('Kind')])], [B, record([], [], { damaged: true, unseen: ['Card'] })]]);
+  assert.deepEqual(type(l, 'Kind', B, 'Card'), 'unfollowed');
+  assert.deepEqual(type(l, 'Kind', B), files(A));
+});
+
 test('two files of one owner and of two: all files are answered, owners are not asked', () => {
   const l = lookup([[A, record([decl('Kind')])], [B, record([decl('Kind')])], [USE, record()]]);
   assert.deepEqual(type(l, 'Kind'), files(A, B));

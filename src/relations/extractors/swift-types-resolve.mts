@@ -64,7 +64,7 @@ export interface SwiftAround {
   params: Set<string>;
   /** The extended type when it comes from outside, without the module: `Swift.Array` and `Array` are one. */
   library?: SwiftWritten;
-  /** The extended type cannot be told. */
+  /** The type, or the extended type, cannot be told. */
   unfollowed?: true;
 }
 
@@ -528,7 +528,8 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
         const key = swiftKey(segments.slice(0, length));
         if (typeof segment === 'string') {
           const types = atKey.get(`${file}\0${key}`) ?? [];
-          out.push({ key, types, params: paramsOf(types) });
+          // A damaged file does not record a type that is only possible: its members and supertypes are unknown.
+          out.push({ key, types, params: paramsOf(types), ...(types.length === 0 && { unfollowed: true as const }) });
           continue;
         }
         const unit = units.get(`${file}\0${key}`);

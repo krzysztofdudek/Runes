@@ -5,7 +5,9 @@
  *
  * ACCESS is the one that holds: what the declaration writes, else what its extension writes, its protocol or, for a case, its `enum` has, else `internal`.
  *
- * DAMAGE. What the file declares at its top after the first error is only possible, with everything inside it: after an error a member of a type can read as a declaration of the file. So is a declaration with an error before its name. Those names go to `unseen` and are not declared. A type or an extension with an error holds every name of its text in its own `unseen`. That text is scanned once for each damaged type around it, so the types inside damaged types share a budget of a few times the file; a type past it is not recorded and its name stays unseen.
+ * DAMAGE. What the file declares at its top after the first error is only possible, with everything inside it: after an error a member of a type can read as a declaration of the file. It is not declared, and its name goes to the `unseen` of the file. A type or an extension with an error holds every name of its text in its own `unseen`. That text is scanned once for each damaged type around it, so the types inside damaged types share a budget of a few times the file, and a type past it is not recorded.
+ *
+ * The parser tells of a brace or a quote too few or too many only where they stop fitting, long after the place. After a `}` too few the next declarations read as parts of the one before, and after a `"""` too few as the text of a string, so in a damaged file each name that follows a declaring keyword anywhere in the text is `unseen`. After a `}` too many the rest of a type reads as declarations of the file, up to a `}` that closes nothing. So where the braces of a damaged body do not fit, or a `}` at the top closes nothing, only what stands ahead of the end of the first body in it is certain.
  */
 import type { Node } from 'web-tree-sitter';
 import { walk } from '../../ast/walk.mjs';
@@ -18,13 +20,21 @@ import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclare
 /** Called for each node visited, and with the length of each text scanned for names: what the work is counted in. */
 export type SwiftCount = (steps?: number) => void;
 
-/** How many times over the text of the file is scanned for the names of damaged types inside other types. */
-const NESTED_TEXT_BUDGET = 4;
+/** How many times over the text of the file is scanned for the names of damaged types, one inside another. */
+const DAMAGED_TEXT_BUDGET = 4;
 
-const NAMES = /`[^`\n]+`|[\p{L}_][\p{L}\p{M}\p{N}_]*/gu;
-const NAMED_IN_ERROR = /(?<![\p{L}\p{N}_])(?:struct|class|enum|actor|protocol|typealias)\s+(`[^`\n]+`|[\p{L}_][\p{L}\p{M}\p{N}_]*)/gu;
+// Any character past ASCII counts as one of a name: Swift allows most of them, emoji among them, and a name too many only keeps a search from an answer.
+const NAME = '(?:`[^`\\n]+`|[A-Za-z_\\u{80}-\\u{10ffff}][\\w\\u{80}-\\u{10ffff}]*)';
+const NAMES = new RegExp(NAME, 'gu');
+const DECLARED_IN_TEXT = new RegExp(`(?<![\\w\\u{80}-\\u{10ffff}])(?:struct|class|enum|actor|protocol|typealias|associatedtype|macro|func|let|var)\\s+(${NAME})`, 'gu');
+/** A name with what follows the name of a type, after a word: the word may be a keyword cut short. */
+const AFTER_A_WORD = new RegExp(`(?<![\\w@.\\u{80}-\\u{10ffff}])([a-z]+)[ \\t]+(${NAME})(?=[ \\t]*(?:[:<{=]|where\\b))`, 'gu');
+/** The whole words a type is written after, not declared. */
+const BEFORE_A_USE: ReadonlySet<string> = new Set('any as await borrowing case catch consuming else extension for guard if import in inout is isolated repeat return sending some switch throw throws try where while'.split(' '));
 
 const bare = (name: string): string => (name.length > 2 && name.startsWith('`') ? name.slice(1, -1) : name);
+
+const DECLARED_KINDS: ReadonlyMap<string, SwiftKind> = new Map<string, SwiftKind>([...SWIFT_TYPE_KINDS, ['typealias_declaration', 'typealias'], ['associatedtype_declaration', 'associatedtype'], ['macro_declaration', 'macro']]);
 
 /** What holds the declarations directly in a body: the file, or the members of a type or an extension. */
 interface Sink {
@@ -35,67 +45,90 @@ interface Sink {
   inherited?: SwiftAccess;
   /** The access of the cases, in an `enum`. */
   cases?: SwiftAccess;
+  /** Where what the body declares stops being certain: what starts later may belong elsewhere. */
+  certain: number;
 }
 
 interface Scope {
   place: SwiftPlace;
   /** Undefined inside code and in the head of a declaration. */
   sink?: Sink | undefined;
-  /** Below a declaration that is only possible: names go to `unseen` of the file and nothing is declared. */
-  possible: boolean;
 }
 
-interface Damage { from: number; named: string[] }
-
-/** Where the first error or missing token starts, and the names that follow a keyword of a type in the text of an error. */
-function damageOf(root: Node, count: SwiftCount): Damage {
-  const out: Damage = { from: Infinity, named: [] };
-  walk(root, (node) => {
+/** The end of the first declaration or statement with a body in a type, an extension or the file. */
+function firstBodyEnd(around: Node, braceAfter: (index: number) => number, lineOf: LineOf, count: SwiftCount): number {
+  let end = Infinity;
+  walk(around, (node) => {
     count();
-    if (node.type !== 'ERROR' && !node.isMissing) return node.hasError;
+    if (end !== Infinity || !node.isNamed) return false;
+    if (node.id === around.id || swiftEnter(SWIFT_TOP, node, lineOf) === undefined) return true;
+    if (braceAfter(node.startIndex) < node.endIndex) end = node.endIndex;
+    return false;
+  });
+  return end;
+}
+
+interface Damage {
+  /** Where the first error or missing token starts. */
+  from: number;
+  /** A brace is missing, or an error holds one without its other half. */
+  unbalanced: boolean;
+  /** A `}` at the top closes nothing. */
+  stray: boolean;
+}
+
+function damageOf(root: Node, lineOf: LineOf, count: SwiftCount): Damage {
+  const out: Damage = { from: Infinity, unbalanced: false, stray: false };
+  let openAtTop = 0;
+  walkScoped<'top' | 'inside'>(root, 'top', (node, at) => {
+    count();
+    if (node.type !== 'ERROR' && !node.isMissing) return node.hasError && (at === 'top' && swiftEnter(SWIFT_TOP, node, lineOf) === undefined ? 'top' : 'inside');
     out.from = Math.min(out.from, node.startIndex);
-    if (node.type !== 'ERROR') return false;
-    const text = node.text;
-    count(text.length);
-    for (const match of text.matchAll(NAMED_IN_ERROR)) out.named.push(bare(match[1]!));
+    if (node.type === '}') out.unbalanced = true;
+    let open = 0;
+    for (const child of node.children) {
+      const step = child?.type === '{' ? 1 : child?.type === '}' ? -1 : 0;
+      open += step;
+      if (at === 'top' && (openAtTop += step) < 0) out.stray = true;
+    }
+    if (open !== 0) out.unbalanced = true;
     return false;
   });
   return out;
 }
 
 /** The names a pattern of `let` or `var` binds, in the order written. */
-function patternNames(pattern: Node, count: SwiftCount): string[] {
-  const out: string[] = [];
+function patternNames(pattern: Node, count: SwiftCount): Node[] {
+  const out: Node[] = [];
   const queue: Node[] = [pattern];
   for (let i = 0; i < queue.length; i++) {
     const node = queue[i]!;
     count();
-    if (node.type === 'identifier') out.push(swiftName(node));
-    else for (const child of node.namedChildren) if (child !== null && child.type !== 'type_annotation') queue.push(child.childForFieldName('pattern') ?? child);
+    if (node.type === 'identifier') out.push(node);
+    else for (const child of node.namedChildren) if (child !== null) queue.push(child.childForFieldName('pattern') ?? child);
   }
   return out;
 }
 
-/** The names a declaration of functions or variables declares, or of the cases of an `enum`. */
+/** The names a declaration declares, none where the name is missing; undefined for any other node. */
 function declaredNames(node: Node, count: SwiftCount): { names: string[]; kind: SwiftMemberKind } | undefined {
-  if (node.type === 'function_declaration') {
-    const name = node.childForFieldName('name');
-    return { names: name === null || name.text === '' ? [] : [swiftName(name)], kind: 'func' };
+  const names: string[] = [];
+  const add = (name: Node | null | undefined): void => {
+    if (name && name.text !== '') names.push(swiftName(name));
+  };
+  if (node.type === 'function_declaration' || DECLARED_KINDS.has(node.type)) {
+    add(node.childForFieldName('name'));
+    return { names, kind: 'func' };
   }
   if (node.type === 'constant_declaration' || node.type === 'variable_declaration') {
-    const names: string[] = [];
     for (const binding of node.namedChildren) {
       const pattern = binding?.type === 'pattern_binding' ? binding.childForFieldName('pattern') : null;
-      if (pattern) names.push(...patternNames(pattern, count));
+      if (pattern) for (const name of patternNames(pattern, count)) add(name);
     }
-    return { names: names.filter((n) => n !== ''), kind: 'value' };
+    return { names, kind: 'value' };
   }
   if (node.type !== 'enum_case_declaration') return undefined;
-  const names: string[] = [];
-  for (const item of node.namedChildren) {
-    const name = item?.type === 'enum_case' ? item.childForFieldName('name') : null;
-    if (name && name.text !== '') names.push(swiftName(name));
-  }
+  for (const item of node.namedChildren) if (item?.type === 'enum_case') add(item.childForFieldName('name'));
   return { names, kind: 'case' };
 }
 
@@ -107,27 +140,37 @@ function nameStart(node: Node): number {
   return (first ?? node).startIndex;
 }
 
-/** An error before the name: the declaration may be of another kind or place than it reads. */
-const brokenHead = (node: Node, name: number): boolean => node.hasError && node.children.some((child) => child !== null && (child.type === 'ERROR' || child.isMissing) && child.startIndex < name);
-
-const DECLARED_KINDS: ReadonlyMap<string, SwiftKind> = new Map<string, SwiftKind>([...SWIFT_TYPE_KINDS, ['typealias_declaration', 'typealias'], ['associatedtype_declaration', 'associatedtype'], ['macro_declaration', 'macro']]);
-
 export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = () => {}): SwiftFileFacts {
   const imports: SwiftImport[] = [];
   const declarations: SwiftDeclaration[] = [];
   const extensions: SwiftExtension[] = [];
   const lists: { from: Set<string>; to: string[] }[] = [];
-  const file: Sink = { unseen: new Set() };
-  const damage: Damage = root.hasError ? damageOf(root, count) : { from: Infinity, named: [] };
-  for (const name of damage.named) file.unseen.add(name);
+    const damage: Damage = root.hasError ? damageOf(root, lineOf, count) : { from: Infinity, unbalanced: false, stray: false };
+  const text = root.hasError ? root.text : '';
+  const braceAfter = (index: number): number => {
+    const at = text.indexOf('{', index - root.startIndex);
+    return at === -1 ? Infinity : at + root.startIndex;
+  };
+  const untilFirstBody = (node: Node): number => Math.min(damage.from, firstBodyEnd(node, braceAfter, lineOf, count));
+  const file: Sink = { unseen: new Set(), certain: damage.stray ? untilFirstBody(root) : damage.from };
+  /** A `}` too many moves what a type declares into the type around it, and leaves neither with an error. */
+  const certainIn = (node: Node): number => (damage.stray || (damage.unbalanced && node.hasError) ? untilFirstBody(node) : Infinity);
   const values = new Set<string>();
-  let budget = NESTED_TEXT_BUDGET * root.endIndex;
+  let budget = DAMAGED_TEXT_BUDGET * root.endIndex;
 
   const namesOf = (node: Node): string[] => {
     const text = node.text;
     count(text.length);
     return [...new Set((text.match(NAMES) ?? []).map(bare))];
   };
+  /** What a text may declare, whatever the tree says of it. */
+  const declaredIn = (text: string): void => {
+    count(text.length);
+    for (const match of text.matchAll(DECLARED_IN_TEXT)) file.unseen.add(bare(match[1]!));
+    for (const match of text.matchAll(AFTER_A_WORD)) if (!BEFORE_A_USE.has(match[1]!)) file.unseen.add(bare(match[2]!));
+  };
+  if (root.hasError) declaredIn(text);
+
   /** An `unseen` of a record, filled in as the names are met and written out at the end. */
   const unseenList = (from: Set<string>): string[] => {
     const to: string[] = [];
@@ -136,33 +179,19 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
   };
 
   /** The declaration of a type, an alias, an associated type or a macro, and the scope of what is in it. */
-  const declare = (node: Node, kind: SwiftKind, scope: Scope): Scope | false | undefined => {
-    const nameNode = node.childForFieldName('name');
-    if (nameNode === null || nameNode.text === '') return false;
-    const name = swiftName(nameNode);
+  const declare = (node: Node, kind: SwiftKind, name: string, { place, sink }: Scope): Scope | false => {
     const isType = SWIFT_TYPE_KINDS.has(node.type);
-    const inner = swiftEnter(scope.place, node, lineOf) ?? scope.place;
-    if (scope.possible || scope.place.lost) {
-      file.unseen.add(name);
-      return { place: inner, possible: true };
-    }
-    const sink = scope.sink;
     const access = swiftAccess(node) ?? sink?.inherited ?? 'internal';
-    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() } };
+    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() }, certain: certainIn(node) };
     if (isType && node.hasError) {
-      const nested = scope.place.key.length > 0;
-      const length = node.endIndex - node.startIndex;
-      if (nested && length > budget) {
-        (sink ?? file).unseen.add(name);
-        return false;
-      }
-      if (nested) budget -= length;
+      budget -= node.endIndex - node.startIndex;
+      if (budget < 0) return false;
       for (const found of namesOf(node)) body.unseen.add(found);
     }
     if (kind === 'protocol') body.inherited = access;
     if (kind === 'enum') body.cases = access;
     declarations.push({
-      key: swiftKey(swiftDeclaredAt(scope.place, node, name, lineOf)),
+      key: swiftKey(swiftDeclaredAt(place, node, name, lineOf)),
       kind,
       access,
       alias: kind === 'typealias' ? aliasOf(node) : [],
@@ -171,19 +200,22 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
       members: body.members!.list,
       unseen: unseenList(body.unseen),
     });
-    return isType ? { place: inner, sink: body, possible: false } : { place: inner, possible: false };
+    const inner = swiftEnter(place, node, lineOf) ?? place;
+    return isType ? { place: inner, sink: body } : { place: inner };
   };
 
-  const extend = (node: Node, scope: Scope): Scope => {
+  const extend = (node: Node, scope: Scope): Scope | false => {
     const name = swiftExtendedName(node);
-    const inner = swiftEnter(scope.place, node, lineOf)!;
-    if (name === undefined || scope.possible) return { place: inner, possible: true };
-    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() } };
+    if (name === undefined) {
+      declaredIn(node.text);
+      return false;
+    }
+    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() }, certain: certainIn(node) };
     const access = swiftAccess(node);
     if (access !== undefined) body.inherited = access;
     if (node.hasError) for (const found of namesOf(node)) body.unseen.add(found);
     extensions.push({ name, supers: swiftSupers(node), members: body.members!.list, unseen: unseenList(body.unseen) });
-    return { place: inner, sink: body, possible: false };
+    return { place: swiftEnter(scope.place, node, lineOf)!, sink: body };
   };
 
   /** A function, a variable or a case that stands directly in a body. */
@@ -195,43 +227,35 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
       if (sink.members) {
         if (!sink.members.seen.has(seen)) sink.members.list.push({ name, kind: found.kind, access });
         sink.members.seen.add(seen);
-      } else if (found.kind !== 'case' && !values.has(seen)) {
+      } else if (!values.has(seen)) {
         values.add(seen);
         declarations.push({ key: swiftKey([name]), kind: found.kind === 'func' ? 'func' : 'value', access, alias: [], supers: [], params: [], members: [], unseen: [] });
       }
     }
   };
 
-  walkScoped<Scope>(root, { place: SWIFT_TOP, sink: file, possible: false }, (node, scope) => {
+  walkScoped<Scope>(root, { place: SWIFT_TOP, sink: file }, (node, scope) => {
     count();
     if (node.type === 'ERROR' || swiftDeadBranch(node)) return false;
     if (node.type === 'import_declaration') {
-      const found = scope.sink === file ? swiftImport(node) : undefined;
+      const found = swiftImport(node);
       if (found) imports.push(found);
       return false;
     }
     if (node.type === 'extension_declaration') return extend(node, scope);
+    const { place, sink } = scope;
     const kind = DECLARED_KINDS.get(node.type);
-    const sink = scope.sink;
-    const declaring = kind !== undefined || node.type === 'function_declaration' || node.type === 'constant_declaration' || node.type === 'variable_declaration' || node.type === 'enum_case_declaration';
-    let here = scope;
-    if (declaring && !scope.possible) {
-      const name = nameStart(node);
-      const broken = brokenHead(node, name);
-      if (broken || (sink === file && damage.from <= name)) {
-        here = { ...scope, possible: true };
-        if (node.startIndex < damage.from || broken) for (const found of namesOf(node)) (sink ?? file).unseen.add(found);
-      }
-    }
-    if (kind !== undefined) return declare(node, kind, here);
-    const found = sink === undefined && !here.possible ? undefined : declaredNames(node, count);
+    const found = kind === undefined && sink === undefined ? undefined : declaredNames(node, count);
     if (found !== undefined) {
-      if (here.possible) for (const name of found.names) file.unseen.add(name);
-      else add(node, found, sink!);
+      if (sink !== undefined && sink.certain <= nameStart(node)) {
+        for (const name of found.names) file.unseen.add(name);
+        return false;
+      }
+      if (kind !== undefined) return found.names.length === 0 ? false : declare(node, kind, found.names[0]!, scope);
+      add(node, found, sink!);
     }
-    const next = swiftEnter(scope.place, node, lineOf);
-    if (next === undefined) return here === scope ? undefined : here;
-    return { place: next, possible: here.possible };
+    const next = swiftEnter(place, node, lineOf);
+    return next && { place: next };
   });
 
   for (const { from, to } of lists) for (const name of from) to.push(name);

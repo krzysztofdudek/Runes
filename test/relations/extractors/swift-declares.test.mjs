@@ -6,6 +6,9 @@ import { swiftExtractor } from '../../../dist/relations/extractors/swift.mjs';
 import { swiftFileFacts } from '../../../dist/relations/extractors/swift-declares.mjs';
 import { decodeSwiftFacts } from '../../../dist/relations/extractors/swift-facts.mjs';
 import { lineReader } from '../../../dist/relations/extractors/lines.mjs';
+import { makeSwiftLookup } from '../../../dist/relations/extractors/swift-resolve.mjs';
+import { makeSwiftModules } from '../../../dist/relations/extractors/swift-modules-resolve.mjs';
+import { listedFileView } from '@chrisdudek/runes/relations';
 
 const facts = (code) => withParsedFile('A.swift', code, (tree) => {
   const declared = swiftExtractor.declarations(parsedFile('A.swift', code, tree, 'swift'));
@@ -29,8 +32,8 @@ test('every kind of type declares its name, and nested ones are declared under i
 });
 
 test('functions and variables of a file are declarations, those of a type are members', async () => {
-  const f = await facts('func f() {}\nfunc f(_ x: Int) {}\nlet a = 1, b: Int = 2\nvar (c, (d, _)) = (1, (2, 3))\nlet _ = 4\nstruct S { func g() {}; static var h = 0, i = 1; let (j, k) = (1, 2); init() {}; deinit {}; subscript(x: Int) -> Int { x } }\n');
-  assert.deepEqual(shown(f.declarations), ['f func internal', 'a value internal', 'b value internal', 'c value internal', 'd value internal', 'S struct internal g:func:internal h:value:internal i:value:internal j:value:internal k:value:internal']);
+  const f = await facts('func f() {}\nfunc f(_ x: Int) {}\nlet a = 1, b: Int = 2\nvar (c, (d, _)) = (1, (2, 3))\nlet _ = 4\nlet (l: m, n: o): (l: Int, n: Int) = (l: 1, n: 2)\nstruct S { func g() {}; func g(_ x: Int) {}; static var h = 0, i = 1; let (j, k) = (1, 2); init() {}; deinit {}; subscript(x: Int) -> Int { x } }\n');
+  assert.deepEqual(shown(f.declarations), ['f func internal', 'a value internal', 'b value internal', 'c value internal', 'd value internal', 'm value internal', 'o value internal', 'S struct internal g:func:internal h:value:internal i:value:internal j:value:internal k:value:internal']);
 });
 
 test('the cases of an enum are members with the access of the enum, its methods are not', async () => {
@@ -84,7 +87,7 @@ test('an extension declares its members and nested types, for a type of a librar
 test('supertypes, type parameters and aliases are written names', async () => {
   const f = await facts(`class Base {}
 struct S<T: P, each U>: P, M::Q, A.B<Int>, @unchecked Sendable, ~Copyable where T: Equatable {}
-protocol R: P where Self: Q, Self.E == Int {}
+protocol R: P where Self: Q, Self.E == Int, E: M {}
 typealias Rows = [Order]
 typealias Map = [String: Order]
 typealias Opt = Order?
@@ -94,6 +97,7 @@ typealias An = any P & Sendable
 typealias Tu = (Int, String)
 typealias Fn = (Int) -> Void
 typealias Me = Order.Type
+typealias In = [3 of Order]
 typealias Deep = Box<Int>.Inner
 enum E: String { case a }
 `);
@@ -103,15 +107,30 @@ enum E: String { case a }
   assert.deepEqual(by('R').supers, ['P', 'Q']);
   assert.deepEqual(by('E').supers, ['String']);
   assert.deepEqual(f.declarations.filter((d) => d.kind === 'typealias').map((d) => [d.key, ...d.alias]), [
-    ['Rows', 'Swift.Array'], ['Map', 'Swift.Dictionary'], ['Opt', 'Swift.Optional'], ['G', 'T'], ['PQ', 'P', 'M::Q'], ['An', 'P', 'Sendable'], ['Tu'], ['Fn'], ['Me'], ['Deep', 'Box.Inner'],
+    ['Rows', 'Swift.Array'], ['Map', 'Swift.Dictionary'], ['Opt', 'Swift.Optional'], ['G', 'T'], ['PQ', 'P', 'M::Q'], ['An', 'P', 'Sendable'], ['Tu'], ['Fn'], ['Me'], ['In', 'Swift.InlineArray'], ['Deep', 'Box.Inner'],
   ]);
   assert.deepEqual(by('G').params, ['T']);
+});
+
+test('a type in brackets by itself is that type, a tuple is none', async () => {
+  const f = await facts('typealias T = (A)\ntypealias U = ((A.B)).C\ntypealias V = (any P & Q)\ntypealias W = (A, B)\ntypealias X = ()\nstruct S: (P), Q {}\nextension (A) { struct Z {} }\n');
+  assert.deepEqual(f.declarations.map((d) => [d.key, ...d.alias, ...d.supers]), [['T', 'A'], ['U', 'A.B.C'], ['V', 'P', 'Q'], ['W'], ['X'], ['S', 'P', 'Q'], ['extension A+Z']]);
+});
+
+test('a constraint on Self of one extension is no supertype of the protocol', async () => {
+  const f = await facts('extension P where Self: Q { func f() {} }\n');
+  assert.deepEqual(f.extensions[0].supers, []);
+});
+
+test('an extension of what no name can say declares nothing, and what it holds is only possible', async () => {
+  const f = await facts('extension P & Q { struct In {}; func g() {} }\nstruct A {}\n');
+  assert.deepEqual([f.damaged, f.declarations.map((d) => d.key), f.extensions, f.unseen], [false, ['A'], [], ['In', 'g']]);
 });
 
 test('a protocol names no type parameters: its angle brackets name associated types', async () => {
   const f = await facts('protocol P<E> { associatedtype E: Sequence = [Int] }\n');
   assert.deepEqual(f.declarations[0].params, []);
-  assert.deepEqual(f.declarations[1].supers, ['Sequence']);
+  assert.deepEqual([f.declarations[1].supers, f.declarations[1].alias], [['Sequence'], []]);
 });
 
 test('backticks are no part of a name, and a macro is declared by its name', async () => {
@@ -180,6 +199,8 @@ struct S {
   var dead: Int
 #elseif DEBUG
   var live: Int
+#elseif false
+  var gone: Int
 #endif
 }
 enum E {
@@ -252,7 +273,136 @@ test('a missing closing brace leaves the type with its names possible', async ()
 test('an extension with an error holds the names of its text as possible members', async () => {
   const f = await facts('extension T {\n  func f( { let Hidden = 1 }\n}\n');
   assert.equal(f.damaged, true);
-  assert.ok([...f.extensions.flatMap((e) => e.unseen), ...f.unseen].includes('Hidden'));
+  assert.ok(f.extensions[0].unseen.includes('Hidden'));
+});
+
+/** What `name` in `Use.swift` of the module App leads to, where App holds the damaged file too and `Core` a public type of that name. */
+const beside = async (damaged, name, { use = '', within = '' } = {}) => {
+  const texts = { 'Package.swift': 'let package = Package(name: "p", targets: [.target(name: "Core"), .target(name: "App")])\n', 'Sources/Core/Core.swift': `public struct ${name} {}\n`, 'Sources/App/Damaged.swift': damaged, 'Sources/App/Use.swift': `import Core\n${use}` };
+  const records = new Map();
+  for (const [file, text] of Object.entries(texts)) records.set(file, await facts(text));
+  assert.equal(records.get('Sources/App/Damaged.swift').damaged, true);
+  return makeSwiftLookup(records, makeSwiftModules(listedFileView(Object.keys(texts), (f) => texts[f]))).resolve(name, 'swift-type', 'Sources/App/Use.swift', within);
+};
+
+test('a closing brace too few: the types after it may be those of the file', async () => {
+  const code = 'struct A {\n  func f() {\n    let x = 1\n}\nstruct B {}\n';
+  assert.ok((await facts(code)).unseen.includes('B'));
+  assert.equal(await beside(code, 'B'), 'unfollowed');
+  assert.equal(await beside('func f() {\n  if x {\n}\nstruct B {}\n', 'B'), 'unfollowed');
+});
+
+test('a closing brace too many: what reads as declared by the file may stand in a type', async () => {
+  const code = 'let a = 1\nstruct A {\n  func f() { } }\n  struct Style {}\n  var v: Int { 0 }\n}\nstruct Z {}\n';
+  const f = await facts(code);
+  assert.deepEqual(shown(f.declarations), ['a value internal', 'A struct internal f:func:internal']);
+  assert.deepEqual((await facts(`${'\n'.repeat(300)}${code}`)).declarations, f.declarations, 'blank lines before the first word');
+  for (const name of ['Style', 'v', 'Z']) assert.ok(f.unseen.includes(name), name);
+  assert.equal(await beside(code, 'Style'), 'unfollowed');
+  assert.deepEqual(await beside(code, 'A'), { files: ['Sources/App/Damaged.swift'] });
+});
+
+test('a closing brace too many is found in an #if, after an error of its own, and past a brace that is opened', async () => {
+  const rest = 'struct Style {}\n';
+  for (const code of [
+    `#if os(Linux)\nstruct A {\n  func f() { } }\n  ${rest}}\n#endif\n`,
+    `struct A {\n  func f() { } }\n  ${rest}  static func g() {}\n}\n`,
+    `struct A {\n  func f() { } }\n  ${rest}  init(x: Int) { }\n}\n`,
+  ]) {
+    const f = await facts(code);
+    assert.ok(!f.declarations.some((d) => d.key === 'Style'), code);
+    assert.ok(f.unseen.includes('Style'), code);
+  }
+});
+
+test('an error in a body with its braces in order takes nothing from what stands before it', async () => {
+  const f = await facts('struct A {}\nstruct B {}\nstruct C { struct In {}; func f( { } }\n');
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A', 'B', 'C', 'C+In']);
+});
+
+test('what a damaged body declares after the error may belong elsewhere', async () => {
+  const code = 'extension A {\n  struct Own {}\n  func f() { }\nextension B {\n  struct Inner {}\n}\n';
+  const f = await facts(code);
+  assert.deepEqual(f.declarations.map((d) => d.key), ['extension A+Own']);
+  assert.ok(f.unseen.includes('Inner'));
+  assert.equal(await beside(code, 'Inner', { use: 'struct A {}\nstruct B {}\n', within: 'B' }), 'unfollowed');
+  assert.equal(await beside(code, 'Inner', { use: 'struct A {}\nstruct B {}\n', within: 'A' }), 'unfollowed');
+});
+
+test('an extension without an error keeps its types after an error of the file', async () => {
+  const f = await facts('%%%\nextension A { struct In {}; func g() {} }\n');
+  assert.deepEqual(shown(f.declarations), ['extension A+In struct internal']);
+  assert.deepEqual(members(f.extensions[0].members), ['g:func:internal']);
+});
+
+test('after a closing brace too many in a type of a type, the types that follow are certain of neither', async () => {
+  const f = await facts('struct A {\n  struct One {\n    func f() { } }\n    struct Two {}\n  }\n  struct Three {}\n}\n');
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A', 'A+One']);
+  for (const name of ['Two', 'Three']) assert.ok(f.unseen.includes(name), name);
+});
+
+test('after a closing brace too few a type may read as part of the one beside it', async () => {
+  const f = await facts('struct A {\n  enum One { case a }\n  struct Two { func f() { }\n  struct Three {}\n}\nstruct B {}\n');
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A', 'A+One']);
+  for (const name of ['Two', 'Three', 'B']) assert.ok(f.unseen.includes(name) && f.declarations[0].unseen.includes(name), name);
+  const sound = await facts('extension Q { struct One { var a: Int { 0 } }; struct Two {} }\nstruct A {\n  func f() {\n}\n');
+  assert.deepEqual(sound.declarations.map((d) => d.key), ['extension Q+One', 'extension Q+Two', 'A']);
+});
+
+test('an error with its braces in order leaves the types of the body in their place', async () => {
+  const f = await facts('struct A {\n  func f() { mutate { &b } }\n  struct N {}\n}\nstruct B {}\n');
+  assert.equal(f.damaged, true);
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A', 'A+N']);
+});
+
+test('a name after a keyword cut short is possible, one that is only used is not, and a name need not be of letters', async () => {
+  const f = await facts('let a = 1\nclas Third: Base {\n  func f() {}\n}\nprot Named where Self: Q {}\nextension Used { func g(_ x: any Other) -> Bool { x is Third } }\nstruct 🚀 {}\n%%\n');
+  assert.equal(f.damaged, true);
+  for (const name of ['Third', 'Named', '🚀']) assert.ok(f.unseen.includes(name), name);
+  for (const name of ['Used', 'Other', 'Base', 'Bool', 'Q']) assert.ok(!f.unseen.includes(name), name);
+});
+
+test('a string nobody closed hides no declaration', async () => {
+  const code = 'struct A {}\nlet s = """\n x\nstruct B {}\nmacro m() = #externalMacro(module: "M", type: "T")\n';
+  const f = await facts(code);
+  for (const name of ['B', 'm']) assert.ok(f.unseen.includes(name), name);
+  assert.equal(await beside(code, 'B'), 'unfollowed');
+});
+
+test('half a declaration is read without a fault, and declares no empty name', async () => {
+  const halves = ['typealias', 'typealias A', 'typealias A =', 'struct', 'struct { struct N {} }', 'enum E { case }', 'func', 'let', 'var =', 'let (a, ) = 1', 'import', 'import class', 'import A.', 'extension', 'extension {}', 'protocol P { associatedtype }', 'macro', '@Foo( struct S {}', 'struct S<T', '#if', '#elseif false', 'struct S:'];
+  for (const half of halves) {
+    for (const code of [half, `struct Z {}\n${half}\nstruct Y {}\n`, `func f() {\n  ${half}\n}\n`]) {
+      const f = await facts(code);
+      assert.ok(!f.declarations.some((d) => d.members.some((m) => m.name === '')) && !f.unseen.includes(''), code);
+    }
+  }
+});
+
+test('nothing is taken from under an error, an extension neither', async () => {
+  const f = await facts('extension A { struct Z {} }\n<<<<<<< HEAD\n=======\n>>>>>>> branch\nextension A { struct Y {} }\n');
+  assert.deepEqual(f.declarations.map((d) => d.key), ['extension A+Y']);
+  assert.ok(f.unseen.includes('Z'));
+});
+
+test('a name after an error is possible with every other name of its declaration, and after an error in its own head', async () => {
+  const f = await facts('struct A {}\nvar %% x = 1\nlet V = 1, (W, _) = (2, 3)\nstruct B { enum E { case c } }\n');
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A']);
+  for (const name of ['x', 'V', 'W', 'B', 'E']) assert.ok(f.unseen.includes(name), name);
+});
+
+test('a missing token is an error like any other', async () => {
+  const f = await facts('struct A<T { }\nstruct B {}\n');
+  assert.equal(f.damaged, true);
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A']);
+});
+
+test('braces in order, or inside a body, in the text of an error take nothing from what stands before it', async () => {
+  for (const last of ['init() { }\n', 'struct C { func f() { g(a, } }\n', 'struct C { func `x\nextension D { enum E { case a } }\n']) {
+    const f = await facts(`struct A {}\nstruct B {}\n${last}`);
+    assert.equal(f.damaged, true);
+    assert.deepEqual(f.declarations.map((d) => d.key).filter((k) => k !== 'C'), ['A', 'B'], last);
+  }
 });
 
 /** The record and the steps taken for it. */
@@ -282,6 +432,13 @@ test('5000 closures one inside another are read without recursion, in proportion
   const half = await counted(nest(2500));
   const whole = await counted(nest(5000));
   assert.deepEqual(whole.record.declarations.map((d) => d.key), ['f', 'local 2+X']);
+  assert.ok(whole.steps < 2.2 * half.steps, `${half.steps} then ${whole.steps}`);
+});
+
+test('types one inside another in a file with a brace too many cost work in proportion to their number', async () => {
+  const nest = (n) => `${'struct A { '.repeat(n)}${'} '.repeat(n)}}\n`;
+  const half = await counted(nest(1000));
+  const whole = await counted(nest(2000));
   assert.ok(whole.steps < 2.2 * half.steps, `${half.steps} then ${whole.steps}`);
 });
 

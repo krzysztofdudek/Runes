@@ -37,7 +37,7 @@ export declare function swiftDeadBranch(node: Node): boolean;
 export declare function swiftAttributes(node: Node): string[];
 /** The access a declaration writes for itself, undefined when it writes none. `private(set)` says only who writes, so it is no access here. */
 export declare function swiftAccess(node: Node): SwiftAccess | undefined;
-/** A type that names one thing by segments: `A`, `M::A.B`, `A<C>.B`; `[C].B` is `Swift.Array.B`. Undefined for any other type. */
+/** A type that names one thing by segments: `A`, `M::A.B`, `A<C>.B`, `(A).B`; `[C].B` is `Swift.Array.B`. Undefined for any other type. */
 export declare function swiftTypePath(type: Node): SwiftTypePath | undefined;
 /** The written names a type stands for: each part of `A & B`, what `any`, `some` and attributes wrap; none for a tuple, a function, a metatype or a suppressed `~P`. */
 export declare function swiftTypesNamed(type: Node): SwiftWritten[];

@@ -102,16 +102,27 @@ function identifierPart(node: Node): { module?: string; part: SwiftNamePart } | 
   return selector ? { module: swiftName(selector), part } : { part };
 }
 
-/** A type that names one thing by segments: `A`, `M::A.B`, `A<C>.B`; `[C].B` is `Swift.Array.B`. Undefined for any other type. */
+/** `(A)` is `A`: a type in brackets by itself is no tuple. */
+function withoutBrackets(type: Node | null): Node | null {
+  let node = type;
+  while (node?.type === 'tuple_type' && node.namedChildCount === 1) {
+    const inner = node.namedChild(0)!.childForFieldName('type');
+    if (inner === null) break;
+    node = inner;
+  }
+  return node;
+}
+
+/** A type that names one thing by segments: `A`, `M::A.B`, `A<C>.B`, `(A).B`; `[C].B` is `Swift.Array.B`. Undefined for any other type. */
 export function swiftTypePath(type: Node): SwiftTypePath | undefined {
   const members: SwiftNamePart[] = [];
-  let node: Node | null = type;
+  let node = withoutBrackets(type);
   while (node !== null && node.type === 'qualified_type') {
     const member = node.childForFieldName('member');
     const read = member === null ? undefined : identifierPart(member);
     if (read === undefined) return undefined;
     members.push(read.part);
-    node = node.childForFieldName('base');
+    node = withoutBrackets(node.childForFieldName('base'));
   }
   if (node === null) return undefined;
   members.reverse();
@@ -133,9 +144,9 @@ export function swiftTypesNamed(type: Node): SwiftWritten[] {
   const out: SwiftWritten[] = [];
   const queue: Node[] = [type];
   for (let i = 0; i < queue.length; i++) {
-    const node = queue[i]!;
+    const node = withoutBrackets(queue[i]!)!;
     if (WRAPPERS.has(node.type)) {
-      for (const child of node.namedChildren) if (child !== null && child.type !== 'attribute') queue.push(child);
+      for (const child of node.namedChildren) if (child !== null) queue.push(child);
       continue;
     }
     const path = swiftTypePath(node);
@@ -158,12 +169,12 @@ export function swiftSupers(node: Node): SwiftWritten[] {
   for (const clause of parts(node, 'inheritance_clause')) {
     for (const type of clause.namedChildren) if (type !== null) out.push(...swiftTypesNamed(type));
   }
-  if (node.type !== 'protocol_declaration' && node.type !== 'associatedtype_declaration') return out;
+  if (node.type !== 'protocol_declaration') return out;
   for (const clause of parts(node, 'generic_where_clause')) {
     for (const requirement of parts(clause, 'generic_requirement')) {
       const left = requirement.childForFieldName('left');
       const right = requirement.childForFieldName('right');
-      if (left?.text === 'Self' && right !== null && right !== undefined && requirement.children.some((c) => c?.type === ':')) out.push(...swiftTypesNamed(right));
+      if (left?.text === 'Self' && right) out.push(...swiftTypesNamed(right));
     }
   }
   return out;
