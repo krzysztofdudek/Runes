@@ -37,7 +37,7 @@ An extractor never decides whether a path exists, and a resolver never sees a tr
 
 The form a reference is written in travels in `callForm` of a `path` hint. The hint's `specifier` stays the path a person reads in the file, because consumers show it. Shell scripts are the exception (not built yet): there it is the path from where Runes found that it starts.
 
-## Stylesheets (not built yet)
+## Stylesheets
 
 CSS and SCSS share their syntax nodes, their addresses and their tools, so they share files. [languages/stylesheets.md](languages/stylesheets.md) holds the rules these files carry out.
 
@@ -54,10 +54,11 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `css-url-resolve.mts` | the file an asset address names |
 | `css-tool-module.mts` | the script `@config` and `@plugin` name |
 | `scss-resolve.mts` | the file a Sass load names, by Sass's own order |
+| `scss-tools-resolve.mts` | the file Vite and webpack take for a Sass load, which each look in an order of their own |
 | `style-package.mts` | the stylesheet a package of the repository gives, from its `exports` and its fields. The conditions, the fields, the spellings of a path in `exports` and the lookup in the package's folder are arguments, so CSS and Sass ask the same reader |
 | `style-project.mts` | the settings that govern a stylesheet: which tool and from which folder, its aliases, its load paths, and whether a relative address is read from the file it stands in |
 
-`src/relations/embedded-views.mts` cuts a component into its languages. The reader of `<script>` leaves `typescript.mts` for it, because a component is not TypeScript; the part that finds the elements in the text goes with it and is exported from there, because the resolvers of [HTML](#html-not-built-yet) ask it too.
+`src/relations/embedded-views.mts` cuts a component into its languages. It holds the reader of `<script>` too, because a component is not TypeScript; the part that finds the elements in the text is exported from there, because the resolvers of [HTML](#html-not-built-yet) ask it too.
 
 Both extractors declare no keys: every address names its file, or stays `unfollowed`.
 
@@ -147,12 +148,12 @@ What must not reach what, and what breaks when it does. The law in `.lawcheck/` 
 | A language's files do not use another language's. What two share has a file of its own: `lines`, `scope-walk`, `types`, `<a>-<b>-shared`, `jvm-same-package`. | A fix in one language would move the edges of another. |
 | `extractors/registry.mts` and `resolve-path.mts` are the only places that know every language. `resolver.mts` still knows C#, Ruby and Java by name, and takes no new one. `repo-layout.mts` knows C, C++, PHP and Ruby, whose resolvers need facts about the whole repository. Shell scripts will ask it for files by name, which belongs to no language (not built yet). | A new language would be spread over the resolver. |
 
-These hold for the files of stylesheets, HTML and shell scripts and are not built yet:
+These hold for the files of stylesheets, HTML and shell scripts. Those of shell scripts are not built yet:
 
 | Boundary | What breaks without it |
 |---|---|
 | Readers (`css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`) use no resolver and no `style-project`. | Whether an address counts as a use would depend on the files around it. |
-| Resolvers (`css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `style-package`) and `style-project` use no `web-tree-sitter` type and no reader. | An answer about a path could not be tested without a tree. |
+| Resolvers (`css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-tools-resolve`, `style-package`) and `style-project` use no `web-tree-sitter` type and no reader. | An answer about a path could not be tested without a tree. |
 | Files named `css-` do not use files named `scss-`. The other direction is free. | Less, which takes the `css-` files, would bring Sass along. |
 | `style-project.mts` alone reads the configuration of a build tool for stylesheets, through `bundler-alias.mts`. | Two readers of one configuration would disagree. |
 | `embedded-views.mts` uses nothing of the repository. | A consumer's view of a component or a page would depend on how a language is read. |
@@ -191,15 +192,15 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `file-source` | `src/relations/file-view.mts`, `exact-case.mts` | the two files under `src/relations/` that read the disk |
 | `embedded-views` | `src/relations/embedded-views.mts` | it finds the elements of a text and cuts it into views. It uses nothing, so a component and a page are cut the same way. The resolvers of a page ask it for `<base>` and the import map |
 | `registry` | `extractors/registry.mts` | the other place that knows every language. It uses readers and no resolver |
-| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
+| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads` | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
 | `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |
 | `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what readers of several languages have in common. It uses no language |
 | `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader. What a page says of its own addresses it takes from `embedded-views`, as text and never as a tree (not built yet) |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
 | `settings` | `*-alias`, `*-range`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
-| `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve` in `extractors/` (not built yet) | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
-| `style-package` | `extractors/style-package.mts` (not built yet) | the one reader of the stylesheet a package gives. What CSS and Sass ask differently comes as arguments, so it uses neither `style-project` nor a resolver of stylesheets |
-| `style-project` | `extractors/style-project.mts` (not built yet) | the one reader of a build tool's configuration for stylesheets |
+| `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-tools-resolve` in `extractors/` | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
+| `style-package` | `extractors/style-package.mts` | the one reader of the stylesheet a package gives. What CSS and Sass ask differently comes as arguments, so it uses neither `style-project` nor a resolver of stylesheets |
+| `style-project` | `extractors/style-project.mts` | the one reader of a build tool's configuration for stylesheets |
 | `cli`, `mcp`, `testkit`, `fs` | the folder of that name in `src/` | subpaths that a consumer vendors one by one. `mcp` uses `cli`; `testkit` uses both |
 | `runtime-pins` | `src/testkit/runtime/` | the one part of `testkit` that reads the grammar manifest |
 | `built` | `dist/` | the compiler writes it. `src/` may not use it |
