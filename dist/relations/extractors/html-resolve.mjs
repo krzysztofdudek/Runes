@@ -150,14 +150,16 @@ function fromSite(name, page, module, deps) {
         return OUTSIDE;
     return (module && role === 'built' ? imported(rest, joinRel(site.root, path.posix.basename(page)), deps) : undefined) ?? UNFOLLOWED;
 }
-/** Whether Vite may take another file than TypeScript did: a file of the same name with another ending, or one beside the folder whose index it is. */
+/** Whether Vite may take another file than TypeScript did: a file of the same name with another ending, one beside the folder whose index it is, or a file of types, which Vite never takes. */
 function disputed(file, deps) {
+    if (/\.d\.[cm]?ts$/.test(file))
+        return true;
     const ending = path.posix.extname(file);
     const stem = file.slice(0, file.length - ending.length);
     const stems = path.posix.basename(stem) === 'index' ? [stem, folderOf(file)] : [stem];
     return stems.some((each) => VITE_ENDINGS.some((other) => `${each}${other}` !== file && deps.files.isFile(`${each}${other}`)));
 }
-/** Step 6: the file an `import` of the name would take, written in `from`. Only one under that name and one ending: files of types, `rootDirs`, `moduleSuffixes` and `types` of a `package.json` are TypeScript's alone. */
+/** Step 6: the file an `import` of the name would take, written in `from`. Only one under that name and one ending: `rootDirs`, `moduleSuffixes` and `types` of a `package.json` are TypeScript's alone. */
 function imported(name, from, deps) {
     const answer = deps.asTypeScript(/^\.{1,2}(?:\/|$)/.test(name) ? name : `./${name}`, from);
     if (answer === undefined || !('file' in answer))
