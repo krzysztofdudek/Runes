@@ -2,6 +2,8 @@
  * The types of all records put together: every declaration under the type it belongs to, extensions bound to their types, supertypes and aliases followed, access asked (docs/languages/swift.md). It does not know the order in which a written name is looked up: that is `bind`, which the caller gives.
  */
 import { swiftExtensionSegment, swiftKey, swiftKeySegments, swiftWritten, swiftWrittenParts } from './swift-facts.mjs';
+/** How many rounds of binding one set of extensions may take, each waiting for the one before. Projects people write need five or fewer. */
+const MOST_ROUNDS = 64;
 const SEP = '\u0001';
 const topId = (module) => `top${SEP}${module ?? ''}`;
 const libraryId = (name) => `library${SEP}${name}`;
@@ -36,6 +38,7 @@ function putTogether(records, world, passes) {
     const locals = new Map();
     /** The alias whose target is being looked up: that lookup does not find it. What the lookup needs to know on its way, a supertype or another alias, is looked up without this. */
     let hidden;
+    const beyond = new Set();
     const derefs = new Map();
     const answers = new Map();
     const superRefs = new Map();
@@ -286,9 +289,17 @@ function putTogether(records, world, passes) {
         const ambiguous = [];
         const aliases = [start];
         const met = new Set([start.id]);
-        for (let i = 0; i < aliases.length; i++) {
+        // Whether every alias before the one read now only named the next: then each of them stands for what the last one does.
+        let chain = true;
+        let kin;
+        for (let i = 0; i < aliases.length && kin === undefined; i++) {
             const alias = aliases[i];
             hidden = alias;
+            if (i > 0) {
+                const before = aliases[i - 1].declared;
+                chain &&= before.length === 1 && before[0].declaration.kind === 'typealias' && before[0].declaration.alias.length === 1;
+            }
+            const only = alias.declared.length === 1 && alias.declared[0].declaration.alias.length === 1;
             for (const { file, declaration, within } of alias.declared) {
                 if (declaration.kind !== 'typealias') {
                     if (!types.includes(alias))
@@ -317,26 +328,32 @@ function putTogether(records, world, passes) {
                     }
                     else if (!met.has(bound.type.id)) {
                         met.add(bound.type.id);
-                        if (isAlias(bound.type))
-                            aliases.push(bound.type);
-                        else
+                        if (!isAlias(bound.type))
                             types.push(bound.type);
+                        else if (only && types.length + library.length + strangers.length + ambiguous.length === 0 && !unfollowed && (kin = derefs.get(bound.type.id)) !== undefined)
+                            continue;
+                        else
+                            aliases.push(bound.type);
                     }
                 }
             }
         }
         askingDeref.delete(start.id);
         hidden = was;
-        const out = { types, library };
-        if (ambiguous.length > 0)
-            out.ambiguous = sorted(ambiguous);
-        const outside = strangers.length > 0;
-        if (outside)
-            Object.assign(out, { outside: true, strangers });
-        if (unfollowed || (types.length === 0 && !outside && ambiguous.length === 0))
-            out.unfollowed = true;
+        let out = kin;
+        if (out === undefined) {
+            out = { types, library };
+            if (ambiguous.length > 0)
+                out.ambiguous = sorted(ambiguous);
+            const outside = strangers.length > 0;
+            if (outside)
+                Object.assign(out, { outside: true, strangers });
+            if (unfollowed || (types.length === 0 && !outside && ambiguous.length === 0))
+                out.unfollowed = true;
+        }
         if (cuts === before)
-            derefs.set(start.id, out);
+            for (const alias of chain ? aliases : [start])
+                derefs.set(alias.id, out);
         return out;
     };
     /** What `Self` must be in the extensions of `unit`, looked up from inside them, where the extended type is seen and this is not. */
@@ -389,7 +406,7 @@ function putTogether(records, world, passes) {
             steps++;
             const h = holders.get(id);
             if (h === undefined)
-                return false;
+                return beyond.has(name) ? (stopped = true) : false;
             const nested = seen(h.nested.get(name)?.filter((t) => !isValue(t) && (aliases || !isAlias(t))), file, true);
             for (const type of nested)
                 if (!types.includes(type))
@@ -414,7 +431,7 @@ function putTogether(records, world, passes) {
                     found = true;
                 }
             }
-            if (!found && h.unseen.has(name))
+            if (!found && (h.unseen.has(name) || beyond.has(name)))
                 found = stopped = true;
             return found;
         };
@@ -543,6 +560,15 @@ function putTogether(records, world, passes) {
         for (const kept of [derefs, answers, superRefs, selfRefs])
             kept.clear();
     };
+    /** What an extension past the last round declares: nobody can say which type has it. */
+    const leave = (unit) => {
+        for (const { name } of unit.members)
+            beyond.add(name);
+        for (const name of unit.unseen)
+            beyond.add(name);
+        for (const { segments } of unit.declarations)
+            beyond.add(segments[segments.length - 1]);
+    };
     const boundTo = (unit) => {
         const answer = world.bind(unit.written, unit.file, '', api);
         if ('type' in answer)
@@ -551,11 +577,11 @@ function putTogether(records, world, passes) {
     };
     const idOf = (unit) => `${unit.file}\0${unit.key}`;
     const pending = new Set([...units.values()].filter((unit) => !passes.untold.has(idOf(unit))));
-    for (;;) {
+    for (let round = 0;; round++) {
         const found = [...pending].map((unit) => [unit, boundTo(unit)]);
         const bindable = found.filter(([, refs]) => refs.types.length > 0);
         const early = bindable.filter(([unit]) => !passes.late.has(idOf(unit)));
-        const now = early.length > 0 ? early : bindable;
+        const now = round >= MOST_ROUNDS ? [] : early.length > 0 ? early : bindable;
         for (const [unit, refs] of now) {
             pending.delete(unit);
             unit.targets = refs.types;
@@ -570,11 +596,17 @@ function putTogether(records, world, passes) {
                 for (const name of names)
                     unit.listed.add(name);
             }
-            if (listed.length === 0)
+            if (listed.length === 0 || round >= MOST_ROUNDS) {
+                if (round >= MOST_ROUNDS)
+                    for (const unit of pending)
+                        if (unit.library === undefined)
+                            leave(unit);
                 break;
+            }
         }
         forget();
     }
+    forget();
     for (const type of byId.values())
         type.files.sort();
     const moved = [...units.values()].filter((unit) => {

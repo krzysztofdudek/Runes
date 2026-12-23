@@ -171,7 +171,7 @@ For a name `N` in a file `F` of the module `M`. The first step that answers ends
 
 An alias leads to its own file, and what follows it is read in the type it stands for. An alias called like its target does not find itself.
 
-Extensions are bound to their types first, again and again until nothing changes, because `extension API.V2` may wait for a `V2` another extension declares. When an extension bound later brings a nearer type of the name, the binding starts again.
+Extensions are bound to their types first, again and again until nothing changes, because `extension API.V2` may wait for a `V2` another extension declares. When an extension bound later brings a nearer type of the name, the binding starts again. A chain in which more than 64 extensions wait one for another is not followed to its end, and a member that only the rest declare is `unfollowed`.
 
 ### What a type from outside may hide
 

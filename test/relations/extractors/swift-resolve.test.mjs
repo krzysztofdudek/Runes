@@ -5,6 +5,7 @@ import { listedFileView } from '@chrisdudek/runes/relations';
 import { makeSwiftLookup } from '../../../dist/relations/extractors/swift-resolve.mjs';
 import { makeSwiftModules } from '../../../dist/relations/extractors/swift-modules-resolve.mjs';
 import { decl, ext, record } from '../../helpers/swift-records.mjs';
+import { assertLinear, counted } from '../../helpers/work.mjs';
 
 const manifest = (targets, deps = []) => `// swift-tools-version:6.0\nimport PackageDescription\nlet package = Package(name: "p", dependencies: [${deps.map((d) => `.package(path: "${d}")`).join(', ')}], targets: [\n${targets.map((t) => `.target(name: "${t}")`).join(',\n')}\n])\n`;
 const A = 'Sources/App/a/A.swift';
@@ -1134,4 +1135,45 @@ test('step 1: a name a supertype brings that is in no older list is silent too',
   assert.deepEqual(type(l, 'Coordinator', USE, 'Host'), 'unfollowed');
   assert.deepEqual(type(l, 'AllCases', USE, 'All'), 'unfollowed');
   assert.deepEqual(type(l, 'Coordinator', USE, 'Other'), files(A));
+});
+
+/** `n` extensions of which each can be bound only once the one before it is: `extension T0` declares what `T1` stands for, and so on. */
+function extensionChain(n) {
+  const declarations = [pub('T0')];
+  const extensions = [];
+  for (let i = 1; i <= n; i++) {
+    extensions.push(ext(`T${i - 1}`));
+    declarations.push(pub(`extension T${i - 1}+Next${i}`, 'typealias', { alias: ['T0'] }), pub(`T${i}`, 'typealias', { alias: [`T${i - 1}.Next${i}`] }));
+  }
+  return [[A, record(declarations, extensions)]];
+}
+
+test('extensions that wait for one another are bound, and past the last round what they declare is unfollowed', () => {
+  const short = lookup(extensionChain(20));
+  assert.deepEqual(type(short, 'T19.Next20', A), files(A));
+  const long = lookup(extensionChain(200));
+  assert.deepEqual(type(long, 'T19.Next20', A), files(A));
+  assert.deepEqual(type(long, 'T150.Next151', A), 'unfollowed');
+  assert.deepEqual(type(long, 'T0.Next200', A), 'unfollowed');
+});
+
+test('a long chain of extensions costs its first use in proportion to its length', async () => {
+  const run = (n) => () => {
+    const l = lookup(extensionChain(n));
+    return counted(() => type(l, 'T1', A));
+  };
+  await assertLinear(run(250), run(2000));
+});
+
+test('a chain of aliases is followed once, in whichever order its names are asked', async () => {
+  const run = (n, turn) => () => {
+    const declarations = [pub('A0'), pub('A0+In')];
+    for (let i = 1; i < n; i++) declarations.push(pub(`A${i}`, 'typealias', { alias: [`A${i - 1}`] }));
+    const l = lookup([[A, record(declarations)]]);
+    const asked = turn(Array.from({ length: n }, (_, i) => i));
+    return counted(() => {
+      for (const i of asked) assert.deepEqual(type(l, `A${i}.In`, A), files(A));
+    });
+  };
+  for (const turn of [(all) => all, (all) => all.reverse()]) await assertLinear(run(250, turn), run(2000, turn));
 });
