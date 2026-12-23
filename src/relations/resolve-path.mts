@@ -163,9 +163,13 @@ export function makeResolvePathToFile(
     const use = { specifier, fromFile, language, callForm };
     switch (callForm) {
       case 'style-import':
+      case 'style-import-css':
       case 'style-from':
         return resolveCssPath(use, styleDeps);
       case 'url':
+      case 'url-nested':
+      case 'url-value':
+      case 'url-value-nested':
       case 'url-string':
         return resolveCssUrl(use, styleDeps);
       case 'style-tool':
