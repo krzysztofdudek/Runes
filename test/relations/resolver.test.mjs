@@ -1076,6 +1076,9 @@ describe('a use written in a shell script', () => {
     ['app/a.sh', '. /etc/x.sh', { reason: 'outside' }],
     ['app/a.sh', '# shellcheck source=lib/y.sh\n. "$X"', 'lib/y.sh'],
     ['app/a.sh', '# shellcheck source=nowhere/y.sh\n. ./b.sh', 'app/b.sh'],
+    // The command names the file exactly, and several others fit the author's line.
+    ['app/a.sh', '# shellcheck source=l/two.bash\n. "$(dirname "$0")/../one/l/two.bash"', 'one/l/two.bash'],
+    ['app/a.sh', '# shellcheck source=lib/y.sh\n. "$(dirname "$0")/made.sh"', 'lib/y.sh'],
     ['app/a.bats', 'load ../lib/x', 'lib/x.bash'],
     // The first reading that several files fit ends the use: the plain name is not asked.
     ['app/helper.bash', 'load ../l/two', { ambiguous: ['one/l/two.bash', 'two/l/two.bash'] }],

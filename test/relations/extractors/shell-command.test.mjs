@@ -168,8 +168,10 @@ describe('a function of the file named like a word Runes knows', () => {
   });
 });
 
-describe('a loop of zsh over a list in brackets', () => {
+describe('a list of zsh in brackets', () => {
   table([
+    ['l=(\n  a/x.zsh(N)\n  b/y.zsh(N)\n  /opt/{b,c}/bin(N)\n)', []],
+    ['source a/x.zsh(N)', ['1 script-process a/x.zsh']],
     ['for f (a/x.sh b/y.sh) source $f', ['1 computed $f']],
     ['for f (a/x.sh $(./y.sh)) :', ['1 script-process y.sh']],
     ['f=a/x.sh\nfor f (b/y.sh) :\nsource $f', ['3 computed $f']],

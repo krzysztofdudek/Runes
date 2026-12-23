@@ -87,7 +87,7 @@ The line of a use is the line its path starts on. The kind is `'import'`.
 |---|---|
 | `source x`, `. x` | the first argument is the file, the rest are its arguments. `--` before it is skipped |
 | `load x` in a `.bats` or `.bash` file | bats: `x.bash`, then `x` |
-| `# shellcheck source=x` above a `source` | the author names the file. It goes first, and the path in the command after it. `/dev/null` names nothing, and Runes reads the command as if the line were not there |
+| `# shellcheck source=x` above a `source` | the author names the file. It goes first, and the path in the command after it. When the command starts from the folder of the script or the root of the repository, its own path goes first, because the shell reads that very file. `/dev/null` names nothing, and Runes reads the command as if the line were not there |
 | `./x`, `a/x`, `"$D/x"` as a command | a program or a script of the project, in any language |
 | `bash x`, also with `sh`, `dash`, `ash`, `ksh`, `mksh`, `zsh` | the first argument that is no option |
 | `python x.py`, also with `python2`, `python3` and `python3.12` | the first argument that is no option, when it ends in `.py` |
@@ -112,7 +112,7 @@ A use stands wherever the shell runs it: in a condition, a loop, a function, bra
 - **Data:** `cat x`, `cp x y`, `[ -f x ]`, `awk -f x`, `docker build -f x`, `make -C x`, `source <(x)`.
 - **Text:** a comment, a string, a here-document whose mark has quotes.
 - **A function of the file:** a file that defines a function named `source`, `.` or `load`, or like a word that runs another command, a shell or an interpreter (`sudo`, `run`, `env`, `bash`, `python`), calls that function. `command sudo ./x.sh`, `/usr/bin/sudo ./x.sh` and `env bash x.sh` pass it by, and so they are uses.
-- **The list of a loop** in zsh, `for f (a/x.zsh b/y.zsh)`. Runes looks for it because the grammar reads a command there.
+- **A list in zsh,** `for f (a/x.zsh b/y.zsh)` or `files=(a/x.zsh(N))`, and `0="…"`, which gives `$0` a value. The grammar reads a command there, so Runes looks for them. In a file with errors it can still take a word for a command; in five zsh projects no such word led to a file.
 - **Names:** a function, a variable, an alias, `autoload` of zsh. The script does not say which file they come from.
 
 ## Where a path starts

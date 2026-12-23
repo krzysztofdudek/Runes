@@ -990,9 +990,14 @@ function shellUsesOf(file: ParsedFile): DetectedDep[] {
     if (load !== undefined) return add(load.word.line, load.paths);
     const use = commandUse(command, bats);
     if (use === undefined) return;
-    // The author names the file: it is asked first, and then what the command says.
+    // `a/x.zsh(N)` in a list of zsh: the grammar loses the list and reads a command.
+    if (use.word === command.words[0] && file.content[use.word.node.endIndex] === '(') return;
     const source = isSource(command, bats) ? directive(command.node.startIndex) : undefined;
-    add(use.word.line, source === undefined ? [use.path] : [sourcePath(command, source), use.path]);
+    if (source === undefined) return add(use.word.line, [use.path]);
+    // The shell reads the file a known start leads to. From any other start the author's path is asked first.
+    const known = use.path.callForm === 'script-file' || use.path.callForm === 'script-root';
+    const named = sourcePath(command, source);
+    add(use.word.line, known ? [use.path, named] : [named, use.path]);
   });
   return uses.sort((a, b) => a.line - b.line);
 }
