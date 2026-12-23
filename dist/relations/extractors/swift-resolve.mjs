@@ -12,23 +12,36 @@ const UNFOLLOWED = { why: 'unfollowed' };
 const sorted = (files) => [...new Set(files)].sort();
 const ambiguous = (files) => ({ why: 'ambiguous', files: sorted(files) });
 const idOf = (module) => `${module.package}\u0002${module.folder}\u0002${module.name}`;
-const isExported = (i) => i.attributes.includes('_exported');
 export function makeSwiftLookup(records, modules) {
     let steps = 0;
     const byId = new Map();
-    const moduleOf = (file) => {
-        const module = modules.moduleOf(file);
-        if (module === undefined)
-            return undefined;
+    const known = (module) => {
         const id = idOf(module);
         byId.set(id, module);
         return id;
     };
+    const moduleOf = (file) => {
+        const module = modules.moduleOf(file);
+        if (module === undefined)
+            return undefined;
+        return known(module);
+    };
+    /** The imports of a file. */
+    const edgesOf = (file) => (records.get(file)?.imports ?? []).map((one) => {
+        steps++;
+        const { names } = swiftWrittenParts(one.path);
+        const named = modules.moduleNamed(names[0], file);
+        const edge = { to: typeof named === 'string' ? named : ('ambiguous' in named ? named.ambiguous : [named]).map(known), testable: one.attributes.includes('testable') };
+        if (one.kind !== undefined && names.length > 1)
+            edge.only = names[names.length - 1];
+        return edge;
+    });
     let grouped;
     const group = () => {
         if (grouped !== undefined)
             return grouped;
         grouped = { imports: new Map(), exported: new Map(), unread: new Set() };
+        const met = new Set();
         for (const file of [...records.keys()].sort()) {
             steps++;
             const id = moduleOf(file) ?? '';
@@ -37,82 +50,69 @@ export function makeSwiftLookup(records, modules) {
                 grouped.unread.add(id);
                 continue;
             }
-            for (const one of facts.imports) {
-                for (const into of isExported(one) ? [grouped.imports, grouped.exported] : [grouped.imports]) {
-                    let list = into.get(id);
-                    if (list === undefined)
-                        into.set(id, (list = []));
-                    list.push({ import: one, from: file });
+            for (const [at, edge] of edgesOf(file).entries()) {
+                if (typeof edge.to !== 'string') {
+                    const into = grouped.imports.get(id) ?? new Set();
+                    for (const module of edge.to)
+                        into.add(module);
+                    grouped.imports.set(id, into);
                 }
+                if (!facts.imports[at].attributes.includes('_exported'))
+                    continue;
+                const key = JSON.stringify([id, edge.to, edge.only]);
+                if (met.has(key))
+                    continue;
+                met.add(key);
+                const list = grouped.exported.get(id);
+                // `@testable` counts in its own file alone.
+                const passed = { ...edge, testable: false };
+                if (list === undefined)
+                    grouped.exported.set(id, [passed]);
+                else
+                    list.push(passed);
             }
         }
         return grouped;
     };
-    const emptySight = () => ({ whole: new Map(), doubtful: new Set(), single: new Map(), seen: new Map(), unfollowed: false });
-    /** Adds `imports` to `into`, and what the modules they open whole pass on. `file` is the one whose `@testable` counts. */
-    const open = (into, imports, file, own) => {
-        const queue = [...imports];
-        for (let i = 0; i < queue.length; i++) {
-            steps++;
-            const { import: one, from } = queue[i];
-            const { names } = swiftWrittenParts(one.path);
-            const single = one.kind !== undefined && names.length > 1;
-            const named = modules.moduleNamed(names[0], from);
-            const several = typeof named === 'object' && 'ambiguous' in named;
-            const found = typeof named === 'string' ? [named] : 'ambiguous' in named ? named.ambiguous : [named];
-            if (single) {
-                const name = names[names.length - 1];
-                let list = into.single.get(name);
-                if (list === undefined)
-                    into.single.set(name, (list = []));
-                list.push(...found);
-            }
-            for (const module of found) {
-                if (typeof module === 'string') {
-                    if (module === 'unfollowed' && !single)
-                        into.unfollowed = true;
-                    continue;
-                }
-                const id = idOf(module);
-                byId.set(id, module);
-                if (id === own)
-                    continue;
-                if (from === file && one.attributes.includes('testable'))
-                    into.seen.set(id, 'testable');
-                else if (!into.seen.has(id))
-                    into.seen.set(id, 'public');
-                if (single)
-                    continue;
-                if (several)
-                    into.doubtful.add(id);
-                if (!into.whole.has(id)) {
-                    into.whole.set(id, module);
-                    queue.push(...(group().exported.get(id) ?? []));
-                }
-            }
-        }
+    const exportedBy = (id) => group().exported.get(id) ?? [];
+    const kept = new Map();
+    /** The imports that count for a file: its own, and the `@_exported` ones of its module, or of every file of no target. */
+    const importsOf = (file) => {
+        let found = kept.get(file);
+        if (found === undefined)
+            kept.set(file, (found = [...exportedBy(moduleOf(file) ?? ''), ...edgesOf(file)]));
+        return found;
     };
-    /** What every file of a module, or every file of no target, is given by the `@_exported` imports among them. */
-    const shared = new Map();
     const sights = new Map();
     const sightOf = (file) => {
         let found = sights.get(file);
         if (found !== undefined)
             return found;
-        const own = moduleOf(file);
-        let base = shared.get(own ?? '');
-        if (base === undefined) {
-            shared.set(own ?? '', (base = emptySight()));
-            open(base, group().exported.get(own ?? '') ?? [], undefined, own);
+        found = { whole: new Set(), seen: new Map(), unfollowed: false };
+        const queue = importsOf(file).map((edge) => ({ edge, alone: edge.only !== undefined }));
+        const met = new Set();
+        for (const { edge, alone } of queue) {
+            steps++;
+            if (typeof edge.to === 'string') {
+                if (edge.to === 'unfollowed' && !alone)
+                    found.unfollowed = true;
+                continue;
+            }
+            for (const id of edge.to) {
+                if (edge.testable)
+                    found.seen.set(id, 'testable');
+                else if (!found.seen.has(id))
+                    found.seen.set(id, 'public');
+                const key = `${alone ? 1 : 0}${id}`;
+                if (met.has(key))
+                    continue;
+                met.add(key);
+                if (!alone)
+                    found.whole.add(id);
+                for (const next of exportedBy(id))
+                    queue.push({ edge: next, alone: alone || next.only !== undefined });
+            }
         }
-        found = {
-            whole: new Map(base.whole),
-            doubtful: new Set(base.doubtful),
-            single: new Map([...base.single].map(([name, list]) => [name, [...list]])),
-            seen: new Map(base.seen),
-            unfollowed: base.unfollowed,
-        };
-        open(found, (records.get(file)?.imports ?? []).map((one) => ({ import: one, from: file })), file, own);
         sights.set(file, found);
         return found;
     };
@@ -124,13 +124,9 @@ export function makeSwiftLookup(records, modules) {
             return found;
         found = new Set([own]);
         for (const id of found) {
-            for (const { import: one, from } of group().imports.get(id) ?? []) {
+            for (const module of group().imports.get(id) ?? []) {
                 steps++;
-                const named = modules.moduleNamed(swiftWrittenParts(one.path).names[0], from);
-                if (typeof named === 'string')
-                    continue;
-                for (const module of 'ambiguous' in named ? named.ambiguous : [named])
-                    found.add(idOf(module));
+                found.add(module);
             }
         }
         loaded.set(own, found);
@@ -174,100 +170,126 @@ export function makeSwiftLookup(records, modules) {
             return UNFOLLOWED;
         return answers.some((a) => a.unfollowed) ? UNFOLLOWED : undefined;
     };
+    /** `name` in the modules `edges` open and in those they pass on. A module that declares it hides what it passes on. `alone` is undefined when no import of the name alone counts. */
+    function meet(types, edges, name, file, seenAs = () => file) {
+        const nothing = () => ({ hits: new Map(), values: [], outside: false, hidden: false, empty: false });
+        const met = { alone: undefined, whole: nothing() };
+        const queue = edges.map((edge) => ({ edge, alone: false, doubtful: false, veiled: false }));
+        const asked = new Set();
+        for (const { edge, ...from } of queue) {
+            steps++;
+            if (edge.only !== undefined && edge.only !== name)
+                continue;
+            const alone = from.alone || edge.only !== undefined;
+            const into = alone ? (met.alone ??= nothing()) : met.whole;
+            // A module on the way may declare the name itself.
+            if (from.veiled)
+                into.hidden = true;
+            if (typeof edge.to === 'string') {
+                if (edge.to === 'unfollowed')
+                    into.empty = true;
+                else if (edge.only !== undefined)
+                    into.outside = true;
+                continue;
+            }
+            const doubtful = from.doubtful || edge.to.length > 1;
+            for (const id of edge.to) {
+                const key = JSON.stringify([id, alone, doubtful]);
+                if (asked.has(key))
+                    continue;
+                asked.add(key);
+                steps++;
+                const type = types.top(id, name, seenAs(id));
+                if (type !== undefined) {
+                    into.hits.set(id, { type, doubtful: doubtful && into.hits.get(id)?.doubtful !== false });
+                    continue;
+                }
+                into.values.push(...types.values(id, name, seenAs(id)));
+                const veiled = unread(types, id, name, file);
+                if (veiled)
+                    into.hidden = true;
+                else if (isEmpty(id))
+                    into.empty = true;
+                for (const next of exportedBy(id))
+                    queue.push({ edge: next, alone, doubtful, veiled });
+            }
+        }
+        return met;
+    }
+    /** The one of what was met that the compiler takes, or undefined when nothing was. */
+    function chosen(types, { alone, whole }, next, { file, expression }) {
+        for (const met of alone === undefined ? [whole] : [alone, whole]) {
+            const hits = [...met.hits.values()];
+            const values = expression && met.values.length > 0;
+            if (met.hidden || values || (met.outside && hits.length > 0))
+                return UNFOLLOWED;
+            if (met.outside)
+                return OUTSIDE;
+            if (hits.length > 0) {
+                // In an expression the compiler tries each and keeps the one that has what follows.
+                const fit = hits.length > 1 && expression && next !== undefined
+                    ? hits.filter(({ type }) => {
+                        const answer = types.member(type, next, file, { protocols: true, values: true });
+                        return answer.type !== undefined || answer.values.length > 0;
+                    })
+                    : hits;
+                return fit.length === 1 && (met === alone || !fit[0].doubtful) ? { type: fit[0].type } : ambiguous(hits.flatMap(({ type }) => type.files));
+            }
+            // An import of one name says that the name is there, though no file shows it.
+            if (met === alone && met.values.length === 0)
+                return met.empty ? UNFOLLOWED : OUTSIDE;
+        }
+        return undefined;
+    }
     /** The first name of a written one, by steps 1 to 5, or undefined when none of them answers. */
     function first(types, name, next, within, { file, expression }) {
         const own = moduleOf(file);
         const levels = types.around(file, within);
-        for (const level of levels) {
-            if (level.params.has(name))
-                return OUTSIDE;
-            if (level.unfollowed)
-                return UNFOLLOWED;
-            const answers = level.library === undefined
-                ? level.types.map((type) => types.member(type, name, file, { protocols: expression, values: expression }))
-                : [types.library(level.library, name, file)];
-            const found = merged(answers, expression);
-            if (found !== undefined)
-                return found;
-            if (LIBRARY_PARAMETERS.has(name) && (level.library !== undefined || answers.some((a) => a.outside)))
-                return OUTSIDE;
-        }
-        const top = types.top(own, name, file);
-        if (top !== undefined)
-            return own !== undefined || top.files.includes(file) ? { type: top } : UNFOLLOWED;
-        if (expression && types.values(own, name, file).length > 0)
-            return UNFOLLOWED;
-        if (unread(types, own, name, file))
-            return UNFOLLOWED;
-        const sight = sightOf(file);
-        const single = sight.single.get(name);
-        if (single !== undefined) {
-            const hits = [];
-            let outside = false;
-            let unfollowed = false;
-            for (const module of single) {
-                if (typeof module === 'string') {
-                    if (module === 'outside')
-                        outside = true;
-                    else
-                        unfollowed = true;
-                    continue;
-                }
-                const id = idOf(module);
-                const type = types.top(id, name, file);
-                if (type !== undefined)
-                    hits.push(type);
-                else if ((expression && types.values(id, name, file).length > 0) || unread(types, id, name, file))
-                    unfollowed = true;
-            }
-            if (unfollowed || (outside && hits.length > 0))
-                return UNFOLLOWED;
-            if (outside)
-                return OUTSIDE;
-            const found = one(hits);
-            if (found !== undefined)
-                return found;
-        }
-        const hits = [];
-        let values = false;
-        let hidden = false;
-        let empty = sight.unfollowed;
-        for (const id of sight.whole.keys()) {
-            steps++;
-            const type = types.top(id, name, file);
-            if (type !== undefined)
-                hits.push({ id, type });
-            else if (expression && types.values(id, name, file).length > 0)
-                values = true;
-            else if (unread(types, id, name, file))
-                hidden = true;
-            else if (isEmpty(id))
-                empty = true;
-        }
-        if (hidden || (values && hits.length > 0))
-            return UNFOLLOWED;
-        if (hits.length > 0) {
-            // In an expression the compiler tries each and keeps the one that has what follows.
-            const fit = hits.length > 1 && expression && next !== undefined
-                ? hits.filter(({ type }) => {
-                    const answer = types.member(type, next, file, { protocols: true, values: true });
-                    return answer.type !== undefined || answer.values.length > 0;
-                })
-                : hits;
-            if (fit.length === 1 && !sight.doubtful.has(fit[0].id))
-                return { type: fit[0].type };
-            return ambiguous(hits.flatMap(({ type }) => type.files));
-        }
-        if (values)
-            return UNFOLLOWED;
-        if (!expression) {
+        /** A supertype from outside may declare it. */
+        let shadowed = false;
+        const answer = () => {
             for (const level of levels) {
-                const found = merged(level.types.map((type) => types.member(type, name, file, { protocols: true, values: false })), false);
+                if (level.params.has(name))
+                    return OUTSIDE;
+                if (level.unfollowed)
+                    return UNFOLLOWED;
+                const answers = level.library === undefined
+                    ? level.types.map((type) => types.member(type, name, file, { protocols: expression, values: expression }))
+                    : [types.library(level.library, name, file)];
+                const found = merged(answers, expression);
                 if (found !== undefined)
                     return found;
+                if (!LIBRARY_PARAMETERS.has(name))
+                    continue;
+                if (level.library !== undefined)
+                    return OUTSIDE;
+                shadowed ||= answers.some((a) => a.outside);
             }
-        }
-        return empty ? UNFOLLOWED : undefined;
+            const top = types.top(own, name, file);
+            if (top !== undefined)
+                return own !== undefined || top.files.includes(file) ? { type: top } : UNFOLLOWED;
+            if (expression && types.values(own, name, file).length > 0)
+                return UNFOLLOWED;
+            if (unread(types, own, name, file))
+                return UNFOLLOWED;
+            const met = meet(types, importsOf(file), name, file);
+            const found = chosen(types, met, next, { file, expression });
+            if (found !== undefined)
+                return found;
+            if (!expression) {
+                for (const level of levels) {
+                    const last = merged(level.types.map((type) => types.member(type, name, file, { protocols: true, values: false })), false);
+                    if (last !== undefined)
+                        return last;
+                }
+            }
+            return met.whole.empty ? UNFOLLOWED : undefined;
+        };
+        const found = answer();
+        if (!shadowed)
+            return found;
+        // Where the repository has a type of the name too, the source does not say which of the two it is.
+        return found === undefined || found === OUTSIDE ? OUTSIDE : UNFOLLOWED;
     }
     /** The further names of a dotted one, each read in the type before it. */
     function follow(types, from, names, { file, expression, use }) {
@@ -315,26 +337,17 @@ export function makeSwiftLookup(records, modules) {
     }
     /** `names` read at the top of one module and of those it passes on. */
     function inModule(types, module, names, asked, declaration = false) {
-        const passed = emptySight();
-        const id = idOf(module);
-        byId.set(id, module);
-        open(passed, group().exported.get(id) ?? [], undefined, id);
-        const name = names[0];
-        let blocked = false;
-        for (const at of [id, ...passed.whole.keys()]) {
-            steps++;
-            // `#externalMacro` names a module its file does not import, and a declaration it may not see: it is read as a file of that module sees it.
-            const file = declaration ? (modules.filesOf(byId.get(at)).find((f) => records.has(f)) ?? asked.file) : asked.file;
-            const type = types.top(at, name, file);
-            if (type !== undefined)
-                return follow(types, type, names.slice(1), asked);
-            const values = asked.expression || declaration ? types.values(at, name, file) : [];
-            if (values.length > 0)
-                return declaration && names.length === 1 ? { files: values } : UNFOLLOWED;
-            if (unread(types, at, name, file) || isEmpty(at))
-                blocked = true;
-        }
-        return blocked ? UNFOLLOWED : OUTSIDE;
+        // `#externalMacro` names a module its file does not import, and a declaration it may not see: it is read as a file of that module sees it.
+        const seenAs = (id) => (declaration ? modules.filesOf(byId.get(id)).find((f) => records.has(f)) : undefined) ?? asked.file;
+        const met = meet(types, [{ to: [known(module)], testable: false }], names[0], asked.file, seenAs);
+        const expression = asked.expression || declaration;
+        const values = [...met.whole.values, ...(met.alone?.values ?? [])];
+        if (declaration && names.length === 1 && values.length > 0)
+            return { files: sorted(values) };
+        const found = chosen(types, met, names[1], { file: asked.file, expression });
+        if (found !== undefined)
+            return 'type' in found ? follow(types, found.type, names.slice(1), asked) : found;
+        return met.whole.empty ? UNFOLLOWED : OUTSIDE;
     }
     /** `inModule` for the module or modules an import of `name` would name. */
     function inNamed(types, named, names, asked, declaration = false) {
@@ -355,8 +368,6 @@ export function makeSwiftLookup(records, modules) {
         const level = types.around(asked.file, within)[0];
         if (level === undefined || names.length === 1)
             return OUTSIDE;
-        if (level.unfollowed)
-            return UNFOLLOWED;
         if (level.library !== undefined)
             return added(types, [...swiftWrittenParts(level.library).names, ...names.slice(1)], asked) ?? OUTSIDE;
         const each = level.types.map((type) => follow(types, type, names.slice(1), asked));
@@ -392,7 +403,7 @@ export function makeSwiftLookup(records, modules) {
         const module = parts.module ?? (parts.names.length > 1 ? parts.names[0] : undefined);
         const own = moduleOf(file);
         const sight = sightOf(file);
-        let from = [own, ...sight.whole.keys()];
+        let from = [own, ...sight.whole];
         if (module !== undefined) {
             const named = modules.moduleNamed(module, file);
             if (typeof named === 'string')

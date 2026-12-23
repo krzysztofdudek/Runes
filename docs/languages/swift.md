@@ -93,7 +93,7 @@ A file that only Xcode, XcodeGen, Tuist, Bazel or CocoaPods puts in a module bel
 
 Backticks are not part of a name. A type declared in a function is recorded for the names in its own body and for nothing else. Its key keeps everything around it, as in `Card+local 12+Row`, so a name in `Row` is looked up in `Card` too. Nothing is taken from under an `ERROR` node or from a branch of `#if false`. Both branches of any other `#if` count.
 
-**Who sees it.** `private` and `fileprivate`: the file. No word or `internal`: the module, and a file that imports it with `@testable`. `package`: the package. `public` and `open`: everyone who imports the module. A member of a type is seen in every file of a module when one of them imports the module that adds it, or a module that imports that one. A member of a protocol and a case of an `enum` have the access of their type; what an extension holds has the access of the extension where it writes none of its own (`public extension`, `private extension`). A type that cannot be seen hides nothing.
+**Who sees it.** `private` and `fileprivate`: the file. No word or `internal`: the module, and a file that imports it with `@testable`. `package`: the package, and a file of another one that imports the module with `@testable`. `public` and `open`: everyone who imports the module. A member of a type is seen in every file of a module when one of them imports the module that adds it, or a module that imports that one. A member of a protocol and a case of an `enum` have the access of their type; what an extension holds has the access of the extension where it writes none of its own (`public extension`, `private extension`). A type that cannot be seen hides nothing.
 
 ## What is a use
 
@@ -138,11 +138,12 @@ For a name `N` in a file `F` of the module `M`. The first step that answers ends
    - A supertype from outside may hold an `N` nobody can see. The search goes on outward and binds what it finds.
    - An extension of a type inside another type also sees the type parameters of the outer one: in `extension Box.Inner` those of `Box`.
    - `extension [Order]`, `[K: V]` and `Order?` extend `Swift.Array`, `Swift.Dictionary` and `Swift.Optional`. For a type of a library the name with the module and the name alone are one type, unless the repository declares a type of that name the file sees.
-   - An extended type from outside, or a supertype from outside: the types the repository itself added to it; then the names of its parameters and associated types, `outside`.
+   - An extended type from outside: the types the repository itself added to it; then the names of its parameters and associated types, `outside`.
+   - A supertype from outside: the types the repository itself added to it. A name of its parameters and associated types (`Element` in `struct S: Sequence`) is `outside`. Where the repository declares a type of that name the file sees, it is `unfollowed`, because the compiler may take either: in one and the same `S` it takes the repository's `Element` in one file and the `Element` it worked out for `Sequence` in another, by what it had looked at before.
    - In an expression, a member called `N` that is no type ends the search: no edge.
 2. **The module `M`:** a type called `N`. In an expression, a function or variable of the module called `N` ends the search.
-3. **An import of `N` alone,** in `F`, or marked `@_exported` anywhere in `M` or in a module `F` sees. Its module is outside: `outside`.
-4. **The modules `F` imports whole,** and those `@_exported` by `M` and by them, to any depth, when they let `F` see `N`. Two of them: in an expression with a further name, the one that has it as a member or a nested type. None or both, or the place of a type: `ambiguous`.
+3. **An import of `N` alone,** in `F`, or marked `@_exported` anywhere in `M` or in a module `F` sees. It leads to `N` in the module it names or in one that module passes on. Its module is outside, or no file of the repository declares `N` there: `outside`.
+4. **The modules `F` imports whole,** and those `@_exported` by `M` and by them, to any depth, when they let `F` see `N`. Two of them: in an expression with a further name, the one that has it as a member or a nested type. None or both, or the place of a type: `ambiguous`. In this step and the one before, a module that declares `N` itself hides what it passes on: `Kit` with `@_exported import Core` and a `Row` of its own gives its own, unless `F` reaches `Core` another way too.
 5. **In the place of a type,** the aliases and associated types of the protocols the enclosing types adopt.
 6. **A module called `N`,** when a further name follows and `F` sees the module: the further name is read in it, from step 2 on.
 
@@ -156,7 +157,7 @@ Extensions are bound to their types first, again and again until nothing changes
 |---|---|
 | `outside` | no step answered: a library gives the name. This is what `String` and `View` get |
 | `ambiguous` | two files of different owners. Two files of one owner bind, as the two branches of an `#if` do |
-| `unfollowed` | something Runes could not read may hold the name: the module of a file in no target; an unknown target whose name the file imports; a damaged file, below; a module with no file in the repository. Also a function, a variable or a member of the repository with a capitalised name, since those give no edge |
+| `unfollowed` | something Runes could not read may hold the name: the module of a file in no target; an unknown target whose name the file imports; a damaged file, below; a module with no file in the repository; a name that both a supertype from outside and the repository may declare, or that is imported alone from outside and from the repository. Also a function, a variable or a member of the repository with a capitalised name, since those give no edge |
 
 A generated file is not in the repository, so a name it declares is `outside`.
 
@@ -173,7 +174,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 - **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. So it is in an extension of a library's type: in `extension SymbolGraph.Symbol` a bare `Snippet` is the library's `SymbolGraph.Symbol.Snippet`. It takes three things at once: a supertype or an extended type from outside, one name, and a use without a dot. swift-docc has it twice in 22,065 edges, and silence there would take 308 right ones away. Kotlin has the same limit.
 - **How the types of a library inherit from each other.** An alias the repository adds in `extension Sequence` is found in `Sequence` and in the types that name it as a supertype, and not in `extension Collection`. Nor does the source say whether a supertype from outside is a class or a protocol. An alias added to it is taken for a member of a protocol, so in the place of a type a `Mark` at the top of the module comes before it.
 - **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.
-- **The parameters of a library's type** come from a list: those of the standard library and of SwiftUI (`Element`, `Key`, `Value`, `Wrapped`, `Content`, `Body` and others). In an extension of another library's type, a parameter called like a type of the repository gives a wrong edge.
+- **The parameters of a library's type** come from a list: those of the standard library and of SwiftUI (`Element`, `Key`, `Value`, `Wrapped`, `Content`, `Body` and others). In an extension of another library's type, a parameter called like a type of the repository gives a wrong edge. And a name of the list is `outside` in an extension of any type of a library: in `extension Int` a bare `Body` is the repository's, and gives no edge.
 - **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. A rule "nobody uses this" cannot stand on these edges.
 
 ## Left out

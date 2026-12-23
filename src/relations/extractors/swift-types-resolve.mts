@@ -291,7 +291,8 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     if (module === world.moduleOf(file)) return true;
     if (module === undefined) return false;
     const sight = world.sight(file, module);
-    if (access === 'internal') return sight === 'testable';
+    if (sight === 'testable') return true;
+    if (access === 'internal') return false;
     if (sight === undefined && !(member && world.loads(file, module))) return false;
     return access === 'public' || world.packageOf(declaredIn) === world.packageOf(file);
   };
