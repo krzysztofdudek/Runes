@@ -1,6 +1,6 @@
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cheapest, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, cheapest, cpu, SMALL, withinTextSteps, withinTreeSteps } from '../../helpers/work.mjs';
 import { listedFileView } from '@chrisdudek/runes/relations';
 import { cssExtractor } from '../../../dist/relations/extractors/css.mjs';
 import { cssUrlUses } from '../../../dist/relations/extractors/css-urls.mjs';
@@ -49,6 +49,9 @@ describe('the addresses in values', () => {
     'many declarations': (n) => '.a { x: url(a.png) }\n'.repeat(n),
     'one value with many addresses': (n) => `.a { x: ${'url(a.png), '.repeat(n)}url(a.png) }`,
     'one image-set() with many strings': (n) => `.a { x: image-set(${'"a.png" 1x, '.repeat(n)}"a.png" 1x) }`,
+    'an embedded image and an address after it': (n) => `.a { x: url("data:image/png;base64,${'QUJD'.repeat(n)}"), url(data:,${'QUJD'.repeat(n)}); y: url(a.png) }`,
+    'one url( that nobody closes': (n) => `.a { x: url(${'a.png; } .b { y: z } '.repeat(n)}`,
+    'many url( that nobody closes': (n) => '.a { x: url("a.png; }\n'.repeat(n),
     'functions inside functions': (n) => `.a { x: ${'f('.repeat(n / 8)}url(a.png)${')'.repeat(n / 8)} }`,
   };
   for (const [name, make] of Object.entries(TEXTS)) {
@@ -59,6 +62,10 @@ describe('the addresses in values', () => {
     it(`takes no more tree steps than the sheet has characters: ${name}`, async () => {
       const code = make(8000);
       await read(code, (file) => withinTreeSteps(file.tree.rootNode, code.length, () => cssUrlUses(file)));
+    });
+    it(`reads the text a few times over at most: ${name}`, async () => {
+      const code = make(8000);
+      await read(code, (file) => withinTextSteps(8 * code.length, () => cssUrlUses(file)));
     });
   }
 });

@@ -1,14 +1,14 @@
 ---
-id: css-url-alias-beside-folder-two-tools-silence
+id: css-composes-alias-beside-folder-edge
 language: css
 category: trap
-expectation: silence
-cites: "Vite 8.4.5 asks the alias first, webpack 5.114.2 the folder"
+expectation: edge
+cites: "Vite 8.4.5, webpack 5.114.2 with css-loader 7.1.5"
 ---
 
 ## Rule
 
-Vite and webpack take two files for a bare address that is both a folder and an alias.
+After from, Vite and css-loader both ask an alias before a folder of its name beside the sheet.
 
 ## Files
 
@@ -22,19 +22,18 @@ const path = require('path');
 module.exports = { resolve: { alias: { 'part': path.resolve(__dirname, './other') } } };
 ```
 
-```asset path=r/app/part/i.png
-x
+```css path=r/app/part/a.css
+.x { top: 0 }
 ```
 
-```asset path=other/i.png
-x
+```css path=other/a.css
+.x { top: 0 }
 ```
 
 ```css path=r/app/m.css
-.a { background: url("part/i.png") }
+.a { composes: x from "part/a.css"; }
 ```
 
 ## Expect
 
-silence
-r/app/m.css:1 answers ambiguous other/i.png, r/app/part/i.png
+r/app/m.css:1 -> node:other

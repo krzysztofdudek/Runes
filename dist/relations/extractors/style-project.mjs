@@ -34,24 +34,29 @@ function nearest(of) {
 }
 export function makeStyleProject(files, packages, _report) {
     const toolsFor = nearest((dir) => {
-        const lists = [];
-        const tools = new Set();
+        const lists = new Map();
         let movesRoot = false;
         for (const [name, kind] of TOOL_FILES) {
             const file = joinRel(dir, name);
             if (!files.isFile(file))
                 continue;
-            tools.add(kind);
+            const tool = kind;
+            const own = lists.get(tool) ?? [];
+            lists.set(tool, own);
             const text = files.read(file);
             const read = text === undefined ? 'unknown' : readBundlerAliases(text, kind, dir);
             if (read === 'unknown')
-                lists.push('unknown');
+                own.push('unknown');
             else
-                lists.push(...read);
+                own.push(...read);
             if (kind === 'vite')
                 movesRoot ||= text === undefined || viteMovesRoot(text);
         }
-        return tools.size === 0 ? undefined : { bundler: { dir, tools: [...tools], movesRoot }, table: makeAliasTable(lists) };
+        if (lists.size === 0)
+            return undefined;
+        const byTool = new Map([...lists].map(([tool, own]) => [tool, makeAliasTable(own)]));
+        const table = byTool.size === 1 ? [...byTool.values()][0] : makeAliasTable([...lists.values()].flat());
+        return { bundler: { dir, tools: [...lists.keys()], movesRoot }, table, byTool };
     });
     const postcssFor = nearest((dir) => {
         const texts = [];
@@ -90,7 +95,7 @@ export function makeStyleProject(files, packages, _report) {
             const tools = toolsFor(fromFile);
             return {
                 bundler: tools?.bundler,
-                alias: (specifier) => (tools === undefined ? tsPaths(specifier, fromFile) : tools.table.lookup(specifier)),
+                alias: (specifier, tool) => (tools === undefined ? tsPaths(specifier, fromFile) : ((tool && tools.byTool.get(tool)) ?? tools.table).lookup(specifier)),
                 loadPaths: [],
                 postcssPaths: postcssFor(fromFile) === true,
             };

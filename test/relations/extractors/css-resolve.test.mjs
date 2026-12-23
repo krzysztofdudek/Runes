@@ -62,8 +62,36 @@ describe('an address an alias takes', () => {
     expect(repository(['a/p/b.css', 'src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(UNFOLLOWED);
     expect(repository(['src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(UNFOLLOWED);
   });
-  it('may be a relative one', () => {
-    expect(repository(['a/p/b.css', 'src/b.css'], vite({ './p': 'src' })).sheet('./p/b.css')).toEqual(split('a/p/b.css', 'src/b.css'));
+  it('goes before a folder beside the sheet, in webpack for all but a bare @import', () => {
+    const files = ['a/p/b.css', 'src/b.css'];
+    for (const [tool, ofImport] of [[vite({ p: 'src' }), 'src/b.css'], [webpack({ p: 'src' }), 'a/p/b.css']]) {
+      const { sheet, image } = repository(files, tool);
+      expect(sheet('p/b.css')).toEqual(file(ofImport));
+      expect(sheet('p/b.css', 'style-from')).toEqual(file('src/b.css'));
+      expect(image('p/b.css')).toEqual(file('src/b.css'));
+      expect(sheet('./p/b.css')).toEqual(file('a/p/b.css'));
+    }
+  });
+  it('may be a relative one, and then goes before the folder in both tools', () => {
+    const keys = { './p': 'src', '../q': 'src' };
+    for (const texts of [vite(keys), webpack(keys), { ...vite(keys), ...webpack(keys) }]) {
+      const { sheet, image } = repository(['a/p/b.css', 'q/b.css', 'src/b.css', 'a/p/c.css'], texts);
+      for (const address of ['./p/b.css', '../q/b.css']) for (const answer of [sheet(address), sheet(address, 'style-from'), image(address)]) expect(answer).toEqual(file('src/b.css'));
+      for (const answer of [sheet('./p/c.css'), sheet('./p/c.css', 'style-from'), image('./p/c.css')]) expect(answer).toEqual(UNFOLLOWED);
+    }
+  });
+  it('with no file at its target ends the search, but for css-loader with a bare name after from', () => {
+    const files = ['a/p/b.css'];
+    expect(repository(files, vite({ p: 'src' })).sheet('p/b.css', 'style-from')).toEqual(UNFOLLOWED);
+    expect(repository(files, webpack({ p: 'src' })).sheet('p/b.css', 'style-from')).toEqual(file('a/p/b.css'));
+    expect(repository(files, webpack({ p: 'src' })).image('p/b.css')).toEqual(UNFOLLOWED);
+  });
+  it('is one of its own tool alone where two are configured', () => {
+    const files = ['a/p/b.css', 'src/b.css', 'other/b.css', 's/b.css'];
+    expect(repository(files, { ...vite({ p: 'src' }), ...webpack() }).image('p/b.css')).toEqual(split('a/p/b.css', 'src/b.css'));
+    expect(repository(files, { ...vite({ p: 'src' }), ...webpack({ p: 'other' }) }).image('p/b.css')).toEqual(split('other/b.css', 'src/b.css'));
+    expect(repository(files, { ...vite({ '/s': 'src' }), ...webpack() }).image('/s/b.css')).toEqual(split('s/b.css', 'src/b.css'));
+    expect(repository(files, { ...vite({ '~s': 'src' }), ...webpack({ s: 'other' }) }).image('~s/b.css')).toEqual(split('other/b.css', 'src/b.css'));
   });
 });
 
