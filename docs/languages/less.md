@@ -81,7 +81,7 @@ The line of a use is the line its address starts on.
 
 The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`.
 
-`specifier` is the address as the file writes it. In the four `less-` forms nothing is decoded, because Less decodes nothing there: `\61` and `%20` name files with these characters in their names. In the other forms the escapes are read as in CSS. A `'computed'` hint is always `unfollowed`. `@import`, `@plugin` and `url` count in lower case only: Less refuses `@Import "a"` and `URL(a.png)`.
+`specifier` is the address as the file writes it. In a `url()` without quotes the white space before `)` belongs to it, as it does for Less: `@import url(a )` leads to no file. In the five `less-` forms nothing is decoded, because Less decodes nothing there: `%20` names a file with these characters in its name, and `\61` is no letter, but `/61` (below). In the other forms the escapes are read as in CSS. A `'computed'` hint is always `unfollowed`. `@import`, `@plugin` and `url` count in lower case only: Less refuses `@Import "a"` and `URL(a.png)`.
 
 **An `@import` counts wherever it stands.** Less reads every import before it works anything out. So one in a mixin nobody calls, behind `when (false)`, in a rule, in `@media` or in an unused detached ruleset loads its file too. It also counts under an `ERROR` node.
 
@@ -89,10 +89,10 @@ The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dep
 
 - one with the option `css`, unless `less` or `inline` stands beside it. Of `css` and `less` the last one wins;
 - one whose address holds `css` right behind `.`, `#`, `&` or `?`, at its end or before a `?` or `;`: `a.css`, `a.css?v=1`, `x?css`. The case counts: `a.CSS` is loaded by Less. `less` and `inline` win over this too;
-- one without white space right after the word: `@import"a"`, `@import(reference)"a"`, `@import/* c */"a"`;
-- one with `layer(…)` right behind its address, unless `inline` stands beside it. Less reads the file and still writes the `@import` out, so the build tool looks for a stylesheet of CSS: with `x.less` and `x.css` beside each other `@import "x" layer(q);` gives `x.css`, and with `x.less` alone no tool builds it. The full name `"x.less" layer(q)` still leads to `x.less`. `layer` without parentheses changes nothing.
+- one without white space right after the word: `@import"a"`, `@import/* c */"a"`, `@import/* c */url(a)`. With options as well, `@import(less)"a.css"` or `@import(css) "a.css"`, Less writes the options out too. That is no CSS, no tool takes the file, and it gives no use;
+- one with `layer(…)` right behind its address, unless `inline` stands beside it. A comma after it makes it one condition of a list, and then Less leaves nothing: `@import "x" layer(q), screen` is an ordinary import. Less reads the file and still writes the `@import` out, so the build tool looks for a stylesheet of CSS: with `x.less` and `x.css` beside each other `@import "x" layer(q);` gives `x.css`, and with `x.less` alone no tool builds it. The full name `"x.less" layer(q)` still leads to `x.less`. `layer` without parentheses changes nothing.
 
-Such an import counts only at the top level of the file, after rules as well, because Less moves it up. Inside any block it gives no use: in a rule and in `@media` the browser drops it, and in a mixin only a call puts it into the output. Neither does one with the option `reference`, which Less drops, nor `@import ~"a.css"`, which Less writes without its quotes.
+Such an import counts only at the top level of the file, after rules as well, because Less moves it up. Inside any block it gives no use: in a rule and in `@media` the browser drops it, and in a mixin only a call puts it into the output. Neither does one with the option `reference`, which Less drops, nor `@import ~"a.css"`, which Less writes without its quotes. For the same reason `layer(…)` gives none behind `~"a"` and behind a `url()` without quotes whose address Less loads itself. `@import url(~"a.css")` counts.
 
 **`@plugin` is Less's own,** and needs white space right after the word: Less writes `@plugin"a"` and `@plugin(a) "b"` out as they are, and they give no use. The same word in a `.css` or `.scss` file belongs to Tailwind and is looked up in another way.
 
@@ -116,7 +116,7 @@ For `'less-import'` and `'less-inline'`.
 
 **Whose answer counts.** The tools are those whose configuration lies in the nearest folder at or above the file that has one: Vite, webpack or Angular. Next.js counts as webpack. Each looks in its own order below, and a tool that finds nothing contradicts nobody. Two different files are `ambiguous`. Without any configuration three readings are asked: Less alone, webpack and Vite.
 
-**The name Less gives a file.** Less adds `.less` to a name unless it ends in a dot and lower-case letters: `theme-3.3` gives `theme-3.3.less`, and `jquery.ui` stays `jquery.ui`. With `inline` it adds nothing. This name is `N` below, and `P` is the address joined to the folder of the file.
+**The name Less gives a file.** Less adds `.less` to a name unless it ends in a dot and lower-case letters, or in a dot alone: `theme-3.3` gives `theme-3.3.less`, and `jquery.ui` stays `jquery.ui`. It looks at the address joined to the folder of the file, so `.` in a sheet of `src/` gives `src.less`. With `inline` it adds nothing. This name is `N` below, and `P` is the address joined to the folder of the file.
 
 | Step | Less alone | webpack (less-loader) | Angular | Vite |
 |---|---|---|---|---|
@@ -128,10 +128,10 @@ For `'less-import'` and `'less-inline'`.
 
 - **`P` itself** counts for webpack only when it ends in a dot and lower-case letters, or with `inline`. Otherwise webpack takes `P.less`, and where that is missing a file `P` ends its search without a file. With a file `x` and a file `x.less` beside each other, `@import "x"` takes `x.less` under webpack and Angular and `x` under Vite.
 - **`paths` holds for `./a`, `../a` and `/a` too.** Only `N` is looked for there: no `.css`, no folder.
-- **A folder** gives the stylesheet its `package.json` names in `less`, `style` or `main`, in that order. Angular reads `style`, then `sass`. After the fields webpack alone takes `index.less` and `index.css`. An address that ends in `/` names the folder and nothing else. webpack and Vite add `.less` and `.css` to a field written without an ending. A field that names a stylesheet which is not there makes the address `unfollowed`, as in CSS.
+- **A folder** gives the stylesheet its `package.json` names in `less`, `style` or `main`, in that order. Angular reads `style`, then `sass`. After the fields webpack alone takes `index.less` and `index.css`. An address that ends in `/` names the folder and nothing else. webpack and Vite add `.less` and `.css` to a field written without an ending, and pass over a field that leads to no file. So with a `less` that is not there webpack takes `style`, `main` or the index, and Vite `style` or `main`. This differs from CSS, where such a field is `unfollowed`. In webpack a field may name another folder, which is read in the same way. In Vite it names a file. A `main` that leads to a file which is no stylesheet makes the address `unfollowed`: the tools would load the script as if it were Less. Vite reads `exports` after the fields, for a folder beside the file too, and webpack never does there. A `package.json` that cannot be parsed ends the search of both.
 - **An alias** leads to a place that is looked up as step "beside the file" of its tool. In Vite and webpack an alias that leads to no file ends the search. An alias that cannot be read stops nothing, and only a miss at the end is `unfollowed` because of it.
 - **`?` and `#`:** Vite finds an address that holds one in `paths` alone, and only some of the time. Runes gives no answer for Vite there.
-- **`~`:** webpack takes off everything up to the last `~`, so `~/a` is `/a`. When that finds nothing, it asks an alias for the address as written. `~a` alone skips steps 1 and 2. To Vite `~` means what an alias makes of it, and to Angular nothing. Where neither finds anything, the address is read as webpack reads it, as in CSS.
+- **`~`:** webpack takes off everything up to the last `~`: `~/a` is `/a`, and `~a/b` is `a/b`, looked up beside the file first and then in a package `a`. When that finds nothing, it asks an alias for the address as written. A name alone, `~a` or `~@s/a`, is written for a package. Runes skips steps 1, 2 and 4 for it: neither a file nor a folder `a` beside the sheet is looked at. In step 1 Less asks for the name with its `~`, so `~a/b.less` finds a file in a folder whose name is `~a`. A file whose own name begins with `~`, such as `~a.less`, is not seen. To Vite `~` means what an alias makes of it, and to Angular nothing. Where neither finds anything, the address is read as webpack reads it, as in CSS.
 - **`/a.less`:** nothing is looked for beside the file. In its place webpack and Vite look in the folder of their configuration, after an alias that takes the address (`/@/a.less`) as in the table. Vite does not look in `public/`. A Vite configuration that sets `root` leaves the address `unfollowed`, unless an alias takes it. For Less alone and for Angular `/` is the root of the disk, so what `paths` does not hold is `outside` there.
 - **`webpackImporter`:** where the text of a webpack configuration holds this word, less-loader may leave out steps 1 and 2. The address is then read with them and without them, and two different files are `ambiguous`.
 
@@ -208,6 +208,8 @@ Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.
 | a `.css` file that a Less sheet of another folder loads with `inline` | webpack and Angular read its addresses from the starting sheet, and Runes from the file, as in every `.css` file | load it with `less` in place of `inline` |
 | a plugin with a file lookup of its own (`less-plugin-glob`, OpenUI5's `rootPaths`) | it may take any address elsewhere | check an edge of such a project against what the plugin gives |
 | a name of `@value` inside an address | the tools put its value there, and Runes does not | rename the value |
+| `~a`, where a folder `a` with an index stands beside the sheet | webpack takes that folder, even before a package `a`. Runes does not look at it | write `./a` |
+| a `//` comment in a file whose lines end in CR alone | the grammar ends the comment at LF, so it reads the rest of the file as part of it and gives no uses there | end the lines with LF or CR LF |
 | a run of thousands of `[;` | the runtime of the parser throws a `RuntimeError`, as PHP can. 9 KB of `[; ` is enough | parse in a process you can start again |
 
 ## Left out

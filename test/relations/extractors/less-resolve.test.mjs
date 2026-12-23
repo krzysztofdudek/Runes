@@ -34,7 +34,21 @@ const TABLE = [
   ['a#f', ['a.less'], 'a.less', 'a.less', '-'],
   ['~a', ['a.less'], '-', '-', '-'],
   ['~a', ['~a.less'], '~a.less', '-', '~a.less'],
+  ['~a', ['a/index.less'], '-', '-', '-'],
+  ['~@s/a', ['@s/a.less', '@s/a/index.less'], '-', '-', '-'],
+  ['~a/b', ['a/b.less'], '-', 'a/b.less', '-'],
+  ['~a/b', ['a/b.css'], '-', 'a/b.css', '-'],
+  ['~a/b', ['a/b.less', '~a/b.less'], '~a/b.less', '~a/b.less', '~a/b.less'],
+  ['~@s/a/b', ['@s/a/b.less'], '-', '@s/a/b.less', '-'],
+  ['c~a', ['a.less', 'c~a.less'], 'c~a.less', 'c~a.less', 'c~a.less'],
+  ['c~a', ['a.less'], '-', 'a.less', '-'],
   ['~./a', ['a.less'], '-', 'a.less', '-'],
+  ['~.', ['index.less'], '-', 'index.less', '-'],
+  ['.', ['index.less'], '-', 'index.less', '-'],
+  ['a/..', ['index.less'], '-', 'index.less', '-'],
+  ['a.', ['a.', 'a..less'], 'a.', 'a.', 'a.'],
+  ['a', ['a/index', 'a/index.css'], '-', '-', '-'],
+  ['a', ['a/index', 'a/index.less'], '-', 'a/index.less', '-'],
   ['lib/a', ['lib/a.less'], 'lib/a.less', 'lib/a.less', 'lib/a.less'],
   ['/a.less', ['a.less'], '-', '-', '-'],
   ['#/a.less', ['#/a.less'], '-', '-', '-'],
@@ -58,24 +72,72 @@ describe('`inline` adds nothing to the name', () => {
   it('still adds `.less` in the look of a build tool', () => expect(inline(['d/a.less'])).toEqual([unfollowed, file('d/a.less'), file('d/a.less')]));
 });
 
+describe('an address that names the folder of the file', () => {
+  it('is the file named as that folder first, as Less adds its ending to the whole place', () => {
+    for (const tool of ['less', 'webpack', 'vite']) expect(lessImportOf(use('.'), [tool], deps(['d.less', 'd/index.less']))).toEqual(file('d.less'));
+  });
+  it('is the index alone at the root of the repository', () => {
+    expect(lessImportOf(use('..'), ['webpack'], deps(['.less', 'index.less']))).toEqual(file('index.less'));
+  });
+});
+
 describe('a folder with a package.json', () => {
-  const ask = (tool, manifest, files) => lessImportOf(use('a'), [tool], deps(files.map((f) => `d/a/${f}`), { 'd/a/package.json': JSON.stringify(manifest) }));
-  it('gives the stylesheet of `less`, then `style`, then `main`', () => {
-    for (const tool of ['webpack', 'vite']) {
-      expect(ask(tool, { less: 't.less', style: 'u.less' }, ['t.less', 'u.less'])).toEqual(file('d/a/t.less'));
-      expect(ask(tool, { style: 't', main: 'u.less' }, ['t.less', 'u.less'])).toEqual(file('d/a/t.less'));
-      expect(ask(tool, { main: 't' }, ['t.less', 'index.less'])).toEqual(file('d/a/t.less'));
-    }
+  /** [fields, files under `d/a/`, webpack, Vite]; `-` finds nothing. Asked of the tools themselves. */
+  const FOLDERS = [
+    [{ less: 't.less', style: 'u.less' }, ['t.less', 'u.less'], 't.less', 't.less'],
+    [{ style: 't', main: 'u.less' }, ['t.less', 'u.less'], 't.less', 't.less'],
+    [{ main: 't' }, ['t.less', 'index.less'], 't.less', 't.less'],
+    [{ less: 't' }, ['t.css', 'index.less'], 't.css', 't.css'],
+    // A field that names a file which is not there is passed over: the next one counts, then the index for webpack alone.
+    [{ less: 'gone.less', style: 'u.css' }, ['u.css', 'index.less'], 'u.css', 'u.css'],
+    [{ less: 'gone.less', main: 'u.less' }, ['u.less', 'index.less'], 'u.less', 'u.less'],
+    [{ less: 'gone.less' }, ['index.less'], 'index.less', '-'],
+    [{ style: 'gone' }, ['index.css'], 'index.css', '-'],
+    [{ main: 'gone.js' }, ['index.less'], 'index.less', '-'],
+    [{}, ['index.less'], 'index.less', '-'],
+    [{ less: 5, style: ['u.css'], main: '' }, ['u.css', 'index.less'], 'index.less', '-'],
+    // `less` and `style` count with any ending.
+    [{ less: 't.txt' }, ['t.txt', 'index.less'], 't.txt', 't.txt'],
+    [{ less: 't' }, ['t', 't.less'], 't.less', 't'],
+    [{ less: 't' }, ['t', 'index.less'], '-', 't'],
+    // webpack alone reads a folder a field names, its own fields first.
+    [{ less: 's' }, ['s/index.less', 'index.less'], 's/index.less', '-'],
+    [{ less: 's/' }, ['s/index.less', 's.less'], 's/index.less', 's.less'],
+    [{ less: './' }, ['index.less'], 'index.less', '-'],
+    [{ less: 's' }, ['s.less', 's/index.less'], 's.less', 's.less'],
+  ];
+  const ask = (tool, manifest, files, more = {}) => lessImportOf(use('a'), [tool], deps(files.map((f) => `d/a/${f}`), { 'd/a/package.json': typeof manifest === 'string' ? manifest : JSON.stringify(manifest), ...more }));
+  for (const [manifest, files, ...wanted] of FOLDERS) {
+    it(`${JSON.stringify(manifest)} over ${files.join(', ')}`, () => {
+      const answers = ['webpack', 'vite'].map((tool) => {
+        const found = ask(tool, manifest, files);
+        return 'file' in found ? found.file.slice(4) : '-';
+      });
+      expect(answers).toEqual(wanted);
+    });
+  }
+  it('is unfollowed where `main` names a script, for every tool that asks it', () => {
+    for (const tool of ['webpack', 'vite']) expect(ask(tool, { main: 'index.js' }, ['index.js', 'index.less'])).toEqual(unfollowed);
+    expect(resolveLessImport(use('a'), deps(['d/a/m.js', 'd/a/index.less'], { 'd/a/package.json': '{"main":"m.js"}' }))).toEqual(unfollowed);
   });
-  it('is unfollowed where a field names a stylesheet that is not there, or `main` a script', () => {
-    expect(ask('webpack', { less: 't.less' }, ['index.less'])).toEqual(unfollowed);
-    expect(ask('webpack', { style: 't' }, ['index.less'])).toEqual(unfollowed);
-    expect(ask('webpack', { main: 'index.js' }, ['index.js', 'index.less'])).toEqual(unfollowed);
+  it('gives the index without a configuration, where webpack alone finds something', () => {
+    expect(resolveLessImport(use('a'), deps(['d/a/index.less'], { 'd/a/package.json': '{"less":"gone.less"}' }))).toEqual(file('d/a/index.less'));
   });
-  it('gives webpack alone the index where no field names anything', () => {
-    expect(ask('webpack', { main: 'gone.js' }, ['index.less'])).toEqual(file('d/a/index.less'));
-    expect(ask('webpack', {}, ['index.less'])).toEqual(file('d/a/index.less'));
-    expect(ask('vite', {}, ['index.less'])).toEqual(unfollowed);
+  it('is unfollowed where Vite would read `exports`', () => {
+    expect(resolveLessImport(use('a'), deps(['d/a/e.less', 'd/a/index.less'], { 'd/a/package.json': '{"exports":"./e.less"}' }))).toEqual(unfollowed);
+    expect(resolveLessImport(use('a'), deps(['d/a/e.less', 'd/a/s.css'], { 'd/a/package.json': '{"exports":"./e.less","style":"s.css"}' }))).toEqual(file('d/a/s.css'));
+  });
+  it('gives nothing where its package.json cannot be read, and the index where it holds no fields', () => {
+    for (const tool of ['webpack', 'vite']) expect(ask(tool, '{ "less": ', ['index.less'])).toEqual(unfollowed);
+    expect(ask('webpack', 'null', ['index.less'])).toEqual(file('d/a/index.less'));
+  });
+  it('is the file named as the folder, where a field names the folder itself and Vite is asked', () => {
+    const named = (tool) => lessImportOf(use('a/'), [tool], deps(['d/a.less', 'd/a/t.css', 'd/a/index.less'], { 'd/a/package.json': '{"less":"./","style":"t.css"}' }));
+    expect(['webpack', 'vite'].map(named)).toEqual([file('d/a/t.css'), file('d/a.less')]);
+  });
+  it('ends where fields name each other round', () => {
+    expect(ask('webpack', { less: 's' }, ['index.css', 's/index.less'], { 'd/a/s/package.json': '{"less":".."}' })).toEqual(file('d/a/index.css'));
+    expect(ask('webpack', { less: '../b' }, ['index.less'], { 'd/b/package.json': '{"less":"../a"}' })).toEqual(file('d/a/index.less'));
   });
 });
 

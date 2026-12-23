@@ -5,8 +5,11 @@ import type { DetectedDep, ParsedFile } from './types.mjs';
 
 /** A `css` right behind `.`, `#`, `&` or `?`, at the end of the address or before `?` or `;`: Less reads such a name as a stylesheet of CSS. */
 const CSS_NAME = /[.#&?]css(?:[?;]|$)/;
-/** `layer(…)` right behind the address: white space and comments alone between them. Less takes it in lower case only. */
-const LAYER = /(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*layer(?:\s|\/\*(?:[^*]|\*(?!\/))*\*\/)*\(/y;
+/** Less looks at the last line of an address that has several. */
+const isCssName = (written: string): boolean => CSS_NAME.test(written.slice(written.lastIndexOf('\n') + 1));
+/** A comment, up to the end of the text where nothing closes it, so a text is read once. */
+const COMMENT = /\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\r\n]*/g;
+const withoutComments = (text: string): string => text.replace(COMMENT, ' ');
 const OPTION_NODES = new Set(['list_value', 'parenthesized_value']);
 const isUrl = (node: Node): boolean => node.type === 'call_expression' && node.firstChild?.text === 'url';
 
@@ -14,7 +17,7 @@ const isUrl = (node: Node): boolean => node.type === 'call_expression' && node.f
 function options(node: Node | undefined): { css: boolean; less: boolean; inline: boolean; reference: boolean } {
   const out = { css: false, less: false, inline: false, reference: false };
   if (node === undefined) return out;
-  for (const word of node.text.replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, ' ').match(/[a-z]+/g) ?? []) {
+  for (const word of withoutComments(node.text).match(/[a-z]+/g) ?? []) {
     if (word === 'css' || word === 'less') [out.css, out.less] = [word === 'css', word === 'less'];
     else if (word === 'inline') out.inline = true;
     else if (word === 'reference') out.reference = true;
@@ -32,6 +35,19 @@ function parts(statement: Node): { address: Node | undefined; options: Node | un
   return { address: undefined, options: found };
 }
 
+/** Whether `layer(…)` stands right behind the address, with nothing but conditions after it: Less then leaves the `@import` in its output. A comma makes it one condition of a list, which Less works out itself. Less takes the word in lower case only. */
+function isLayered(behind: string): boolean {
+  const text = withoutComments(behind);
+  if (!/^\s*layer\s*\(/.test(text)) return false;
+  let depth = 0;
+  for (const [mark] of text.matchAll(/[(),]/g)) {
+    if (mark === '(') depth++;
+    else if (mark === ')') depth--;
+    else if (depth === 0) return false;
+  }
+  return true;
+}
+
 /** One `@import`: the use it gives, or none. `top`: it stands in no block. */
 function importUse(statement: Node, content: string, top: boolean, line: (address: { startIndex: number; startPosition: Node['startPosition'] }) => number): DetectedDep | undefined {
   const keyword = statement.firstChild;
@@ -41,13 +57,14 @@ function importUse(statement: Node, content: string, top: boolean, line: (addres
   const address = lessAddress(found.address);
   if (address === undefined) return undefined;
   const { css, less, inline, reference } = options(found.options);
-  LAYER.lastIndex = found.address.endIndex;
-  const layered = !inline && LAYER.test(content);
   const spaced = /\s/.test(content[keyword.endIndex] ?? '');
-  const left = !spaced || layered || (!less && !inline && (css || CSS_NAME.test(address.written)));
-  if (!left) return lessUse(address, inline ? 'less-inline' : 'less-import', line(address));
-  // What stays in the output counts only where Less moves it to the top: not from a block, not when `reference` drops it, not when `~` takes its quotes off.
-  if (!top || reference || address.escaped) return undefined;
+  // Without white space Less reads no options and writes them out, which is no CSS: no tool takes the file.
+  if (!spaced && found.options !== undefined) return undefined;
+  // The name of a stylesheet of CSS, or `@import` with no white space behind it, is written out as it stands; one with `layer(…)` once Less has read the file.
+  const kept = !spaced || (!less && !inline && (css || isCssName(address.written)));
+  if (!kept && (inline || !isLayered(content.slice(found.address.endIndex, statement.endIndex)))) return lessUse(address, inline ? 'less-inline' : 'less-import', line(address));
+  // What stays in the output counts only where Less moves it to the top: not from a block, and not when `reference` drops it. An address written out without its quotes names nothing: one behind `~`, and beside `layer(…)` a `url()` without quotes too.
+  if (!top || reference || (kept ? address.escaped && found.address.type === 'string_value' : address.escaped || !/["']/.test(content[address.startIndex]!))) return undefined;
   return lessUse(address, 'style-import', line(address));
 }
 

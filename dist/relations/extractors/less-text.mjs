@@ -61,9 +61,10 @@ export function lessAddress(node) {
     }
     if (/var\(/i.test(body))
         return undefined;
-    const written = trimmed(body);
+    // Less opens a name with the white space that stands behind it, so `url(a )` leads to no file.
+    const written = body.replace(/\r\n?/g, '\n');
     const computed = VARIABLE_AT_START.test(written) || INTERPOLATION.test(written);
-    const specifier = computed ? written : unquoted(body);
+    const specifier = computed ? trimmed(body) : unquoted(body);
     return specifier === undefined ? undefined : { written, specifier, computed, escaped: false, ...place };
 }
 /**

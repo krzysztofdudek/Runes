@@ -252,4 +252,31 @@ describe('Less: what an @import loads', () => {
   it('less-import-trailing-slash-folder-edge', async () => {
     await runCase('less-import-trailing-slash-folder-edge');
   });
+  it('less-import-options-no-space-silence', async () => {
+    await runCase('less-import-options-no-space-silence');
+  });
+  it('less-import-layer-in-list-edge', async () => {
+    await runCase('less-import-layer-in-list-edge');
+  });
+  it('less-css-import-escaped-url-edge', async () => {
+    await runCase('less-css-import-escaped-url-edge');
+  });
+  it('less-import-url-space-behind-silence', async () => {
+    await runCase('less-import-url-space-behind-silence');
+  });
+  it('less-import-after-unread-selector-edge', async () => {
+    await runCase('less-import-after-unread-selector-edge');
+  });
+  it('less-import-folder-missing-field-index-edge', async () => {
+    await runCase('less-import-folder-missing-field-index-edge');
+  });
+  it('less-import-folder-main-script-silence', async () => {
+    await runCase('less-import-folder-main-script-silence');
+  });
+  it('less-import-tilde-name-beside-silence', async () => {
+    await runCase('less-import-tilde-name-beside-silence');
+  });
+  it('less-import-tilde-path-beside-edge', async () => {
+    await runCase('less-import-tilde-path-beside-edge');
+  });
 });

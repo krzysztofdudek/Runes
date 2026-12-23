@@ -14,77 +14,100 @@ export interface LessResolveDeps {
 /** The tools whose order of looking Runes knows. Without a configuration all three are asked. */
 export type LessTool = 'less' | 'webpack' | 'vite';
 
-/** The stylesheet endings a `package.json` field of a folder may name, as in CSS. */
+/** The endings of a stylesheet: a `main` of a folder that names a file with none of them names a script. */
 const STYLESHEETS = ['.css', '.scss', '.sass', '.less', '.styl', '.pcss', '.postcss', '.sss'];
 /** The fields that name the stylesheet of a folder, in order. */
 const FIELDS = ['less', 'style', 'main'];
-/** A name Less adds no ending to. */
-const HAS_ENDING = /\.[a-z]+$/;
+/** A place Less adds no ending to. */
+const HAS_ENDING = /\.[a-z]*$/;
+/** An address webpack reads as the name of a package alone, so as a folder: `~a`, `~a/`, `~@s/a`, `~a.less`. */
+const ALONE = /^~(?:@[^/]+\/)?[^/]+\/?$/;
 
 const UNFOLLOWED = { miss: 'unfollowed' } as const;
 const OUTSIDE = { miss: 'outside' } as const;
 
 /** One address as a tool reads it. */
 interface Reading {
+  /** The name Less gives the file, beside the sheet: the address as written, joined to the folder of the file, with the ending Less adds; undefined: there is none. */
+  named: string | undefined;
   /** The address joined to the folder of the file; undefined: it leads nowhere beside it (it leaves the repository, starts at `/`, or needs an alias). */
   place: string | undefined;
-  /** The same with the ending Less gives the name. */
-  named: string | undefined;
-  /** The name ends in a dot and lower-case letters, or `inline` adds nothing. */
-  exact: boolean;
-  /** The address ends in `/`, so it names the folder alone. */
+  /** `inline` stands beside the address, so Less adds nothing to a name. */
+  inline: boolean;
+  /** The address names the folder alone, as `a/` does. */
   folderOnly: boolean;
 }
 
 /** What one step of a tool finds: an answer; `'stop'`, the tool looks no further and finds nothing; undefined, the next step. */
-type Step = (reading: Reading, deps: LessResolveDeps) => StyleAnswer | 'stop' | undefined;
+type Found = StyleAnswer | 'stop';
+type Step = (reading: Reading, deps: LessResolveDeps) => Found;
 
 const file = (deps: LessResolveDeps, candidate: string): StyleAnswer => (deps.files.isFile(candidate) ? { file: candidate } : undefined);
 
-/** The stylesheet a folder gives through its `package.json`; `index`: webpack then takes the index of the folder. */
-function folder(deps: LessResolveDeps, dir: string, index: boolean): StyleAnswer {
-  if (!deps.files.isDirectory(dir)) return undefined;
+/** The `package.json` of a folder: its fields, `{}` when there is none, `'stop'` when it cannot be read. */
+function manifestOf(deps: LessResolveDeps, dir: string): Record<string, unknown> | 'stop' {
   const manifest = joinRel(dir, 'package.json');
-  if (deps.files.isFile(manifest)) {
-    let fields: Record<string, unknown> | undefined;
-    try {
-      fields = JSON.parse((deps.files.read(manifest) ?? '').replace(/^\uFEFF/, '')) as Record<string, unknown>;
-    } catch {
-      return UNFOLLOWED;
-    }
-    for (const field of FIELDS) {
-      const value = fields?.[field];
-      if (typeof value !== 'string' || value === '') continue;
-      const target = path.posix.join(dir, value);
-      if (STYLESHEETS.some((ending) => value.endsWith(ending))) return file(deps, target) ?? UNFOLLOWED;
-      const found = file(deps, `${target}.less`) ?? file(deps, `${target}.css`);
-      if (found !== undefined) return found;
-      // A `main` that names a script is a file the tools load as Less; which stylesheet that is, Runes cannot say.
-      if (field !== 'main' || deps.files.isFile(target)) return UNFOLLOWED;
-    }
+  if (!deps.files.isFile(manifest)) return {};
+  try {
+    return (JSON.parse((deps.files.read(manifest) ?? '').replace(/^\uFEFF/, '')) as Record<string, unknown> | null) ?? {};
+  } catch {
+    return 'stop';
   }
-  return index ? file(deps, joinRel(dir, 'index.less')) ?? file(deps, joinRel(dir, 'index.css')) : undefined;
+}
+
+/** What the fields of a `package.json` name: the first field that leads `at` to a file. A field that leads nowhere is passed over, as the tools do. */
+function fieldOf(manifest: Record<string, unknown>, dir: string, at: (place: string, folderOnly: boolean, name: string) => Found): Found {
+  for (const name of FIELDS) {
+    const value = manifest[name];
+    if (typeof value !== 'string') continue;
+    const found = at(path.posix.join(dir, value).replace(/\/$/, ''), value.endsWith('/'), name);
+    if (found === undefined) continue;
+    // The tools load the script a `main` names as if it were Less, and stop at it. No project means that.
+    return found !== 'stop' && 'file' in found && name === 'main' && !STYLESHEETS.some((ending) => found.file.endsWith(ending)) ? UNFOLLOWED : found;
+  }
+  return undefined;
 }
 
 /** The name Less gives the file, beside the sheet. */
 const named: Step = ({ named: name }, deps) => (name === undefined ? undefined : file(deps, name));
 
-/** webpack's own look beside the sheet: the name, `.less`, `.css`, then the folder. A file without an ending that `.less` does not stand beside ends it. */
-const webpackBeside: Step = ({ place, exact, folderOnly }, deps) => {
-  if (place === undefined) return undefined;
-  if (!folderOnly) {
-    const found = (exact ? file(deps, place) : undefined) ?? file(deps, `${place}.less`);
-    if (found !== undefined) return found;
-    if (!exact && deps.files.isFile(place)) return 'stop';
-    const css = file(deps, `${place}.css`);
-    if (css !== undefined) return css;
-  }
-  return folder(deps, place, true);
-};
+/** The file webpack finds at a place: the name, `.less`, `.css`. A file without an ending that `.less` does not stand beside ends its search, because Less then asks for the one with `.less`. */
+function webpackFile(deps: LessResolveDeps, place: string, inline: boolean): Found {
+  const exact = inline || HAS_ENDING.test(place);
+  const found = (exact ? file(deps, place) : undefined) ?? file(deps, `${place}.less`);
+  if (found !== undefined) return found;
+  return !exact && deps.files.isFile(place) ? 'stop' : file(deps, `${place}.css`);
+}
 
+/** What webpack finds at a place: the file, then the folder with its fields and its index. `asked`: the fields already followed, as one may name another folder, and two folders each other. */
+function webpackAt(deps: LessResolveDeps, place: string, folderOnly: boolean, inline: boolean, asked = new Set<string>()): Found {
+  const found = folderOnly ? undefined : webpackFile(deps, place, inline);
+  if (found !== undefined || !deps.files.isDirectory(place)) return found;
+  const manifest = manifestOf(deps, place);
+  if (manifest === 'stop') return 'stop';
+  const at = (target: string, folder: boolean, name: string): Found => {
+    const key = `${place}/${name}`;
+    if (target === place || asked.has(key)) return undefined;
+    asked.add(key);
+    return webpackAt(deps, target, folder, inline, asked);
+  };
+  return fieldOf(manifest, place, at) ?? webpackFile(deps, joinRel(place, 'index'), inline);
+}
+
+const webpackBeside: Step = ({ place, folderOnly, inline }, deps) => (place === undefined ? undefined : webpackAt(deps, place, folderOnly, inline));
+
+/** The file Vite finds at a place: the name, `.less`, `.css`. */
+const viteFile = (deps: LessResolveDeps, place: string): StyleAnswer => file(deps, place) ?? file(deps, `${place}.less`) ?? file(deps, `${place}.css`);
+
+/** Vite's look beside the sheet: the file, then the fields of the folder, never its index. A field names no folder. */
 const viteBeside: Step = ({ place, folderOnly }, deps) => {
   if (place === undefined) return undefined;
-  return (folderOnly ? undefined : file(deps, place) ?? file(deps, `${place}.less`) ?? file(deps, `${place}.css`)) ?? folder(deps, place, false);
+  const found = folderOnly ? undefined : viteFile(deps, place);
+  if (found !== undefined || !deps.files.isDirectory(place)) return found;
+  const manifest = manifestOf(deps, place);
+  if (manifest === 'stop') return 'stop';
+  // After the fields Vite reads `exports`, whose conditions are read where packages are.
+  return fieldOf(manifest, place, (target) => viteFile(deps, target)) ?? (manifest['exports'] === undefined ? undefined : UNFOLLOWED);
 };
 
 /** Each tool's order. */
@@ -102,21 +125,30 @@ function joined(address: string, fromFile: string): string | undefined {
   return at === '.' ? '' : at.replace(/\/$/, '');
 }
 
+/** The name Less gives an address, beside the file. The ending is that of the place, so `.` in a folder `src` is `src.less`. */
+function nameOf(address: string, inline: boolean, fromFile: string): string | undefined {
+  const place = address.endsWith('/') ? undefined : joined(address, fromFile);
+  if (place === undefined || place === '') return undefined;
+  return inline || HAS_ENDING.test(place) ? place : `${place}.less`;
+}
+
+/** How a tool reads an address already cut of its `?` and `#`; undefined: it leads the tool nowhere beside the sheet. */
+function readingOf(tool: LessTool, address: string, inline: boolean, fromFile: string): Reading | undefined {
+  const tilde = tool === 'webpack' ? address.lastIndexOf('~') : -1;
+  const own = address.slice(tilde + 1);
+  const alone = tilde !== -1 && ALONE.test(address);
+  // `~a` alone is written for a package, so neither a file nor a folder of that name beside the sheet is asked.
+  if (alone && !/^\.\.?\/?$/.test(own)) return undefined;
+  const place = tilde !== -1 && own === '' ? undefined : joined(own, fromFile);
+  return { named: alone ? undefined : nameOf(address, inline, fromFile), place, inline, folderOnly: alone || own.endsWith('/') || place === '' };
+}
+
 /** What a tool finds for an address already cut of its `?` and `#`. */
 function look(tool: LessTool, address: string, query: boolean, inline: boolean, fromFile: string, deps: LessResolveDeps): StyleAnswer {
   // Vite finds an address with `?` or `#` in `paths` alone, and only some of the time.
   if (tool === 'vite' && query) return undefined;
-  const tilde = tool === 'webpack' ? address.lastIndexOf('~') : -1;
-  const own = tilde === -1 ? address : address.slice(tilde + 1);
-  // `~a` alone is a name webpack looks for as a package and as an alias, not beside the sheet.
-  if (tilde !== -1 && !/^[./]/.test(own)) return undefined;
-  const exact = inline || HAS_ENDING.test(own);
-  const reading: Reading = {
-    place: joined(own, fromFile),
-    named: joined(exact ? own : `${own}.less`, fromFile),
-    exact,
-    folderOnly: own.endsWith('/'),
-  };
+  const reading = readingOf(tool, address, inline, fromFile);
+  if (reading === undefined) return undefined;
   for (const step of STEPS[tool]) {
     const found = step(reading, deps);
     if (found === 'stop') return undefined;

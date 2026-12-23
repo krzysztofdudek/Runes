@@ -25,12 +25,41 @@ describe('the form of an @import', () => {
     ['"a" /* c */ layer (q)', 'style-import'],
     ['"a" layer', 'less-import'],
     ['"a" LAYER(q)', 'less-import'],
+    ['"a" //c\n layer(q)', 'style-import'],
+    ['"a" /* layer(q) */ screen', 'less-import'],
+    ['"a" layer(q), screen', 'less-import'],
+    ['"a" layer(q) /* , */ supports(font: "a", b)', 'style-import'],
+    ['"a" screen, layer(q)', 'less-import'],
+    ['url("a") layer(q)', 'style-import'],
+    ['url(a.css) layer(q)', 'style-import'],
+    ['(css) url(a) layer(q)', 'style-import'],
+    ['url(~"a.css")', 'style-import'],
+    ['url("a.css" )', 'style-import'],
+    ['(less) url("a.css")', 'less-import'],
+    ["(less)'a.css'", 'less-import'],
+    ['(less)/* c */url(a.css)', 'less-import'],
+    ['/* c */ (less) "a.css"', 'less-import'],
+    ['( /* css */ less // css\n ) "a.css"', 'less-import'],
+    ['(css) "a"', 'style-import'],
+    ['(less,) "a"', 'less-import'],
     ['(inline) "a" layer(q)', 'less-inline'],
     ['url(a.css)', 'style-import'],
   ];
   for (const [written, form] of rows) it(written, async () => expect(await forms(`@import ${written};`)).toEqual([form]));
   it('is plain CSS without white space behind the word', async () => {
-    for (const code of ['@import"a";', '@import(less)"a";', '@import/* c */"a";']) expect(await forms(code)).toEqual(['style-import']);
+    for (const code of ['@import"a";', "@import'a';", '@import/* c */"a";', '@import/* c */ "a";', '@import/* c */url(a.css);', '@import//c\n"a.less";']) expect(await forms(code)).toEqual(['style-import']);
+  });
+  it('is none with options and no white space behind the word, because no tool takes the file', async () => {
+    for (const options of ['(less)', '(css)', '(inline)', '(optional)', '(css, less)', '/* c */(less)', '//c\n(less) ', '(less) ', '(less)/* c */']) {
+      for (const address of ['"a.css"', "'a.css'", 'url(a.css)', 'url("a.css")']) expect(await uses(`@import${options}${address};`)).toEqual([]);
+    }
+  });
+  it('is none where Less writes the address out without its quotes', async () => {
+    for (const address of ['~"a.css"', '~"a" layer(q)', 'url(a) layer(q)', 'url(~"a") layer(q)', '(css) ~"a"', '(less) url(a.css) layer(q)']) expect(await uses(`@import ${address};`)).toEqual([]);
+  });
+  it('keeps the white space behind an address without quotes, which Less looks for too', async () => {
+    expect(await uses('@import url( a );')).toEqual(['1:less-import:a ']);
+    expect(await uses('@import (css) url( a.css );')).toEqual(['1:style-import:a.css']);
   });
   it('counts in the output only at the top level, without `reference` and `~`', async () => {
     for (const code of ['.a { @import "a.css"; }', '@media print { @import "a.css"; }', '.m() { @import "a.css"; }', '@import (reference) "a.css";', '@import (reference, css) "a";', '@import(reference)"a";', '@import ~"a.css";']) expect(await uses(code)).toEqual([]);
@@ -46,6 +75,15 @@ describe('the form of an @import', () => {
     expect(await uses('.a { top: 0 }\r@import "a";\r')).toEqual(['2:less-import:a']);
     expect(await uses('.a {\n  b: c;\n\n@import "a";')).toEqual(['4:less-import:a']);
     expect(await uses('@import "a\\\r\nb";')).toEqual(['1:less-import:a\\\nb']);
+  });
+});
+
+describe('an @import in a place the grammar cannot read', () => {
+  it('counts, where Less reads the file', async () => {
+    // Each of these compiles with Less 4.9.1 and has an error in its tree.
+    expect(await uses('.a:not ([tabindex]) { b: c }\n@import "z";')).toEqual(['2:less-import:z']);
+    expect(await uses('.a { b: "x\ny"; }\n@import "z";')).toEqual(['3:less-import:z']);
+    expect(await uses('.a { b: red !ie; }\n.m() { @import "z"; }')).toEqual(['2:less-import:z']);
   });
 });
 

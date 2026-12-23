@@ -42,7 +42,7 @@ describe('the address of a string in Less', () => {
 
 describe('the address of a url() in Less', () => {
   it('is read with and without quotes, over several lines too', async () => {
-    for (const code of ['url(a.png)', 'url( a.png )', 'url("a.png")', 'url(\n  a.png\n)', 'url("a.png" /* c */)']) expect(await value(code)).toEqual(plain('a.png'));
+    for (const code of ['url(a.png)', 'url( a.png)', 'url("a.png")', 'url(\n  a.png)', 'url("a.png" /* c */)']) expect(await value(code)).toEqual(plain('a.png'));
     expect(await value('url(//cdn/a.png)')).toEqual(plain('//cdn/a.png'));
     expect(await value('url(~"a.png")')).toEqual([['a.png', 'a.png', false, true]]);
     expect(await value('url(~/a.png)')).toEqual(plain('~/a.png'));
@@ -50,6 +50,10 @@ describe('the address of a url() in Less', () => {
   it('is kept as written without quotes too', async () => {
     expect(await value('url(a\\ b.png)')).toEqual([['a\\ b.png', 'a b.png', false, false]]);
     expect(await value('url(a\\ )')).toEqual([['a\\ ', 'a ', false, false]]);
+  });
+  it('is written with the white space behind it, as Less opens it', async () => {
+    expect(await value('url( a.png )')).toEqual([['a.png ', 'a.png', false, false]]);
+    expect(await value('url(a.png\r\n)')).toEqual([['a.png\n', 'a.png', false, false]]);
   });
   it('is computed with a variable at its start or `@{…}` anywhere', async () => {
     for (const address of ['@a', '@@a', '$a', '$a/x', '@{a}/x', 'x@{a}.png', '@m[k]']) expect(await value(`url(${address})`)).toEqual([[address, address, true, false]]);
