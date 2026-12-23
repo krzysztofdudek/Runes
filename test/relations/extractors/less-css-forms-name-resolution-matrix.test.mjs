@@ -3,6 +3,7 @@ import { runCase } from '../reference-case-runner.mjs';
 
 // The cases under reference/relations/less/ of the addresses in values, of CSS Modules and of Tailwind.
 describe('Less name resolution: addresses in values, CSS Modules and Tailwind', () => {
+  it('less-composes-escaped-string-silence', () => runCase('less-composes-escaped-string-silence'));
   it('less-composes-from-edge', () => runCase('less-composes-from-edge'));
   it('less-image-set-string-edge', () => runCase('less-image-set-string-edge'));
   it('less-tailwind-config-edge', () => runCase('less-tailwind-config-edge'));
@@ -27,4 +28,6 @@ describe('Less name resolution: addresses in values, CSS Modules and Tailwind', 
   it('less-url-unquoted-query-edge', () => runCase('less-url-unquoted-query-edge'));
   it('less-url-variable-silence', () => runCase('less-url-variable-silence'));
   it('less-value-from-edge', () => runCase('less-value-from-edge'));
+  it('less-value-from-touching-edge', () => runCase('less-value-from-touching-edge'));
+  it('less-value-over-lines-edge', () => runCase('less-value-over-lines-edge'));
 });

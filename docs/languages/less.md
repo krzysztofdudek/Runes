@@ -79,6 +79,8 @@ The line of a use is the line its address starts on.
 | any of these with a variable in the address: `"@{a}/b"`, `"${a}/b"`, `url(@a)`, `url($a)`, `"@{m[k]}"` | `'computed'` |
 | `--x: url(a.png)`, or the `initial-value` of `@property`, when the address has no scheme and starts with neither `/` nor `~` | `'computed'` |
 
+Less writes `@value` over several lines on one and puts a space between `from` and its address, so both give their use here, where in a `.css` file the tool reads neither.
+
 The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`.
 
 `specifier` is the address as the file writes it. In the four `less-` forms nothing is decoded, because Less decodes nothing there: `\61` and `%20` name files with these characters in their names. In the other forms the escapes are read as in CSS. A `'computed'` hint is always `unfollowed`. `@import`, `@plugin` and `url` count in lower case only: Less refuses `@Import "a"` and `URL(a.png)`.
@@ -101,6 +103,7 @@ Such an import counts only at the top level of the file, after rules as well, be
 - an empty address, `url(#id)`, `?x=1` alone, and `data:`;
 - anything in a comment. `//` opens one inside a value too: in `a: 1px, //"q"; @import "b";` the import is part of the comment. `//@magento_import` is a comment;
 - an address in a string: `content: "url(a.png)"`, `~"url(a.png)"`;
+- a string behind `~` in `composes`, `@value`, `:import`, `var(… from …)`, `image-set()`, `src()`, `@reference` or `@config`: Less writes it without its quotes, and no tool loads it;
 - a `url()` in a selector, in the condition of an at-rule or in `@namespace`;
 - a broken `url()`, as in CSS: one with a space inside an address without quotes, for one;
 - a mixin call, a variable, a map, `:extend()` and a function of a plugin. The file does not say which of its imports a name comes from, and the `@import` already gives the edge.
@@ -217,7 +220,7 @@ Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.
 | an address with a variable, even one that has a single definition in the file | `modifyVars` and a sheet that loads this one can both replace it. In 12 projects 28 of 3623 imports hold one |
 | `#a.less` through the `imports` of a `package.json` | Vite and Angular find it, webpack does not. No project read for this page writes it in Less. Such an address is `unfollowed` |
 | `additionalData`, `globalVars` and `modifyVars` | the text stands in a configuration, not in the sheet |
-| `composes: x from v` where `@value v: "a.css"` gives the name | none of 32 projects writes it in Less |
+| `composes: x from v` and `@value a from v` where `@value v: "a.css"` gives the name | none of 32 projects writes `composes … from v` in Less |
 | `<style type="text/less">` in a page | only Less running in the browser reads it |
 | `styles` in `angular.json` and in a component | uses of other languages, as for CSS |
 | `.config`, `.variables` and `.overrides` of Semantic UI | they are Less under names of their own. They can be targets, and no use is read from them |
