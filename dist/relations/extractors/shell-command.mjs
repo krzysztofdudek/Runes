@@ -8,7 +8,7 @@ function known(word) {
         return text;
     return text.startsWith('/') || text.startsWith('~') ? text.slice(text.lastIndexOf('/') + 1) : undefined;
 }
-/** The place of the first word that is no option, or undefined where an option says that no command runs, where the last option still waits for its value, or where nobody can say: any option the table does not name. */
+/** The place of the first word that is no option, or undefined where an option says that no command runs, where no word stands behind the options, or where nobody can say: any option the table does not name. */
 function afterOptions(args, from, options) {
     let i = from;
     while (i < args.length) {
@@ -46,7 +46,7 @@ function afterOptions(args, from, options) {
         else
             return i;
     }
-    return i > args.length ? undefined : i;
+    return undefined;
 }
 const OPTIONS = {
     builtin: { flags: '', values: '' },
