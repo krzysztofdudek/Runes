@@ -8,7 +8,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { gunzipSync } from 'node:zlib';
 import { loadGrammarManifest, verifyGrammarFiles } from '@chrisdudek/runes/grammars';
-import { MAX_JUMPS_TO_ONE_PLACE, mostJumpsToOnePlace } from './helpers/wasm-jumps.mjs';
+import { lexerFaults } from './helpers/wasm-jumps.mjs';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const manifest = loadGrammarManifest();
@@ -111,7 +111,7 @@ test('the packed package carries every pinned grammar, and buildGrammars install
   for (const g of manifest.grammars) {
     const wasm = readFileSync(path.join(outDir, g.wasmFile));
     assert.equal(sha(wasm), g.sha256.wasm, `${g.language} wasm`);
-    assert.ok(mostJumpsToOnePlace(wasm) <= MAX_JUMPS_TO_ONE_PLACE, `${g.language}: too many jumps lead to one place of a function, and V8 takes hundreds of MiB to optimize it`);
+    assert.deepEqual(lexerFaults(g.language, wasm), [], `${g.language}: V8 takes too much memory to optimize a lexer`);
     assert.equal(sha(readFileSync(path.join(outDir, nodeTypesFile(g.wasmFile)))), g.sha256.nodeTypes, `${g.language} node-types.json`);
   }
   assert.deepEqual(installed.verifyGrammarFiles(outDir), []);

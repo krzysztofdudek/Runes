@@ -221,7 +221,20 @@ The grammar manifest and its recipe (`buildGrammars`, `verifyGrammarFiles`, `loa
 
 **Two fields of a pin (from 1.3.0).** `GrammarSource` of the kind `source` gains the optional `sparseTable`. With it the recipe moves the parse table of the generated `parser.c` to tree-sitter's sparse form: the file gets smaller, parsing gets slower, and no tree changes ([languages/swift.md](languages/swift.md), "A smaller table"). `GrammarPin` gains the optional `license`, `{ spdx, file }`, where `file` is a path under `grammars/`. A grammar built from the source of another holds the texts of both. The author of the Groovy grammar states MIT and ships no text, so its file says that and gives the licence with the author's name.
 
-**One more field of a pin (from 1.3.1).** `GrammarSource` of the kind `source` gains the optional `optimizedLexer`. With it the recipe takes out of `parser.c` the pragma with which tree-sitter turns the compiler's optimizer off for a large lexer. No tree changes, and V8 needs far less memory to optimize the file ([languages/stylesheets.md](languages/stylesheets.md), "A lexer V8 can optimize").
+**A lexer V8 can optimize (from 1.3.1).** `GrammarSource` of the kind `source` gains the optional `optimizedLexer`. With it the recipe takes a pragma out of `parser.c` before the build, whether the file was generated or comes from the repository. tree-sitter's generator writes that pragma above a lexer of more than 300 states, and it turns the compiler's optimizer off. The recipe stops when it does not find the lines it knows. No tree changes.
+
+V8 paid for the pragma. After a few files it optimizes the lexer, which is one WebAssembly function, and in Node 24 it keeps, at each place where jumps meet, one slot per jump for each value they bring. Its memory grows with the square of the jumps to one place. The size of the function matters little: two made-up functions of 47 KB took 12 MiB with 400 such jumps and 58 MiB with 1,600. Six pins have the field. The table gives, for 1.3.0 and for now, the most jumps to one place, the size of the lexer, what V8 took for the costliest function, and the peak of a whole process that read up to 300 small files:
+
+| Pin | Jumps to one place | Lexer | V8 in Node 24 | V8 in Node 22 | Process, Node 24 | Process, Node 22 |
+|---|---|---|---|---|---|---|
+| `css` | 2,510 → 670 | 208 → 98 KB | 670 → 92 MiB | 138 → 35 MiB | 729 → 147 MiB | 263 → 135 MiB |
+| `kotlin` | 2,192 → 904 | 141 → 88 KB | 579 → 157 MiB | 72 → 30 MiB | 616 → 203 MiB | 193 → 141 MiB |
+| `cpp` | 1,823 → 991 | 106 → 62 KB | 488 → 85 MiB | 59 → 21 MiB | 470 → 163 MiB | 187 → 134 MiB |
+| `swift` | 987 → 874 | 62 → 33 KB | 141 → 73 MiB | 22 → 9 MiB | 310 → 159 MiB | 166 → 119 MiB |
+| `csharp` | 740 → 556 | 43 → 25 KB | 104 → 24 MiB | 17 → 8 MiB | 239 → 115 MiB | 133 → 110 MiB |
+| `ruby` | 992 → 470 | 54 → 24 KB | 73 → 21 MiB | 21 → 7 MiB | 157 → 99 MiB | 117 → 92 MiB |
+
+The tests read every shipped grammar. They fail when more than 1,100 jumps lead to one place, and when a lexer was built with the optimizer off: 20 to 25 in 100 of its instructions then touch memory, against 5 at most. Two files are let through by name, `bash` and `c`, because their authors build them and the recipe takes them as they are. `bash` costs V8 155 MiB in Node 24, `c` 53.
 
 | Export | Kind | Consumers |
 |---|---|---|

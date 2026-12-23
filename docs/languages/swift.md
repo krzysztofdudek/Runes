@@ -242,7 +242,7 @@ A wrong edge or a missing one can come from these. None is reported by itself, s
 
 ### The grammar
 
-`konomanoasa/tree-sitter-swift` at `70ca9d371a42e999799e8284645a886cde4ab0f0`, with `generate: true`, one patch and `sparseTable: true`.
+`konomanoasa/tree-sitter-swift` at `70ca9d371a42e999799e8284645a886cde4ab0f0`, with `generate: true`, one patch, `sparseTable: true` and `optimizedLexer: true` ([api.md](../api.md), "A lexer V8 can optimize").
 
 The patch, `patches/tree-sitter-swift-forms-and-versions.patch`, does three things:
 

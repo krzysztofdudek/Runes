@@ -11,7 +11,7 @@ import {
   grammarExtensionForPath, getLanguageForExtension, relationLanguageForPath, primaryExtensionForLanguage, getGrammarForExtension, getLanguageDisplayName,
 } from '@chrisdudek/runes/grammars';
 import { makeTempRepo } from './helpers/internal/testkit.mjs';
-import { MAX_JUMPS_TO_ONE_PLACE, mostJumpsToOnePlace } from './helpers/wasm-jumps.mjs';
+import { functionsOf, lexerFaults } from './helpers/wasm-jumps.mjs';
 import {
   validateGrammarManifest, parseGrammarManifest, GRAMMAR_MANIFEST_SCHEMA, shippedGrammarsDir, syntaxNodeTypesFile, sparseParseTable, optimizeLexer,
 } from './helpers/internal/grammars.mjs';
@@ -110,15 +110,15 @@ describe('the shipped manifest', () => {
     assert.match(swift, /^MIT License\n\nCopyright \(c\) 2026 konomanoasa\n[\s\S]*\n\nUNICODE LICENSE V3\n[\s\S]*Copyright © 1991-2026 Unicode, Inc\./);
   });
 
-  test('Swift is generated from one commit of its source with one patch and the sparse table, and its note says what the patch gives up', () => {
+  test('Swift is generated from one commit of its source with one patch, the sparse table and an optimized lexer, and its note says what the patch gives up', () => {
     const swift = byLanguage.get('swift');
     assert.equal(swift.repo, 'https://github.com/konomanoasa/tree-sitter-swift');
     assert.equal(swift.commit, '70ca9d371a42e999799e8284645a886cde4ab0f0');
     assert.equal(swift.cli, '0.27.2');
     assert.equal(swift.abi, 15);
     assert.equal(swift.wasmFile, 'tree-sitter-swift.wasm');
-    assert.deepEqual(swift.source, { kind: 'source', dir: '.', generate: true, sparseTable: true, patches: ['patches/tree-sitter-swift-forms-and-versions.patch'] });
-    assert.deepEqual(swift.sha256, { wasm: '6f1e19692950e42f6850dceb1cfb48ec32e1d41ddf0098c47e4f4804d41c7825', nodeTypes: '5632030901b4f79b4767889f8a8eeb0de276d2b75339b3f999b051a50b522191' });
+    assert.deepEqual(swift.source, { kind: 'source', dir: '.', generate: true, sparseTable: true, optimizedLexer: true, patches: ['patches/tree-sitter-swift-forms-and-versions.patch'] });
+    assert.deepEqual(swift.sha256, { wasm: 'e40b7f79a26412a1abd044874d2160d506752adc3427002d6d0a003f98989a03', nodeTypes: '5632030901b4f79b4767889f8a8eeb0de276d2b75339b3f999b051a50b522191' });
     assert.match(swift.note, /gives up[\s\S]*@available\(iOS, \*\)/);
   });
 
@@ -247,28 +247,52 @@ describe('optimizedLexer', () => {
     assert.throws(() => optimizeLexer(parser('#pragma clang optimize off\n'), 'toy'), /^Error: grammar toy: optimizedLexer /);
     assert.throws(() => optimizeLexer(parser(optimizerOff('"O0"')) + '#pragma clang optimize off\n', 'toy'), /^Error: grammar toy: optimizedLexer /);
   });
+
+  test('gives the same parser.c before and after sparseTable', () => {
+    const generated = optimizerOff('"O0", "jump-tables"') + DENSE_PARSER;
+    assert.equal(optimizeLexer(sparseParseTable(generated, 'toy'), 'toy'), SPARSE_PARSER);
+    assert.equal(sparseParseTable(optimizeLexer(generated, 'toy'), 'toy'), SPARSE_PARSER);
+  });
 });
 
 describe('what V8 needs to optimize a grammar', () => {
-  test('the reader counts each br, br_if, entry of a br_table and return by the place it leads to', () => {
+  test('the reader counts each br, br_if, entry of a br_table and return by the place it leads to, and the instructions that touch memory', () => {
     const wasm = (...code) => Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, code.length + 4, 1, code.length + 2, 0, ...code, 0x0b]);
     const read = (...code) => {
       const bytes = wasm(...code);
       assert.ok(WebAssembly.validate(bytes), 'the example is a valid module');
-      return mostJumpsToOnePlace(bytes);
+      return functionsOf(bytes)[0].jumps;
     };
     const zero = [0x41, 0];
     assert.equal(read(), 0);
     assert.equal(read(0x02, 0x40, ...zero, 0x0d, 0, ...zero, 0x0d, 0, 0x0c, 0, 0x0b), 3);
     assert.equal(read(0x02, 0x40, 0x02, 0x40, ...zero, 0x0e, 3, 1, 0, 1, 1, 0x0b, ...zero, 0x0d, 0, 0x0b), 4);
     assert.equal(read(0x02, 0x40, ...zero, 0x0d, 1, ...zero, 0x0d, 0, 0x0f, 0x0b), 2);
-    assert.throws(() => mostJumpsToOnePlace(wasm(0xfd, 0)), /0xfd is not one this reader knows/);
+    assert.deepEqual(functionsOf(wasm(...zero, 0x28, 2, 0, 0x1a)), [{ size: 8, jumps: 0, memoryShare: 1 / 4 }]);
+    assert.throws(() => functionsOf(wasm(0xfd, 0)), /0xfd is not one this reader knows/);
+  });
+
+  // One function: `jumps` branches out of one block, each after `loads` reads of memory.
+  const lexer = (jumps, loads) => {
+    const number = (n) => (n < 128 ? [n] : [(n & 127) | 128, ...number(n >>> 7)]);
+    const code = [0, 0x02, 0x40, ...Array.from({ length: jumps }, () => [...Array.from({ length: loads }, () => [0x41, 0, 0x28, 2, 0, 0x1a]).flat(), 0x41, 0, 0x0d, 0]).flat(), 0x0b, 0x0b];
+    const body = [1, ...number(code.length), ...code];
+    return Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 10, ...number(body.length), ...body]);
+  };
+
+  test('a lexer with too many jumps to one place and one built without the optimizer are faults, and a file its author built so is let through by name', () => {
+    assert.deepEqual(lexerFaults('toy', lexer(1100, 0)), []);
+    assert.match(lexerFaults('toy', lexer(1101, 0)).join(), /^1101 jumps lead to one place of a function, more than 1100: /);
+    assert.match(lexerFaults('toy', lexer(200, 1)).join(), /^a lexer of \d+ bytes was built with the compiler's optimizer off: /);
+    assert.deepEqual(lexerFaults('toy', lexer(99, 1)), []);
+    assert.deepEqual(lexerFaults('bash', lexer(1200, 1)), []);
+    assert.match(lexerFaults('bash', lexer(1201, 1)).join(), /^1201 jumps /);
+    assert.match(lexerFaults('bash', lexer(200, 0)).join(), /^its lexers are optimized now: /);
   });
 
   for (const { language, wasmFile } of manifest.grammars.filter((g) => existsSync(path.join(root, '.grammars', g.wasmFile)))) {
-    test(`${language}: no place of a function takes more jumps than V8 can hold in little memory`, () => {
-      const jumps = mostJumpsToOnePlace(readFileSync(path.join(root, '.grammars', wasmFile)));
-      assert.ok(jumps <= MAX_JUMPS_TO_ONE_PLACE, `${jumps} jumps lead to one place of a function in ${wasmFile}, more than ${MAX_JUMPS_TO_ONE_PLACE}: V8 takes hundreds of MiB to optimize it. Give the pin's source optimizedLexer, or find what else makes them (docs/languages/stylesheets.md, "A lexer V8 can optimize").`);
+    test(`${language}: V8 can optimize the lexers in little memory`, () => {
+      assert.deepEqual(lexerFaults(language, readFileSync(path.join(root, '.grammars', wasmFile))), [], `${wasmFile} (docs/api.md, "A lexer V8 can optimize")`);
     });
   }
 });
