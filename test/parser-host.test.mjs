@@ -1109,3 +1109,75 @@ describe('what the host leaves after a runtime abort, and the runtime freeing on
     assert.ok(collected, 'the runtime was collected');
   });
 });
+
+describe('a language given to the parser is taken at its word', () => {
+  // A runtime that logs every call into it: a refusal comes before the runtime is touched.
+  const counting = (events) => {
+    class CountingParser {
+      static init() { events.push('init'); return Promise.resolve(); }
+      constructor() { events.push('new Parser'); }
+      setLanguage() {}
+      parse(content) {
+        if (content === 'abort') throw new WebAssembly.RuntimeError('Aborted(). Build with -sASSERTIONS for more info.');
+        return { rootNode: { type: 'program' }, delete() {} };
+      }
+      reset() {}
+      delete() {}
+    }
+    return { Parser: CountingParser, Language: { load: async (file) => { events.push(`load ${path.basename(String(file))}`); return {}; } } };
+  };
+  const unknown = (file, id) => (error) => error.code === 'EUNKNOWNLANGUAGE' && error.message.includes(`'${id}'`) && error.message.includes(file);
+  const hostOf = (events, languages) => createParserHost({ runtime: counting(events), runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR], languages });
+
+  for (const [id, file] of [['bahs', 'a.json'], ['bahs', 'deploy'], ['bahs', 'a.sh'], ['', 'a.json'], ['toString', 'a.json'], ['constructor', 'a.json'], ['__proto__', 'a.json'], ['JSON', 'a.json']]) {
+    it(`refuses ${JSON.stringify(id)} for ${file}, before the runtime is touched`, async () => {
+      const events = [];
+      const h = hostOf(events);
+      await assert.rejects(h.parseFile(file, '{}', id), unknown(file, id));
+      await assert.rejects(h.withParsedFile(file, '{}', () => assert.fail('no tree was due'), id), unknown(file, id));
+      assert.equal(h.grammarDigestForLanguage(id), undefined);
+      assert.deepEqual(events, []);
+    });
+  }
+
+  it('refuses an id that a table of the consumer does not hold, though the Runes table does', async () => {
+    const events = [];
+    const h = hostOf(events, { json: LANGUAGES.json });
+    await assert.rejects(h.parseFile('a.json', '{}', 'typescript'), unknown('a.json', 'typescript'));
+    assert.equal(h.grammarDigestForLanguage('typescript'), undefined);
+    assert.deepEqual(events, []);
+  });
+
+  it('reads a language whose row has no endings with the grammar of the row, and gives its digest', async () => {
+    const languages = { json: LANGUAGES.json, bare: { ...LANGUAGES.python, id: 'bare', extensions: [] } };
+    const events = [];
+    (await hostOf(events, languages).parseFile('a.json', 'x', 'bare')).delete();
+    assert.deepEqual(events.filter((e) => e.startsWith('load ')), [`load ${LANGUAGES.python.wasmFile}`]);
+    const h = createParserHost({ runtime: TreeSitter, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR], languages });
+    assert.equal(await h.withParsedFile('deploy', 'x = 1\n', (tree) => tree.rootNode.type, 'bare'), 'module');
+    assert.equal(h.grammarDigestForLanguage('bare'), createParserHost({ runtime: TreeSitter, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] }).grammarDigestForLanguage('python'));
+  });
+
+  it('reads two languages of one grammar file with one load, whichever of them owns a shared ending', async () => {
+    const languages = { one: { ...LANGUAGES.python, id: 'one', extensions: ['.x'] }, two: { ...LANGUAGES.python, id: 'two', extensions: [] }, other: { ...LANGUAGES.json, id: 'other', extensions: ['.x'] } };
+    const events = [];
+    const h = hostOf(events, languages);
+    (await h.parseFile('a.x', 'x', 'one')).delete();
+    (await h.parseFile('a.x', 'x', 'two')).delete();
+    assert.deepEqual(events.filter((e) => e !== 'init'), [`load ${LANGUAGES.python.wasmFile}`, 'new Parser']);
+  });
+
+  for (const language of [null, undefined]) {
+    it(`goes by the path when the language is ${language}`, async () => {
+      const events = [];
+      (await hostOf(events).parseFile('a.json', '{}', language)).delete();
+      assert.deepEqual(events.filter((e) => e.startsWith('load ')), [`load ${LANGUAGES.json.wasmFile}`]);
+    });
+  }
+
+  it('after an abort an unknown language rejects with ERUNTIMEABORTED like every other call', async () => {
+    const h = hostOf([]);
+    await assert.rejects(h.parseFile('a.json', 'abort'), (error) => error.code === 'ERUNTIMEABORTED');
+    await assert.rejects(h.parseFile('b.json', '{}', 'bahs'), (error) => error.code === 'ERUNTIMEABORTED');
+  });
+});

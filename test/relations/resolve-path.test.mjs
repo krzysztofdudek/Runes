@@ -583,6 +583,180 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     expect(makeResolvePathToFile(root)('other.m', 'tests/test_a.py', 'python')).toBe('src/other/m.py');
   });
 
+  it('what setuptools is told stands over a guessed src/ only where setuptools reads it', () => {
+    const resolved = (files) => {
+      const contents = new Map([...Object.entries(files), ['pkg/m.py', ''], ['src/pkg/m.py', ''], ['lib/pkg/m.py', '']].map(([p, body]) => [`svc/${p}`, body]));
+      contents.set('app/main.py', '');
+      return makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(contents.keys(), (p) => contents.get(p)) })('pkg.m', 'app/main.py', 'python');
+    };
+    const list = '[tool.setuptools]\npackages = ["pkg"]\n';
+    // Automatic discovery: src/ is where setuptools looks.
+    expect(resolved({ 'pyproject.toml': '[project]\nname = "x"\n' })).toBe('svc/src/pkg/m.py');
+    expect(resolved({ 'pyproject.toml': '[build-system]\nbuild-backend = "setuptools.build_meta:__legacy__"\n' + list })).toBe('svc/pkg/m.py');
+    // Another backend reads no setting of setuptools.
+    expect(resolved({ 'pyproject.toml': '[build-system]\nbuild-backend = "hatchling.build"\n' + list })).toBe('svc/src/pkg/m.py');
+    expect(resolved({ 'pyproject.toml': '[build-system]\nbuild-backend = "hatchling.build"\n', 'setup.cfg': '[options]\npackages = find:\n' })).toBe('svc/src/pkg/m.py');
+    // The empty key of package-dir names the directory, whatever stands beside it.
+    for (const beside of ['packages = ["pkg"]\n', 'packages = []\n', 'py-modules = ["m"]\n', '[tool.setuptools.packages.find]\n', '[tool.setuptools.packages.find]\ninclude = ["pkg"]\n']) {
+      expect(resolved({ 'pyproject.toml': `[tool.setuptools]\npackage-dir = { "" = "lib" }\n${beside}` }), beside).toBe('svc/lib/pkg/m.py');
+    }
+    for (const value of ['pkg', 'find:', 'find_namespace:', '']) {
+      expect(resolved({ 'setup.cfg': `[options]\npackages = ${value}\npackage_dir =\n    = lib\n` }), value).toBe('svc/lib/pkg/m.py');
+    }
+    // A setup.py may map the name into src/: a file of the project's own directory binds neither copy, one inside a copy binds that copy.
+    const both = new Map([['pyproject.toml', list], ['setup.py', ''], ['tests/test_a.py', ''], ['run.py', ''], ...['pkg', 'src/pkg'].flatMap((d) => [[`${d}/__init__.py`, ''], [`${d}/m.py`, ''], [`${d}/n.py`, '']])]);
+    const within = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(both.keys(), (p) => both.get(p)) });
+    expect(['tests/test_a.py', 'run.py', 'pkg/n.py', 'src/pkg/n.py'].map((from) => within('pkg.m', from, 'python'))).toEqual([undefined, undefined, 'pkg/m.py', 'src/pkg/m.py']);
+    // What only the directory beside such a setup.py holds is no module of the repository's other projects, and does not compete with their own.
+    const cfg = '[options]\npackages = find:\n';
+    const services = new Map(['one', 'two'].flatMap((d) => [[`${d}/setup.cfg`, cfg], [`${d}/setup.py`, ''], [`${d}/src/${d}/m.py`, ''], [`${d}/config.py`, ''], [`${d}/tests/__init__.py`, ''], [`${d}/tests/helper.py`, ''], [`${d}/tests/test_a.py`, '']]));
+    services.set('jobs/__init__.py', '').set('jobs/run.py', '');
+    services.delete('two/config.py');
+    const among = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(services.keys(), (p) => services.get(p)) });
+    expect(among('tests.helper', 'one/tests/test_a.py', 'python')).toBe('one/tests/helper.py');
+    expect(among('config', 'jobs/run.py', 'python')).toBeUndefined();
+    expect(among('one.m', 'jobs/run.py', 'python')).toBe('one/src/one/m.py');
+    // A setup.py that maps nothing into src/ changes nothing where only one of the two directories holds the name.
+    expect(resolved({ 'pyproject.toml': list, 'setup.py': '', 'src/only/x.py': '' })).toBeUndefined();
+  });
+
+  it('beside a src/, another project gets the files setuptools puts in the wheel, and the project itself all of its directory', () => {
+    // Each row: the settings, then the modules setuptools 84.2.1 installed from this tree and the ones it left out.
+    const tree = ['shop/__init__.py', 'shop/m.py', 'shop/sub/__init__.py', 'shop/sub/m.py', 'shopp/__init__.py', 'shopp/m.py', 'bare/m.py', 'ez_setup/__init__.py', 'ez_setup/m.py', 'config.py', 'src/shop/__init__.py', 'src/shop/m.py', 'src/shop/sub/__init__.py', 'src/shop/sub/m.py'];
+    const list = (text) => ({ 'pyproject.toml': `[tool.setuptools]\n${text}\n` });
+    const find = (text) => ({ 'pyproject.toml': `[tool.setuptools.packages.find]\n${text}\n` });
+    const cfg = (text) => ({ 'setup.cfg': `[options]\n${text}\n` });
+    const rows = [
+      [list('packages = ["shop"]'), ['shop.m'], ['shop.sub.m', 'shopp.m', 'bare.m', 'config', 'src.shop.m']],
+      [list('packages = ["shop.sub"]'), ['shop.sub.m'], ['shop.m']],
+      [list('packages = ["shop"]\npy-modules = ["config"]'), ['shop.m', 'config'], ['shopp.m']],
+      [list('packages = ["shop"]\npy-modules = []'), ['shop.m'], ['config']],
+      [list('py-modules = ["shop.m"]'), ['shop.m'], ['shop.sub.m', 'config']],
+      // A listed module brings its own package's `__init__.py`, and no other; a listed name is a module, never a package of that name.
+      [list('py-modules = ["shop.sub.m"]'), ['shop.sub', 'shop.sub.m'], ['shop']],
+      [list('py-modules = ["shop.__init__"]'), ['shop'], ['shop.m']],
+      [list('py-modules = ["shop", "config"]'), ['config'], ['shop', 'shop.m']],
+      [list('py-modules = []'), [], ['shop.m', 'config']],
+      [find(''), ['shop.m', 'shop.sub.m', 'bare.m', 'src.shop.m'], ['config', 'ez_setup.m']],
+      [find('namespaces = false'), ['shop.m', 'shop.sub.m'], ['bare.m', 'src.shop.m']],
+      [find('include = ["shop"]'), ['shop.m'], ['shop.sub.m', 'shopp.m']],
+      [find('include = ["shop*"]'), ['shop.m', 'shop.sub.m', 'shopp.m'], ['bare.m', 'src.shop.m']],
+      [find('include = ["sho?"]'), ['shop.m'], ['shopp.m', 'shop.sub.m']],
+      [find('include = ["*.sub"]'), ['shop.sub.m'], ['shop.m']],
+      [find('include = ["SHOP*"]'), [], ['shop.m']],
+      [find('exclude = ["shop"]'), ['shop.sub.m', 'shopp.m'], ['shop.m']],
+      [find('exclude = ["shop.*"]'), ['shop.m', 'shopp.m'], ['shop.sub.m']],
+      // Read in part or not at all: a set in a pattern, an option that is no array of strings.
+      [find('include = ["[st]hop", "bare"]'), ['bare.m'], ['shop.m']],
+      [find('exclude = ["[ab]are"]'), [], ['shop.m', 'bare.m']],
+      [find('exclude = "bare"\ninclude = ["shop"]'), [], ['shop.m', 'bare.m']],
+      [cfg('packages = find:'), ['shop.m', 'shop.sub.m'], ['bare.m', 'config', 'src.shop.m']],
+      [cfg('packages = find_namespace:'), ['shop.m', 'bare.m', 'src.shop.m'], ['config']],
+      [cfg('packages =\n    find:'), ['shop.m', 'shop.sub.m'], ['bare.m', 'config']],
+      [cfg('packages =\n    find_namespace:'), ['shop.m', 'bare.m'], ['config']],
+      [cfg('packages = find:\n[options.packages.find]\ninclude = shop*, bare\nexclude =\n    shop.s*'), ['shop.m', 'shopp.m'], ['shop.sub.m', 'bare.m']],
+      [cfg('packages = shop\n[options.packages.find]\ninclude = shopp'), ['shop.m'], ['shopp.m']],
+      [cfg('py_modules ='), [], ['shop.m', 'config']],
+      // pyproject.toml replaces the same key of setup.cfg, and only that one.
+      [{ ...cfg('packages = shopp'), ...list('packages = ["shop"]') }, ['shop.m'], ['shopp.m']],
+      [{ ...cfg('packages = find:'), ...list('py-modules = []') }, ['shop.m'], ['bare.m']],
+    ];
+    for (const [manifests, installed, leftOut] of rows) {
+      const contents = new Map([...Object.entries(manifests), ...tree.map((p) => [p, ''])].map(([p, body]) => [`svc/${p}`, body]));
+      contents.set('app/main.py', '').set('svc/run.py', '');
+      const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(contents.keys(), (p) => contents.get(p)) });
+      const file = (m) => [`svc/${m.replaceAll('.', '/')}/__init__.py`, `svc/${m.replaceAll('.', '/')}.py`].find((f) => contents.has(f));
+      for (const m of installed) expect(resolve(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBe(file(m));
+      for (const m of leftOut) {
+        expect(resolve(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBeUndefined();
+        expect(resolve.explainMiss(m, 'app/main.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBe('unfollowed');
+        expect(resolve(m, 'svc/run.py', 'python'), `${JSON.stringify(manifests)} ${m}`).toBe(file(m));
+      }
+    }
+  });
+
+  it('what setuptools is told gives way to a directory a setting names, and to what nobody can read', () => {
+    const resolver = (contents) => makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    const both = { 'app/main.py': '', 'svc/run.py': '', 'svc/pkg/m.py': '', 'svc/src/pkg/m.py': '', 'svc/lib/pkg/m.py': '' };
+    const from = (manifests, more = {}) => resolver({ ...both, ...Object.fromEntries(Object.entries(manifests).map(([name, text]) => [`svc/${name}`, text])), ...more });
+    const answer = (manifests) => from(manifests)('pkg.m', 'app/main.py', 'python');
+    const cfg = (text) => ({ 'setup.cfg': `[options]\n${text}\n` });
+    const toml = (text) => ({ 'pyproject.toml': `[tool.setuptools]\n${text}\n` });
+    // The other file names a directory, or one that nobody can follow.
+    expect(answer({ ...cfg('packages = pkg'), ...toml('packages.find.where = ["lib"]') })).toBe('svc/lib/pkg/m.py');
+    expect(answer({ ...cfg('packages = find:\npackage_dir =\n    = lib'), ...toml('packages = ["pkg"]') })).toBe('svc/lib/pkg/m.py');
+    expect(answer({ ...cfg('packages = pkg'), ...toml('packages.find.where = "lib"') })).toBeUndefined();
+    // A named directory that is not there leaves the guess, and so does a file that says nothing of packages.
+    for (const m of [toml('packages = ["pkg"]\npackage-dir = { "" = "gone" }'), toml('packages.find.where = ["gone"]'), cfg('packages = pkg\npackage_dir =\n    = gone'), cfg('packages = find:\n[options.packages.find]\nwhere = gone'), { 'setup.cfg': '[metadata]\nname = x\n' }]) {
+      expect(answer(m), JSON.stringify(m)).toBe('svc/src/pkg/m.py');
+    }
+    // Without a src/, what the list leaves out is followed as before.
+    expect(resolver({ 'svc/pyproject.toml': '[tool.setuptools]\npackages = ["other"]\n', 'svc/pkg/m.py': '', 'app/main.py': '' })('pkg.m', 'app/main.py', 'python')).toBe('svc/pkg/m.py');
+    // An empty list leaves no root, so a package in src/ still finds itself.
+    expect(from(toml('packages = []'), { 'svc/src/own/__init__.py': '', 'svc/src/own/a.py': '', 'svc/src/own/b.py': '' })('own.a', 'svc/src/own/b.py', 'python')).toBe('svc/src/own/a.py');
+    // Behind a backend of the project's own, and in a test fixture, src/ serves the project's own files alone.
+    const only = { 'svc/src/only/m.py': '', 'tests/one/src/only2/m.py': '', 'tests/one/setup.py': '', 'tests/one/pyproject.toml': toml('packages = ["x"]')['pyproject.toml'], 'tests/one/run.py': '' };
+    const own = from({ 'pyproject.toml': '[build-system]\nbuild-backend = "b"\nbackend-path = ["."]\n[tool.setuptools]\npackages = ["pkg"]\n' }, only);
+    expect([own('only.m', 'svc/run.py', 'python'), own('only.m', 'app/main.py', 'python'), own.explainMiss('only.m', 'app/main.py', 'python')]).toEqual(['svc/src/only/m.py', undefined, 'unfollowed']);
+    expect([own('only2.m', 'tests/one/run.py', 'python'), own('only2.m', 'app/main.py', 'python')]).toEqual(['tests/one/src/only2/m.py', undefined]);
+    // Beside a setup.py, a module both directories hold is followed in neither, as a package is.
+    const module = from({ ...toml('packages = ["pkg"]'), 'setup.py': '' }, { 'svc/conf.py': '', 'svc/src/conf.py': '' });
+    expect(['app/main.py', 'svc/run.py'].map((file) => module('conf', file, 'python'))).toEqual([undefined, undefined]);
+    // A module pytest's pythonpath holds binds no file when setuptools installs another of that name, and does when setuptools leaves that one out.
+    const tested = (listed) => from(toml(`packages = ["${listed}"]`), { 'svc/pkg/__init__.py': '', 'app/pytest.ini': '[pytest]\npythonpath = lib\n', 'app/lib/pkg/__init__.py': '', 'app/lib/pkg/m.py': '', 'app/tests/test_a.py': '' })('pkg.m', 'app/tests/test_a.py', 'python');
+    expect([tested('pkg'), tested('other')]).toEqual([undefined, 'app/lib/pkg/m.py']);
+  });
+
+  it('a file finds its own project and its own package before what setuptools installs from another', () => {
+    const told = '[tool.setuptools]\npackages = ["src"]\n';
+    const pkg = (dir, files) => Object.fromEntries(['__init__', ...files].map((f) => [`${dir}/${f}.py`, '']));
+    const contents = {
+      'one/pyproject.toml': told, 'one/run.py': '', ...pkg('one/src', ['config', 'main']), 'two/pyproject.toml': told, 'two/run.py': '', ...pkg('two/src', ['config', 'main', 'extra']),
+      // No manifest: a service nobody packages, whose package is called src too.
+      ...pkg('jobs/three/src', ['config', 'main']), 'app/main.py': '',
+      // Two copies of a package, of which the list names the one beside src/.
+      'svc/pyproject.toml': '[tool.setuptools]\npackages = ["shop"]\n', ...pkg('svc/shop', ['m']), ...pkg('svc/src/shop', ['m', 'n']), ...pkg('svc/src/other', ['m', 'n']), ...pkg('svc/tools/kit', ['m', 'n']),
+    };
+    const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    const answer = (specifier, from) => resolve(specifier, from, 'python');
+    expect(answer('src.config', 'one/run.py')).toBe('one/src/config.py');
+    expect(answer('src.config', 'one/src/main.py')).toBe('one/src/config.py');
+    expect(answer('src.config', 'two/src/main.py')).toBe('two/src/config.py');
+    // Its own package, which has no such module: the name may be one its `__init__.py` holds.
+    expect(answer('src.extra', 'jobs/three/src/main.py')).toBe('jobs/three/src/__init__.py');
+    expect(answer('src.config', 'app/main.py')).toBeUndefined();
+    expect(answer('src.extra', 'app/main.py')).toBe('two/src/extra.py');
+    expect(answer('other.m', 'svc/src/other/n.py')).toBe('svc/src/other/m.py');
+    expect(answer('kit.m', 'svc/tools/kit/n.py')).toBe('svc/tools/kit/m.py');
+    expect(answer('shop.m', 'svc/src/shop/n.py')).toBe('svc/src/shop/m.py');
+    expect(answer('shop.m', 'app/main.py')).toBe('svc/shop/m.py');
+  });
+
+  it('a Python import gets the same answer whatever was asked before it', () => {
+    const told = '[tool.setuptools]\npackages = ["x.shop"]\n';
+    const contents = {
+      // The file is installed as x.shop.m from one project, and is shop.m of another that says nothing of what it installs.
+      'svc/pyproject.toml': told, 'svc/src/y.py': '', 'svc/x/pyproject.toml': '[project]\nname = "x"\n', 'svc/x/shop/__init__.py': '', 'svc/x/shop/m.py': '',
+      'app/pyproject.toml': '[project]\nname = "app"\n', 'app/run.py': '', 'app/shop/__init__.py': '', 'app/shop/m.py': '', 'app/shop/n.py': '',
+      'tests/sample/pyproject.toml': told, 'tests/sample/run.py': '', 'tests/sample/src/y.py': '', 'tests/sample/x/shop/m.py': '',
+    };
+    const fresh = () => makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    const questions = ['x.shop.m', 'shop.m', 'x.shop', 'shop', 'shop.m.name', 'y'].flatMap((specifier) => ['app/run.py', 'app/shop/n.py', 'svc/x/shop/m.py', 'tests/sample/run.py'].map((from) => [specifier, from, 'python']));
+    const alone = questions.map((q) => fresh()(...q));
+    const inOrder = fresh();
+    expect(questions.map((q) => inOrder(...q))).toEqual(alone);
+    const reversed = fresh();
+    expect([...questions].reverse().map((q) => reversed(...q)).reverse()).toEqual(alone);
+    expect(fresh()('shop.m', 'app/run.py', 'python')).toBeUndefined();
+  });
+
+  it('a test finds its own project before what setuptools installs from another, also through the pythonpath of pytest', () => {
+    const service = (dir) => ({ [`${dir}/pyproject.toml`]: '[tool.setuptools]\npackages = ["src"]\n[tool.pytest.ini_options]\npythonpath = ["."]\n', [`${dir}/src/__init__.py`]: '', [`${dir}/src/config.py`]: '', [`${dir}/tests/test_a.py`]: '' });
+    const contents = { ...service('one'), ...service('two') };
+    const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
+    expect(['one', 'two'].map((dir) => resolve('src.config', `${dir}/tests/test_a.py`, 'python'))).toEqual(['one/src/config.py', 'two/src/config.py']);
+  });
+
   it('the manifest reader gives each named root relative to the manifest, and nothing for setup.py or a file it cannot read', () => {
     expect(pythonManifestRoots('pyproject.toml', '[tool.setuptools.packages.find]\nwhere = ["lib", "./py/", "a/../b", "."]\n[tool.hatch.build.targets.wheel]\npackages = ["pkg", "src/x/"]\n')).toEqual(['lib', 'py', 'b', '.', '.', 'src']);
     expect(pythonManifestRoots('pyproject.toml', '[tool.poetry]\npackages = [{ include = "a" }, { include = "b", from = "lib" }]\n')).toEqual(['.', 'lib']);
