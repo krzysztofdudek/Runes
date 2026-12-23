@@ -10,7 +10,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Fixed
 
-- **A shell comment that starts with `<(` is no longer read as a command in a script with a parse error.** 1.3.1 reported a use for a line such as `# <(cat ./x.sh)`.
+- **A shell comment that starts with `<(` is no longer read as a command in a script with a parse error.** 1.3.1 reported a use for a line such as `# <(cat ./x.sh)`. The `rev` of the extractor is now 3.
 
 ## [1.3.1] - 2026-12-23
 
