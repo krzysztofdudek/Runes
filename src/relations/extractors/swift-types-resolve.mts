@@ -1,7 +1,7 @@
 /**
  * The types of all records put together: every declaration under the type it belongs to, extensions bound to their types, supertypes and aliases followed, access asked (docs/languages/swift.md). It does not know the order in which a written name is looked up: that is `bind`, which the caller gives.
  */
-import { swiftKey, swiftKeySegments, swiftWrittenParts } from './swift-facts.mjs';
+import { swiftKey, swiftKeySegments, swiftWritten, swiftWrittenParts } from './swift-facts.mjs';
 import type { SwiftAccess, SwiftDeclaration, SwiftFileFacts, SwiftKind, SwiftMember, SwiftMemberKind, SwiftSegment, SwiftWritten } from './swift-facts.mjs';
 
 /** What a written name stands for: one type, or why none. */
@@ -14,6 +14,8 @@ export interface SwiftWorld {
   packageOf(file: string): string | undefined;
   /** How `file` sees the module `module`, which is not its own: by an import of its own or one passed on by `@_exported`, `testable` with `@testable`; undefined when it does not import it. */
   sight(file: string, module: string): 'public' | 'testable' | undefined;
+  /** Whether the module of `file` loads `module`: any of its files imports it, or a module it loads does. The members of a type are seen through such an import of another file too. */
+  loads(file: string, module: string): boolean;
   /**
    * The order of lookup for `written`, in the place of a type, at `within` of `file` (`''` at the top). It asks `types` back, which is called while `makeSwiftTypes` is still binding extensions, so it keeps no answer of its own. It binds an alias to the alias itself, not to what it stands for.
    */
@@ -49,8 +51,8 @@ export interface SwiftMemberAnswer {
 /** How a member is asked for: `protocols` looks into the protocols a type adopts (inside a protocol they are always looked into), `values` counts members that are no types. An expression asks for both, the place of a type for neither. */
 export interface SwiftAsk { protocols: boolean; values: boolean }
 
-/** The types a type stands for: itself, or what an alias leads to, several for `A & B` and for the branches of an `#if`. */
-export interface SwiftRefs { types: SwiftType[]; ambiguous?: string[]; outside?: true; unfollowed?: true }
+/** The types a type stands for: itself, or what an alias leads to, several for `A & B` and for the branches of an `#if`. `library` names those from outside. */
+export interface SwiftRefs { types: SwiftType[]; library: SwiftWritten[]; ambiguous?: string[]; outside?: true; unfollowed?: true }
 
 /** One type around a place, the innermost first. */
 export interface SwiftAround {
@@ -58,9 +60,9 @@ export interface SwiftAround {
   key: string;
   /** The type, or for an extension the types it extends; empty when the extended type is not the repository's. */
   types: SwiftType[];
-  /** Its type parameters, for an extension those of the extended type. */
+  /** Its type parameters, for an extension those of the extended type and of the types around that one. */
   params: Set<string>;
-  /** The extended type as written, when it comes from outside. */
+  /** The extended type when it comes from outside, without the module: `Swift.Array` and `Array` are one. */
   library?: SwiftWritten;
   /** The extended type cannot be told. */
   unfollowed?: true;
@@ -79,7 +81,7 @@ export interface SwiftTypes {
   unseen(module: string | undefined, name: string, file: string): boolean;
   /** The member `name` of `type`: its own, from any of its extensions, from its superclasses and, where asked, from its protocols. */
   member(type: SwiftType, name: string, file: string, ask: SwiftAsk): SwiftMemberAnswer;
-  /** The member `name` the repository's extensions add to a type from outside, written `written`. */
+  /** The member `name` the repository's extensions add to a type from outside that `file` writes as `written`. */
   library(written: SwiftWritten, name: string, file: string): SwiftMemberAnswer;
   deref(type: SwiftType): SwiftRefs;
   /** The types around `within` of `file`, innermost first. A segment `local <line>` is no type. */
@@ -96,6 +98,8 @@ interface Declared { file: string; declaration: SwiftDeclaration; within: string
 interface Type extends SwiftType {
   declared: Declared[];
   files: string[];
+  /** The type it stands in. */
+  outer: Type | undefined;
 }
 
 /** What one type holds, from its declarations and from the extensions bound to it, added as they are bound. */
@@ -115,22 +119,39 @@ interface Unit {
   members: SwiftMember[];
   unseen: string[];
   declarations: { declaration: SwiftDeclaration; segments: SwiftSegment[] }[];
-  /** The extended types once bound; else what the last try said. */
+  /** The extended types once bound. */
   targets?: Type[];
-  miss?: 'outside' | 'unknown';
-  /** Its contents were listed under the written name, as a type from outside. */
-  listed?: boolean;
+  /** The types from outside its contents are listed under, until it is bound. */
+  library?: SwiftWritten[] | undefined;
+  /** Every type from outside it was ever listed under: an alias found later may lead to another one. */
+  listed: Set<SwiftWritten>;
 }
 
 const SEP = '\u0001';
 const topId = (module: string | undefined): string => `top${SEP}${module ?? ''}`;
-const libraryId = (written: SwiftWritten): string => `library${SEP}${written}`;
-const libraryKey = (written: SwiftWritten): string => written.slice(written.indexOf('::') === -1 ? 0 : written.indexOf('::') + 2);
+const libraryId = (name: SwiftWritten): string => `library${SEP}${name}`;
 const sorted = (files: Iterable<string>): string[] => [...new Set(files)].sort();
 
+const isAlias = (type: Type): boolean => type.declared.some((d) => d.declaration.kind === 'typealias');
+
+/** What two passes of binding share: `late` extensions are bound when no other can be, and `untold` ones never. */
+interface Passes { late: Set<string>; untold: Set<string>; steps: number }
+
+/**
+ * An extension is bound as soon as its name leads to a type, and one bound later may bring a nearer type of that name. Such an extension moved: the types are put together again with it bound last, and if it moves again it cannot be told.
+ */
 export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | undefined>, world: SwiftWorld): SwiftTypes {
-  let steps = 0;
-  let settled = false;
+  const passes: Passes = { late: new Set(), untold: new Set(), steps: 0 };
+  for (;;) {
+    const { types, moved } = putTogether(records, world, passes);
+    if (moved.length === 0) return types;
+    passes.steps = types.steps;
+    for (const unit of moved) (passes.late.has(unit) ? passes.untold : passes.late).add(unit);
+  }
+}
+
+function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, world: SwiftWorld, passes: Passes): { types: SwiftTypes; moved: string[] } {
+  let { steps } = passes;
   const unknown = new Set<string>();
   /** `module\0name` → the damaged files that may declare the name at their top. */
   const unseenAtTop = new Map<string, string[]>();
@@ -140,12 +161,17 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
   const atKey = new Map<string, Type[]>();
   /** `file\0extension <name>` → the unit. */
   const units = new Map<string, Unit>();
-  /** The aliases being followed: a lookup does not find them. */
-  const busy = new Set<string>();
+  /** `file\0name` → the types of that name declared in functions of the file. */
+  const locals = new Map<string, Type[]>();
+  /** The alias whose target is being looked up: that lookup does not find it. What the lookup needs to know on its way, a supertype or another alias, is looked up without this. */
+  let hidden: Type | undefined;
   const derefs = new Map<string, SwiftRefs>();
   const answers = new Map<string, SwiftMemberAnswer>();
   const superRefs = new Map<string, Supers>();
   const askingSupers = new Set<string>();
+  const askingDeref = new Set<string>();
+  /** How often a circle cut an answer short. Such an answer holds only for the question it was part of, so it is not kept: a kept one would make the next answer depend on what was asked before. */
+  let cuts = 0;
 
   const holder = (id: string): Holder => {
     let h = holders.get(id);
@@ -170,7 +196,7 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
     const id = `${parent}${SEP}${module ?? ''}${SEP}${name}${SEP}${declaration.kind === 'func' || declaration.kind === 'value' || declaration.kind === 'macro' ? declaration.kind : ''}${declaration.access === 'private' ? `${SEP}${file}` : ''}`;
     let type = byId.get(id);
     if (type === undefined) {
-      byId.set(id, (type = { id, name, module, kind: declaration.kind, declared: [], files: [] }));
+      byId.set(id, (type = { id, name, module, kind: declaration.kind, declared: [], files: [], outer: byId.get(parent) }));
       const into = holder(parent);
       let list = into.nested.get(name);
       if (list === undefined) into.nested.set(name, (list = []));
@@ -187,8 +213,7 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
   /** Indexes declarations whose parents are indexed before them. `root` gives the parents of a first segment that is no type's name. */
   const addAll = (file: string, declarations: { declaration: SwiftDeclaration; segments: SwiftSegment[] }[], root: readonly string[] | undefined): void => {
     for (const { declaration, segments } of [...declarations].sort((x, y) => x.segments.length - y.segments.length)) {
-      const name = segments[segments.length - 1];
-      if (typeof name !== 'string') continue;
+      const name = segments[segments.length - 1] as string;
       const prefix = segments.slice(0, -1);
       const within = swiftKey(prefix);
       const before = prefix[prefix.length - 1];
@@ -203,6 +228,11 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
         const at = atKey.get(key);
         if (at === undefined) atKey.set(key, [type]);
         else if (!at.includes(type)) at.push(type);
+        if (typeof before === 'object' && 'local' in before) {
+          const same = locals.get(`${file}\0${name}`);
+          if (same === undefined) locals.set(`${file}\0${name}`, [type]);
+          else if (!same.includes(type)) same.push(type);
+        }
       }
     }
   };
@@ -210,7 +240,7 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
   const unitOf = (file: string, written: SwiftWritten): Unit => {
     const key = swiftKey([{ extension: written }]);
     let unit = units.get(`${file}\0${key}`);
-    if (unit === undefined) units.set(`${file}\0${key}`, (unit = { file, written, key, supers: [], members: [], unseen: [], declarations: [] }));
+    if (unit === undefined) units.set(`${file}\0${key}`, (unit = { file, written, key, supers: [], members: [], unseen: [], declarations: [], listed: new Set() }));
     return unit;
   };
 
@@ -249,30 +279,37 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
       addMembers(into, unit.file, unit.members, unit.unseen);
       for (const written of unit.supers) into.supers.push({ written, file: unit.file, within: '' });
     }
-    if (unit.listed) for (const { declaration } of unit.declarations) atKey.delete(`${unit.file}\0${declaration.key}`);
+    if (unit.library !== undefined) for (const { declaration } of unit.declarations) atKey.delete(`${unit.file}\0${declaration.key}`);
     addAll(unit.file, unit.declarations, ids);
   };
 
-  const visible = (file: string, declaredIn: string, access: SwiftAccess): boolean => {
+  /** `member`: of a type, which another file of the module may bring into sight. */
+  const visible = (file: string, declaredIn: string, access: SwiftAccess, member = false): boolean => {
     if (declaredIn === file) return true;
     if (access === 'private') return false;
     const module = world.moduleOf(declaredIn);
     if (module === world.moduleOf(file)) return true;
     if (module === undefined) return false;
     const sight = world.sight(file, module);
-    if (sight === undefined) return false;
-    if (access === 'public') return true;
-    if (access === 'package') return world.packageOf(declaredIn) === world.packageOf(file);
-    return sight === 'testable';
+    if (access === 'internal') return sight === 'testable';
+    if (sight === undefined && !(member && world.loads(file, module))) return false;
+    return access === 'public' || world.packageOf(declaredIn) === world.packageOf(file);
   };
 
   /** Of types of one name in one place, those `file` may see, its own module's before the others. */
-  const seen = (types: readonly Type[] | undefined, file: string): Type[] => {
+  const seen = (types: readonly Type[] | undefined, file: string, member = false): Type[] => {
     if (types === undefined) return [];
     const module = world.moduleOf(file);
-    const out = types.filter((type) => !busy.has(type.id) && type.declared.some((d) => (steps++, visible(file, d.file, d.declaration.access))));
+    const out = types.filter((type) => (type === hidden ? (cuts++, false) : type.declared.some((d) => (steps++, visible(file, d.file, d.declaration.access, member)))));
     const own = out.filter((type) => type.module === module);
     return own.length > 0 ? own : out;
+  };
+
+  /** The name of a type from outside, as one key whichever way a file writes it. */
+  const libraryName = (written: SwiftWritten, file: string): SwiftWritten => {
+    const { names } = swiftWrittenParts(written);
+    const module = names.length > 1 && (names[0] === 'Swift' || records.get(file)?.imports.some((i) => swiftWrittenParts(i.path).names[0] === names[0]));
+    return swiftWritten(module ? names.slice(1) : names);
   };
 
   const isValue = (type: Type): boolean => type.kind === 'func' || type.kind === 'value' || type.kind === 'macro';
@@ -280,23 +317,43 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
   const topOf = (module: string | undefined, name: string, file: string, accept: (type: Type) => boolean): Type[] =>
     seen(holders.get(topId(module))?.nested.get(name)?.filter(accept), file);
 
-  interface Supers { classes: Type[]; protocols: Type[]; outside: boolean; unfollowed: boolean }
+  /** `library`: only those the repository adds something to. */
+  interface Supers { classes: Type[]; protocols: Type[]; library: SwiftWritten[]; outside: boolean; unfollowed: boolean }
+
+  /** `bind`, and the types of the same function: a record does not say which of them stand in one function, so a name that may also be another type is not told. */
+  const bindIn = (written: SwiftWritten, file: string, within: string): SwiftBound => {
+    const bound = world.bind(written, file, within, api);
+    const { module, names } = swiftWrittenParts(written);
+    const local = module === undefined && within.includes('local ') ? locals.get(`${file}\0${names[0]!}`) : undefined;
+    if (local === undefined) return bound;
+    return local.length === 1 && names.length === 1 && 'why' in bound && bound.why === 'outside' ? { type: local[0]! } : { why: 'unfollowed' };
+  };
 
   const supersOf = (id: string): Supers => {
     const kept = superRefs.get(id);
     if (kept !== undefined) return kept;
-    const out: Supers = { classes: [], protocols: [], outside: false, unfollowed: false };
-    if (askingSupers.has(id)) return out;
+    const out: Supers = { classes: [], protocols: [], library: [], outside: false, unfollowed: false };
+    if (askingSupers.has(id)) {
+      cuts++;
+      return { ...out, unfollowed: true };
+    }
+    const before = cuts;
     askingSupers.add(id);
+    const was = hidden;
+    hidden = undefined;
     for (const { written, file, within } of holders.get(id)?.supers ?? []) {
       steps++;
-      const bound = world.bind(written, file, within, api);
+      const bound = bindIn(written, file, within);
       if ('why' in bound) {
-        if (bound.why === 'outside') out.outside = true;
-        else out.unfollowed = true;
+        if (bound.why !== 'outside') out.unfollowed = true;
+        else {
+          out.outside = true;
+          out.library.push(libraryName(written, file));
+        }
         continue;
       }
       const refs = deref(bound.type);
+      out.library.push(...refs.library);
       if (refs.outside) out.outside = true;
       if (refs.unfollowed || refs.ambiguous !== undefined) out.unfollowed = true;
       for (const type of refs.types as Type[]) {
@@ -304,18 +361,27 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
         if (!into.includes(type)) into.push(type);
       }
     }
+    out.library = [...new Set(out.library)].filter((name) => holders.has(libraryId(name)));
     askingSupers.delete(id);
-    if (settled && busy.size === 0 && askingSupers.size === 0) superRefs.set(id, out);
+    hidden = was;
+    if (cuts === before) superRefs.set(id, out);
     return out;
   };
 
   const deref = (type: SwiftType): SwiftRefs => {
     const start = type as Type;
-    if (start.kind !== 'typealias') return { types: [start] };
+    if (!isAlias(start)) return { types: [start], library: [] };
     const kept = derefs.get(start.id);
     if (kept !== undefined) return kept;
-    if (busy.has(start.id)) return { types: [], unfollowed: true };
+    if (askingDeref.has(start.id)) {
+      cuts++;
+      return { types: [], library: [], unfollowed: true };
+    }
+    const before = cuts;
+    askingDeref.add(start.id);
+    const was = hidden;
     const types: Type[] = [];
+    const library: SwiftWritten[] = [];
     let outside = false;
     let unfollowed = false;
     const ambiguous: string[] = [];
@@ -323,30 +389,42 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
     const met = new Set([start.id]);
     for (let i = 0; i < aliases.length; i++) {
       const alias = aliases[i]!;
-      busy.add(alias.id);
+      hidden = alias;
       for (const { file, declaration, within } of alias.declared) {
+        if (declaration.kind !== 'typealias') {
+          if (!types.includes(alias)) types.push(alias);
+          continue;
+        }
         if (declaration.alias.length === 0) outside = true;
         for (const written of declaration.alias) {
           steps++;
-          const bound = world.bind(written, file, within, api);
+          const { module, names } = swiftWrittenParts(written);
+          if (module === undefined && declaration.params.includes(names[0]!)) {
+            outside = true;
+            continue;
+          }
+          const bound = bindIn(written, file, within);
           if ('why' in bound) {
-            if (bound.why === 'outside') outside = true;
-            else if (bound.why === 'unfollowed') unfollowed = true;
+            if (bound.why === 'outside') {
+              outside = true;
+              library.push(libraryName(written, file));
+            } else if (bound.why === 'unfollowed') unfollowed = true;
             else if ('files' in bound) ambiguous.push(...bound.files);
           } else if (!met.has(bound.type.id)) {
             met.add(bound.type.id);
-            if (bound.type.kind === 'typealias') aliases.push(bound.type as Type);
+            if (isAlias(bound.type as Type)) aliases.push(bound.type as Type);
             else types.push(bound.type as Type);
           }
         }
       }
-      busy.delete(alias.id);
     }
-    const out: SwiftRefs = { types };
+    askingDeref.delete(start.id);
+    hidden = was;
+    const out: SwiftRefs = { types, library };
     if (ambiguous.length > 0) out.ambiguous = sorted(ambiguous);
     if (outside) out.outside = true;
     if (unfollowed || (types.length === 0 && !outside && ambiguous.length === 0)) out.unfollowed = true;
-    if (settled && busy.size === 0 && askingSupers.size === 0) derefs.set(start.id, out);
+    if (cuts === before) derefs.set(start.id, out);
     return out;
   };
 
@@ -358,17 +436,17 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
     let stopped = false;
     const met = new Set<string>();
     const protocols: string[] = [];
-    const visit = (id: string): boolean => {
+    const visit = (id: string, aliases = true): boolean => {
       steps++;
       const h = holders.get(id);
       if (h === undefined) return false;
-      const nested = seen(h.nested.get(name)?.filter((t) => !isValue(t)), file);
+      const nested = seen(h.nested.get(name)?.filter((t) => !isValue(t) && (aliases || !isAlias(t))), file, true);
       for (const type of nested) if (!types.includes(type)) types.push(type);
       let found = nested.length > 0;
       if (ask.values) {
         for (const { file: declaredIn, member } of h.values.get(name) ?? []) {
           steps++;
-          if (!visible(file, declaredIn, member.access)) continue;
+          if (!visible(file, declaredIn, member.access, true)) continue;
           values.push({ file: declaredIn, kind: member.kind });
           found = true;
         }
@@ -385,6 +463,11 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
         const up = supersOf(id);
         outside ||= up.outside;
         unfollowed ||= up.unfollowed;
+        for (const written of up.library) {
+          // A supertype from outside is a class or a protocol. Only an alias can be added to a protocol, so any other type is a member either way.
+          if (classes) visit(libraryId(written), false);
+          (classes ? protocols : queue).push(libraryId(written));
+        }
         if (classes) for (const type of up.classes) queue.push(type.id);
         for (const type of up.protocols) (classes ? protocols : queue).push(type.id);
         if (!classes) for (const type of up.classes) queue.push(type.id);
@@ -400,22 +483,25 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
     return out;
   };
 
-  const keep = (key: string, make: () => SwiftMemberAnswer): SwiftMemberAnswer => {
-    if (!settled || busy.size > 0 || askingSupers.size > 0) return make();
-    let kept = answers.get(key);
-    if (kept === undefined) answers.set(key, (kept = make()));
-    return kept;
+  const keep = (key: string, name: string, make: () => SwiftMemberAnswer): SwiftMemberAnswer => {
+    if (hidden?.name === name) return make();
+    const kept = answers.get(key);
+    if (kept !== undefined) return kept;
+    const before = cuts;
+    const made = make();
+    if (cuts === before) answers.set(key, made);
+    return made;
   };
 
   const member = (type: SwiftType, name: string, file: string, ask: SwiftAsk): SwiftMemberAnswer =>
-    keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}`, () => {
+    keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}`, name, () => {
       const refs = deref(type);
-      const answer = search((refs.types as Type[]).map((t) => ({ id: t.id, protocol: t.kind === 'protocol' })), name, file, ask, { outside: refs.outside === true, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
-      return answer;
+      const roots = [...(refs.types as Type[]).map((t) => ({ id: t.id, protocol: t.kind === 'protocol' })), ...refs.library.map((written) => ({ id: libraryId(written), protocol: false }))];
+      return search(roots, name, file, ask, { outside: refs.outside === true, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
     });
 
   const library = (written: SwiftWritten, name: string, file: string): SwiftMemberAnswer =>
-    keep(`${libraryId(libraryKey(written))}\0${name}\0${file}`, () => search([{ id: libraryId(libraryKey(written)), protocol: false }], name, file, { protocols: false, values: true }, { outside: false, unfollowed: false }));
+    keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true }, { outside: false, unfollowed: false }));
 
   const paramsOf = (types: readonly Type[]): Set<string> => new Set(types.flatMap((t) => t.declared.flatMap((d) => d.declaration.params)));
 
@@ -446,9 +532,11 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
         }
         const unit = units.get(`${file}\0${key}`);
         const types = unit?.targets ?? [];
-        const around: SwiftAround = { key, types, params: paramsOf(types) };
+        const all = new Set(types);
+        for (const type of all) if (type.outer !== undefined) all.add(type.outer);
+        const around: SwiftAround = { key, types, params: paramsOf([...all]) };
         if (types.length === 0) {
-          if (unit?.miss === 'outside') around.library = segment.extension;
+          if (unit?.library !== undefined) around.library = unit.library[0]!;
           else around.unfollowed = true;
         }
         out.push(around);
@@ -460,32 +548,45 @@ export function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | und
     },
   };
 
-  const pending = new Set(units.values());
-  binding: for (;;) {
-      const bound: [Unit, Type[]][] = [];
-      for (const unit of pending) {
-        const answer = world.bind(unit.written, unit.file, '', api);
-        const refs: SwiftRefs = 'why' in answer ? { types: [] } : deref(answer.type);
-        if (refs.types.length > 0) bound.push([unit, refs.types as Type[]]);
-        else unit.miss = ('why' in answer ? answer.why === 'outside' : refs.outside === true && refs.unfollowed !== true) ? 'outside' : 'unknown';
-      }
-      for (const [unit, targets] of bound) {
-        pending.delete(unit);
-        unit.targets = targets;
-        attach(unit, targets.map((t) => t.id));
-        unit.listed = false;
-      }
-      if (bound.length > 0) continue;
-      let listed = false;
-      for (const unit of pending) {
-        if (unit.miss !== 'outside' || unit.listed) continue;
-        listed = true;
-        attach(unit, [libraryId(libraryKey(unit.written))]);
-        unit.listed = true;
-      }
-      if (!listed) break binding;
+  /** What was answered holds until something is bound. */
+  const forget = (): void => {
+    for (const kept of [derefs, answers, superRefs]) kept.clear();
+  };
+
+  const boundTo = (unit: Unit): SwiftRefs => {
+    const answer = world.bind(unit.written, unit.file, '', api);
+    if ('type' in answer) return deref(answer.type);
+    return answer.why === 'outside' ? { types: [], library: [libraryName(unit.written, unit.file)], outside: true } : { types: [], library: [], unfollowed: true };
+  };
+  const idOf = (unit: Unit): string => `${unit.file}\0${unit.key}`;
+  const pending = new Set([...units.values()].filter((unit) => !passes.untold.has(idOf(unit))));
+  for (;;) {
+    const found: [Unit, SwiftRefs][] = [...pending].map((unit) => [unit, boundTo(unit)]);
+    const bindable = found.filter(([, refs]) => refs.types.length > 0);
+    const early = bindable.filter(([unit]) => !passes.late.has(idOf(unit)));
+    const now = early.length > 0 ? early : bindable;
+    for (const [unit, refs] of now) {
+      pending.delete(unit);
+      unit.targets = refs.types as Type[];
+      attach(unit, unit.targets.map((t) => t.id));
+      unit.library = undefined;
     }
+    if (now.length === 0) {
+      const listed = found.filter(([unit, refs]) => refs.unfollowed !== true && refs.library.some((name) => !unit.listed.has(name)));
+      for (const [unit, { library: names }] of listed) {
+        attach(unit, names.map(libraryId));
+        unit.library = names;
+        for (const name of names) unit.listed.add(name);
+      }
+      if (listed.length === 0) break;
+    }
+    forget();
+  }
   for (const type of byId.values()) type.files.sort();
-  settled = true;
-  return api;
+  const moved = [...units.values()].filter((unit) => {
+    if (unit.targets === undefined) return false;
+    const { types } = boundTo(unit);
+    return types.length !== unit.targets.length || types.some((type) => !unit.targets!.includes(type as Type));
+  });
+  return { types: api, moved: moved.map(idOf) };
 }

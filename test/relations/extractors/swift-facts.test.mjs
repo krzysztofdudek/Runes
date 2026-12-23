@@ -13,7 +13,7 @@ test('a file that states nothing takes three characters', () => {
 test('every field comes back as it went in', () => {
   const names = ['Order', 'Zażółć', '返金', 'returns zero when empty', 'a+b.c:d', 'x #[]"\'{}', '‎mark‏', '🎉', 'local 12', 'extension X'];
   for (const name of names) {
-    const key = swiftKey([name, { local: 12 }, { extension: swiftWritten([name, name], name) }]);
+    const key = swiftKey([{ extension: swiftWritten([name, name], name) }, name, { local: 12 }, name]);
     roundTrip(record([
       decl(key, 'typealias', { access: 'public', alias: [swiftWritten([name]), swiftWritten(['A', name], 'M')], supers: [swiftWritten([name])], params: [name], unseen: [name] }),
     ], [ext(swiftWritten([name]), { supers: [swiftWritten([name])], members: [name], unseen: [name] })], {
@@ -42,8 +42,27 @@ test('a record that cannot be read is no record', () => {
     '[1,0,0,[["M",9]]]', '[1,0,0,[["M",0,"testable"]]]', '[1,0,0,[[""]]]',
     '[1,0,0,0,[["A"]]]', '[1,0,0,0,[["A","zz"]]]', '[1,0,0,0,[["A","si",["x"]]]]', '[1,0,0,0,[["A","si",[""]]]]', '[1,0,0,0,[["A","si",0,{}]]]',
     '[1,0,0,0,[["","si"]]]', '[1,0,0,0,0,[[""]]]', '[1,0,0,0,0,["B"]]', '[1,0,0,0,0,[["B",0,0,0,0]]]',
+    '[1,0,0,0,[["A+local 12","si"]]]', '[1,0,0,0,[["local x+A","si"]]]', '[1,0,0,0,[["local 012+A","si"]]]', '[1,0,0,0,[["extension B","si"]]]', '[1,0,0,0,[["A+extension B+C","si"]]]', '[1,0,0,0,[["extension +A","si"]]]', '[1,0,0,0,[["A++B","si"]]]', '[1,0,0,0,[["A B","si"]]]', '[1,0,0,0,[["A\\\\","si"]]]',
+    '[1,0,0,[["M."]]]', '[1,0,0,0,0,[["::B"]]]', '[1,0,0,0,0,[["A::B::C"]]]', '[1,0,0,0,0,[["B",0,["A..B"]]]]', '[1,0,0,0,[["A","ti",0,0,0,["A B"]]]]',
   ];
   for (const text of bad) assert.equal(decodeSwiftFacts(text), undefined, text);
+});
+
+test('a damaged record is refused, or is another record as it would be written', () => {
+  let seed = 11;
+  const below = (n) => ((seed = (Math.imul(seed, 1103515245) + 12345) >>> 0) >>> 8) % n;
+  const good = encodeSwiftFacts(record([decl('Card+local 12+Row', 'class', { members: ['x'], supers: ['Base', 'M::A.B'], params: ['T'] }), decl('extension API.V2+Req', 'typealias', { alias: ['P', 'Q'] })], [ext('API.V2', { members: ['f'] })], { damaged: true, unseen: ['Lost'], imports: [{ path: 'M', attributes: ['testable'] }] }));
+  const pieces = ['0', '1', '[', ']', '"', ',', '+', '.', ':', ' ', '\\', 'local ', 'null', 'a'];
+  let read = 0;
+  for (let i = 0; i < 20000; i++) {
+    const at = below(good.length);
+    const text = good.slice(0, at) + (below(2) ? pieces[below(pieces.length)] : '') + good.slice(at + below(4));
+    const facts = decodeSwiftFacts(text);
+    if (facts === undefined) continue;
+    read++;
+    assert.deepEqual(decodeSwiftFacts(encodeSwiftFacts(facts)), facts, text);
+  }
+  assert.ok(read > 0 && read < 10000, String(read));
 });
 
 test('a key and a written name hold any name, and give it back', () => {

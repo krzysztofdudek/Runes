@@ -1,7 +1,7 @@
 /**
  * What one Swift file states, as the text of one key: `declarations()` writes `file\t<record>` and the resolver reads it back (docs/architecture.md, "Swift"). The one place that knows the text.
  *
- * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, or `local <line>` for what is declared in a function. A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
+ * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
  */
 const escapeName = (name) => name.replace(/[+.: ]/g, '\\$&');
 const unescapeName = (text) => text.replace(/\\(.)/gsu, '$1');
@@ -77,30 +77,46 @@ function fail() {
 const text = (value) => (typeof value === 'string' && value !== '' ? value : fail());
 const list = (value) => (value === undefined || value === 0 ? [] : Array.isArray(value) ? value : fail());
 const texts = (value) => list(value).map(text);
+const noName = (name) => name === '' || name.includes('\\');
+const written = (value) => {
+    const read = text(value);
+    const { module, names } = swiftWrittenParts(read);
+    return ![module ?? 'M', ...names].some(noName) && swiftWritten(names, module) === read ? read : fail();
+};
+const allWritten = (value) => list(value).map(written);
+/** The key of a declaration: it ends in a name, and only its first segment is an extension. */
+const declared = (value) => {
+    const read = text(value);
+    const segments = swiftKeySegments(read);
+    for (const [at, s] of segments.entries())
+        if (typeof s !== 'string' && 'extension' in s && written(s.extension) && at > 0)
+            fail();
+    return typeof segments[segments.length - 1] === 'string' && !segments.some((s) => typeof s === 'string' && noName(s)) && swiftKey(segments) === read ? read : fail();
+};
 const tuple = (value, most) => (Array.isArray(value) && value.length >= 1 && value.length <= most ? value : fail());
 function member(value) {
-    const written = text(value);
-    const code = MEMBER_CODES.indexOf(written[0]);
-    if (code === -1 || written.length === 1)
+    const both = text(value);
+    const code = MEMBER_CODES.indexOf(both[0]);
+    if (code === -1 || both.length === 1)
         fail();
-    return { name: written.slice(1), kind: MEMBER_KINDS[Math.floor(code / 4)], access: ACCESS_NAMES[code % 4] };
+    return { name: both.slice(1), kind: MEMBER_KINDS[Math.floor(code / 4)], access: ACCESS_NAMES[code % 4] };
 }
 function declaration(value) {
     const [key, code, members, supers, params, alias, unseen] = tuple(value, 7);
-    const written = text(code);
-    const kind = KIND_NAMES[KINDS.indexOf(written[0])];
-    const access = ACCESS_NAMES[ACCESS.indexOf(written[1] ?? ' ')];
-    if (written.length !== 2 || kind === undefined || access === undefined)
+    const both = text(code);
+    const kind = KIND_NAMES[KINDS.indexOf(both[0])];
+    const access = ACCESS_NAMES[ACCESS.indexOf(both[1] ?? ' ')];
+    if (both.length !== 2 || kind === undefined || access === undefined)
         fail();
-    return { key: text(key), kind, access, alias: texts(alias), supers: texts(supers), params: texts(params), members: list(members).map(member), unseen: texts(unseen) };
+    return { key: declared(key), kind, access, alias: allWritten(alias), supers: allWritten(supers), params: texts(params), members: list(members).map(member), unseen: texts(unseen) };
 }
 function extension(value) {
     const [name, members, supers, unseen] = tuple(value, 4);
-    return { name: text(name), supers: texts(supers), members: list(members).map(member), unseen: texts(unseen) };
+    return { name: written(name), supers: allWritten(supers), members: list(members).map(member), unseen: texts(unseen) };
 }
 function imported(value) {
     const [path, kind, attributes] = tuple(value, 3);
-    const read = { path: text(path), attributes: texts(attributes) };
+    const read = { path: written(path), attributes: texts(attributes) };
     if (kind === undefined || kind === 0)
         return read;
     return IMPORT_KINDS.includes(text(kind)) ? { ...read, kind: kind } : fail();

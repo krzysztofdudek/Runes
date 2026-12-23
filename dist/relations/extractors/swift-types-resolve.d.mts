@@ -15,6 +15,8 @@ export interface SwiftWorld {
     packageOf(file: string): string | undefined;
     /** How `file` sees the module `module`, which is not its own: by an import of its own or one passed on by `@_exported`, `testable` with `@testable`; undefined when it does not import it. */
     sight(file: string, module: string): 'public' | 'testable' | undefined;
+    /** Whether the module of `file` loads `module`: any of its files imports it, or a module it loads does. The members of a type are seen through such an import of another file too. */
+    loads(file: string, module: string): boolean;
     /**
      * The order of lookup for `written`, in the place of a type, at `within` of `file` (`''` at the top). It asks `types` back, which is called while `makeSwiftTypes` is still binding extensions, so it keeps no answer of its own. It binds an alias to the alias itself, not to what it stands for.
      */
@@ -51,9 +53,10 @@ export interface SwiftAsk {
     protocols: boolean;
     values: boolean;
 }
-/** The types a type stands for: itself, or what an alias leads to, several for `A & B` and for the branches of an `#if`. */
+/** The types a type stands for: itself, or what an alias leads to, several for `A & B` and for the branches of an `#if`. `library` names those from outside. */
 export interface SwiftRefs {
     types: SwiftType[];
+    library: SwiftWritten[];
     ambiguous?: string[];
     outside?: true;
     unfollowed?: true;
@@ -64,9 +67,9 @@ export interface SwiftAround {
     key: string;
     /** The type, or for an extension the types it extends; empty when the extended type is not the repository's. */
     types: SwiftType[];
-    /** Its type parameters, for an extension those of the extended type. */
+    /** Its type parameters, for an extension those of the extended type and of the types around that one. */
     params: Set<string>;
-    /** The extended type as written, when it comes from outside. */
+    /** The extended type when it comes from outside, without the module: `Swift.Array` and `Array` are one. */
     library?: SwiftWritten;
     /** The extended type cannot be told. */
     unfollowed?: true;
@@ -84,7 +87,7 @@ export interface SwiftTypes {
     unseen(module: string | undefined, name: string, file: string): boolean;
     /** The member `name` of `type`: its own, from any of its extensions, from its superclasses and, where asked, from its protocols. */
     member(type: SwiftType, name: string, file: string, ask: SwiftAsk): SwiftMemberAnswer;
-    /** The member `name` the repository's extensions add to a type from outside, written `written`. */
+    /** The member `name` the repository's extensions add to a type from outside that `file` writes as `written`. */
     library(written: SwiftWritten, name: string, file: string): SwiftMemberAnswer;
     deref(type: SwiftType): SwiftRefs;
     /** The types around `within` of `file`, innermost first. A segment `local <line>` is no type. */
@@ -92,4 +95,7 @@ export interface SwiftTypes {
     /** How many declarations, members and candidates were looked at: what the work of a lookup is counted in. */
     readonly steps: number;
 }
+/**
+ * An extension is bound as soon as its name leads to a type, and one bound later may bring a nearer type of that name. Such an extension moved: the types are put together again with it bound last, and if it moves again it cannot be told.
+ */
 export declare function makeSwiftTypes(records: ReadonlyMap<string, SwiftFileFacts | undefined>, world: SwiftWorld): SwiftTypes;

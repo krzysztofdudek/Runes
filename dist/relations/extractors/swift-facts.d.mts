@@ -1,7 +1,7 @@
 /**
  * What one Swift file states, as the text of one key: `declarations()` writes `file\t<record>` and the resolver reads it back (docs/architecture.md, "Swift"). The one place that knows the text.
  *
- * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, or `local <line>` for what is declared in a function. A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
+ * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
  */
 export type SwiftKind = 'struct' | 'class' | 'enum' | 'actor' | 'protocol' | 'typealias' | 'associatedtype' | 'macro' | 'func' | 'value';
 /** Who sees a declaration: the file (`private`, `fileprivate`), the module, the package, everyone who imports the module. The reader writes the access that holds, with what an extension, a protocol or an `enum` gives. */

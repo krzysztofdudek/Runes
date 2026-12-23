@@ -20,6 +20,11 @@ export function world(files, more = {}) {
       const found = imported(file).find((i) => i.path === module);
       return found === undefined ? undefined : found.attributes.includes('testable') ? 'testable' : 'public';
     },
+    loads(file, module) {
+      const seen = new Set([moduleOf(file)]);
+      for (const loaded of seen) for (const [other, facts] of files) if (moduleOf(other) === loaded) for (const i of facts?.imports ?? []) seen.add(i.path);
+      return seen.has(module);
+    },
     bind(written, file, within, types) {
       const { names } = swiftWrittenParts(written);
       const module = moduleOf(file);

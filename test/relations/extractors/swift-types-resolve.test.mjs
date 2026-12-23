@@ -216,7 +216,7 @@ test('86: a type declared in a function has members and no key others can write'
 
 test('an alias to itself ends', () => {
   const types = of([a, record([decl('A', 'typealias', { alias: ['A'] })])]);
-  assert.deepEqual(types.deref(top(types, 'A')), { types: [], outside: true });
+  assert.deepEqual(types.deref(top(types, 'A')), { types: [], library: ['A'], outside: true });
   assert.equal(types.member(top(types, 'A'), 'X', a, TYPE).outside, true);
 });
 
@@ -319,4 +319,144 @@ test('a name a damaged file may declare at its top is told to those who may see 
   assert.equal(types.unseen('App', 'Found', c), false);
   assert.equal(types.unseen('Lib', 'Far', b), true);
   assert.equal(types.unseen('Lib', 'Far', c), false);
+});
+
+test('a type in a function sees the types around the function, in a type and in an extension', () => {
+  const types = of(
+    [a, record([decl('Card'), decl('Card+Kind'), decl('Card+local 12+Row'), decl('Card+local 12+Row+In')])],
+    [b, record([decl('extension Card+local 3+Row', 'class', { supers: ['Base'] })], [ext('Card')])],
+    [c, record([decl('Base', 'class'), decl('Base+Style')])],
+  );
+  assert.deepEqual(types.around(a, 'Card+local 12+Row').map((x) => [x.key, x.types.map((t) => t.name)]), [['Card+local 12+Row', ['Row']], ['Card', ['Card']]]);
+  const [row, card] = types.around(b, 'extension Card+local 3+Row');
+  assert.deepEqual(filesOf(types.member(row.types[0], 'Style', b, TYPE)), [c]);
+  assert.deepEqual(filesOf(types.member(card.types[0], 'Kind', b, TYPE)), [a]);
+  assert.equal(types.member(row.types[0], 'In', b, TYPE).type, undefined, 'the other Row');
+});
+
+test('a supertype declared in the same function is found, and one that may be another type is not told', () => {
+  const local = (more = []) => of([a, record([decl('local 2+Base', 'class'), decl('local 2+Base+Style'), decl('local 3+Low', 'class', { supers: ['Base'] })])], [b, record(more)]);
+  const low = (types) => types.around(a, 'local 3+Low')[0].types[0];
+  const alone = local();
+  assert.deepEqual(filesOf(alone.member(low(alone), 'Style', a, TYPE)), [a]);
+  const both = local([decl('Base', 'class'), decl('Base+Style')]);
+  assert.deepEqual(both.member(low(both), 'Style', a, TYPE), { values: [], unfollowed: true });
+});
+
+test('an extension of a nested type has the type parameters of the types around it, and the body of a type only its own', () => {
+  const types = of([a, record([decl('Box', 'struct', { params: ['Item'] }), decl('Box+Inner', 'struct', { params: ['K'] })])], [b, record([], [ext('Box.Inner')])]);
+  assert.deepEqual([...types.around(b, 'extension Box.Inner')[0].params].sort(), ['Item', 'K']);
+  assert.deepEqual(types.around(a, 'Box+Inner').map((x) => [...x.params]), [['K'], ['Item']]);
+});
+
+test('Swift.Array and Array are one type, and so are Foundation.Data and Data where Foundation is imported', () => {
+  const types = of(
+    [a, record([decl('extension Swift.Array+Page'), decl('extension Foundation.Data+Chunk')], [ext('Swift.Array'), ext('Foundation.Data')], imports('Foundation'))],
+    [b, record([decl('extension Array+Row')], [ext('Array')])],
+    [c, record([], [ext('Data'), ext('Swift::Array')])],
+  );
+  assert.equal(types.around(a, 'extension Swift.Array')[0].library, 'Array');
+  assert.equal(types.around(c, 'extension Swift::Array')[0].library, 'Array');
+  for (const name of ['Array', 'Swift.Array']) {
+    assert.deepEqual(filesOf(types.library(name, 'Page', c)), [a], name);
+    assert.deepEqual(filesOf(types.library(name, 'Row', c)), [b], name);
+  }
+  assert.deepEqual(filesOf(types.library(types.around(c, 'extension Data')[0].library, 'Chunk', c)), [a]);
+  assert.equal(types.library('Foundation.Data', 'Chunk', c).type, undefined, 'c does not import Foundation');
+});
+
+test('a type of the repository called Array is not the library type', () => {
+  const types = of([a, record([decl('Array'), decl('extension Swift.Array+Page')], [ext('Swift.Array')])], [b, record([decl('extension Array+Row')], [ext('Array')])]);
+  assert.deepEqual(filesOf(types.member(top(types, 'Array'), 'Row', c, TYPE)), [b]);
+  assert.equal(types.member(top(types, 'Array'), 'Page', c, TYPE).type, undefined);
+  assert.equal(types.library('Swift.Array', 'Row', c).type, undefined);
+  assert.deepEqual(filesOf(types.library('Swift.Array', 'Page', c)), [a]);
+});
+
+test('what the repository adds to a library type is found through an alias of it and in the types that inherit from it', () => {
+  const types = of(
+    [a, record([decl('Rows', 'typealias', { alias: ['Swift.Array'] }), decl('extension Rows+Page'), decl('extension NSObject+Style'), decl('extension NSObject+Mark', 'typealias', { alias: ['Int'] })], [ext('Rows'), ext('NSObject')])],
+    [b, record([decl('Panel', 'class', { supers: ['NSObject'] }), decl('Low', 'class', { supers: ['Panel'] })])],
+  );
+  assert.deepEqual(filesOf(types.library('Array', 'Page', c)), [a]);
+  assert.deepEqual(filesOf(types.member(top(types, 'Rows'), 'Page', c, TYPE)), [a]);
+  assert.deepEqual(filesOf(types.member(top(types, 'Low'), 'Style', c, TYPE)), [a]);
+  assert.equal(types.member(top(types, 'Low'), 'Mark', c, TYPE).type, undefined, 'an alias may be one of a protocol');
+  assert.deepEqual(filesOf(types.member(top(types, 'Low'), 'Mark', c, EXPRESSION)), [a]);
+});
+
+test('an extension of an alias that an extension adds leads to the library type, whichever comes first', () => {
+  const entries = [[a, record([decl('extension API.Num+Added')], [ext('API.Num')])], [b, record([decl('extension API+Num', 'typealias', { alias: ['Int'] })], [ext('API')])], [c, record([decl('API', 'enum')])]];
+  for (const order of orders(entries)) assert.deepEqual(filesOf(of(...order).library('Int', 'Added', c)), [a]);
+});
+
+test('a parameter of the alias itself hides a type', () => {
+  const types = of([a, record([decl('Order'), decl('Order+Line')])], [b, record([decl('Id', 'typealias', { alias: ['Order'], params: ['Order'] })])]);
+  assert.deepEqual(types.deref(top(types, 'Id')), { types: [], library: [], outside: true });
+});
+
+test('a name that is a type in one branch of an #if and an alias in the other keeps both, whichever comes first', () => {
+  const alias = decl('Plat', 'typealias', { alias: ['Other'] });
+  for (const both of [[alias, decl('Plat'), decl('Plat+In')], [decl('Plat'), decl('Plat+In'), alias]]) {
+    const types = of([a, record([...both, decl('Other'), decl('Other+Far')])]);
+    assert.deepEqual(types.deref(top(types, 'Plat')).types.map((t) => t.name).sort(), ['Other', 'Plat']);
+    assert.deepEqual(filesOf(types.member(top(types, 'Plat'), 'In', b, TYPE)), [a]);
+    assert.deepEqual(filesOf(types.member(top(types, 'Plat'), 'Far', b, TYPE)), [a]);
+  }
+});
+
+test('a member another module adds is seen when any file of the module imports that module, and a type at its top is not', () => {
+  const core = 'Sources/Core/Theme.swift';
+  const kit = 'Sources/Kit/Ext.swift';
+  const entries = (...more) => [
+    [core, record([decl('Theme', 'struct', { access: 'public' })])],
+    [kit, record([decl('extension Theme+Role', 'struct', { access: 'public' }), decl('extension Theme+Low'), decl('Kit', 'struct', { access: 'public' })], [ext('Theme')], imports('Core'))],
+    [a, record([], [], imports('Core'))],
+    ...more,
+  ];
+  const ask = (types, name) => filesOf(types.member(types.top('Core', 'Theme', a), name, a, TYPE));
+  assert.equal(ask(of(...entries()), 'Role'), undefined, 'nobody imports Kit');
+  const loaded = of(...entries([b, record([], [], { imports: [{ path: 'Kit', attributes: ['testable'] }] })]));
+  assert.deepEqual(ask(loaded, 'Role'), [kit]);
+  assert.equal(ask(loaded, 'Low'), undefined, '@testable of another file does not count');
+  assert.equal(loaded.top('Kit', 'Kit', a), undefined);
+});
+
+test('an extension bound early moves when a later one brings a nearer type, in every order of the files', () => {
+  const entries = [
+    [a, record([decl('API', 'enum'), decl('API+Base', 'class'), decl('API+Base+Inner', 'class')])],
+    [b, record([decl('extension API+Sub', 'class', { supers: ['Base'] })], [ext('API')])],
+    [c, record([decl('extension API.Sub+Inner', 'class')], [ext('API.Sub')])],
+    [d, record([decl('extension API.Sub.Inner+Deep')], [ext('API.Sub.Inner')])],
+  ];
+  for (const order of orders(entries)) assert.deepEqual(of(...order).around(d, 'extension API.Sub.Inner')[0].types.map((t) => t.files), [[c]]);
+});
+
+test('names that define each other in a circle get the same answer whatever was asked before', () => {
+  const entries = [[a, record([decl('C', 'class', { supers: ['C.A'] }), decl('C+A', 'typealias', { alias: ['A.C'] }), decl('C+B', 'typealias', { alias: ['C.B'] })])]];
+  const names = ['A', 'B', 'C'];
+  const questions = names.flatMap((outer) => names.map((name) => [outer, name]));
+  const answer = (types, [outer, name]) => {
+    const got = types.member(top(types, 'C'), outer, a, TYPE);
+    return JSON.stringify(got.type === undefined ? got : types.member(got.type, name, a, TYPE), (key, value) => (key === 'type' ? value.id : value));
+  };
+  const alone = questions.map((q) => answer(of(...entries), q));
+  for (const first of questions) {
+    const types = of(...entries);
+    answer(types, first);
+    assert.deepEqual(questions.map((q) => answer(types, q)), alone);
+  }
+});
+
+test('a chain in which each extension needs the one before it takes the square of its length, not the cube', () => {
+  const steps = (count) => {
+    const entries = [];
+    for (let i = 1; i <= count; i++) entries.push([`Sources/App/${String(count - i).padStart(3, '0')}.swift`, record([decl(`extension T${i - 1}+N`), decl(`T${i}`, 'typealias', { alias: [`T${i - 1}.N`] })], [ext(`T${i - 1}`)])]);
+    const types = of([a, record([decl('T0')])], ...entries);
+    assert.equal(types.deref(top(types, `T${count}`)).types.length, 1);
+    return types.steps;
+  };
+  const half = steps(30);
+  const whole = steps(60);
+  assert.ok(whole < half * 4.5, `${half} steps for 30 and ${whole} for 60`);
 });

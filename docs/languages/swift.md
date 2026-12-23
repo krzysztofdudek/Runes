@@ -89,9 +89,9 @@ A file that only Xcode, XcodeGen, Tuist, Bazel or CocoaPods puts in a module bel
 | a method, a property, an `enum` case | a member of the type or of the extended type |
 | `macro` | the name, apart from the types |
 
-Backticks are not part of a name. A type declared in a function is recorded for the names in its own body and for nothing else. Nothing is taken from under an `ERROR` node or from a branch of `#if false`. Both branches of any other `#if` count.
+Backticks are not part of a name. A type declared in a function is recorded for the names in its own body and for nothing else. Its key keeps everything around it, as in `Card+local 12+Row`, so a name in `Row` is looked up in `Card` too. Nothing is taken from under an `ERROR` node or from a branch of `#if false`. Both branches of any other `#if` count.
 
-**Who sees it.** `private` and `fileprivate`: the file. No word or `internal`: the module, and a file that imports it with `@testable`. `package`: the package. `public` and `open`: everyone who imports the module. A member of a protocol and a case of an `enum` have the access of their type; what an extension holds has the access of the extension where it writes none of its own (`public extension`, `private extension`). A type that cannot be seen hides nothing.
+**Who sees it.** `private` and `fileprivate`: the file. No word or `internal`: the module, and a file that imports it with `@testable`. `package`: the package. `public` and `open`: everyone who imports the module. A member of a type is seen in every file of a module when one of them imports the module that adds it, or a module that imports that one. A member of a protocol and a case of an `enum` have the access of their type; what an extension holds has the access of the extension where it writes none of its own (`public extension`, `private extension`). A type that cannot be seen hides nothing.
 
 ## What is a use
 
@@ -134,7 +134,9 @@ For a name `N` in a file `F` of the module `M`. The first step that answers ends
 
 1. **The enclosing types, from the inside.** For each: a type parameter called `N`, of the type or of the extended type; then `N` in the type, in any of its extensions, in its superclasses and, inside a protocol or in an expression, in the protocols it adopts, each through its aliases and through every part of `A & B`. An `extension A.B` opens `B` and not `A`. The list after the colon does not see the type's own members, and does see those of an extension around it.
    - A supertype from outside may hold an `N` nobody can see. The search goes on outward and binds what it finds.
-   - An extended type from outside: the types the repository itself added to it; then the names of its parameters and associated types, `outside`.
+   - An extension of a type inside another type also sees the type parameters of the outer one: in `extension Box.Inner` those of `Box`.
+   - `extension [Order]`, `[K: V]` and `Order?` extend `Swift.Array`, `Swift.Dictionary` and `Swift.Optional`. For a type of a library the name with the module and the name alone are one type, unless the repository declares a type of that name the file sees.
+   - An extended type from outside, or a supertype from outside: the types the repository itself added to it; then the names of its parameters and associated types, `outside`.
    - In an expression, a member called `N` that is no type ends the search: no edge.
 2. **The module `M`:** a type called `N`. In an expression, a function or variable of the module called `N` ends the search.
 3. **An import of `N` alone,** in `F`, or marked `@_exported` anywhere in `M` or in a module `F` sees. Its module is outside: `outside`.
@@ -144,7 +146,7 @@ For a name `N` in a file `F` of the module `M`. The first step that answers ends
 
 An alias leads to its own file, and what follows it is read in the type it stands for. An alias called like its target does not find itself.
 
-Extensions are bound to their types first, again and again until nothing changes, because `extension API.V2` may wait for a `V2` another extension declares.
+Extensions are bound to their types first, again and again until nothing changes, because `extension API.V2` may wait for a `V2` another extension declares. When an extension bound later brings a nearer type of the name, the binding starts again.
 
 ### When a name leads nowhere
 
@@ -167,6 +169,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 ## Known limits
 
 - **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. So it is in an extension of a library's type: in `extension SymbolGraph.Symbol` a bare `Snippet` is the library's `SymbolGraph.Symbol.Snippet`. It takes three things at once: a supertype or an extended type from outside, one name, and a use without a dot. swift-docc has it twice in 22,065 edges, and silence there would take 308 right ones away. Kotlin has the same limit.
+- **How the types of a library inherit from each other.** An alias the repository adds in `extension Sequence` is found in `Sequence` and in the types that name it as a supertype, and not in `extension Collection`. Nor does the source say whether a supertype from outside is a class or a protocol. An alias added to it is taken for a member of a protocol, so in the place of a type a `Mark` at the top of the module comes before it.
 - **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.
 - **The parameters of a library's type** come from a list: those of the standard library and of SwiftUI (`Element`, `Key`, `Value`, `Wrapped`, `Content`, `Body` and others). In an extension of another library's type, a parameter called like a type of the repository gives a wrong edge.
 - **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. A rule "nobody uses this" cannot stand on these edges.
