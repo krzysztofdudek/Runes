@@ -5,6 +5,15 @@ export const NOTHING = shellValue('nothing');
 export const EMPTY = shellValue('text');
 export const SCRIPT_FOLDER = shellValue('script');
 const isFolder = (v) => v.base === 'home' || v.base === 'start' || v.base === 'script' || v.base === 'root';
+/** The longest path a machine takes (PATH_MAX of Linux). A longer value is no path, and a script can double one with every line. */
+const LONGEST = 4096;
+/** The text without the `char` that ends it, down to `keep` characters. A regular expression anchored at the end reads a long run of `char` in the middle once from each of its places. */
+export function trimEnd(text, char, keep = 0) {
+    let end = text.length;
+    while (end > keep && text[end - 1] === char)
+        end--;
+    return text.slice(0, end);
+}
 /** One value glued behind another. */
 export function glue(a, b) {
     if (a.base === 'nothing' || b.base === 'nothing')
@@ -15,6 +24,8 @@ export function glue(a, b) {
         return NOTHING;
     if (b.text === '')
         return a;
+    if (a.text.length + b.text.length > LONGEST)
+        return NOTHING;
     if (a.base === 'file' || (isFolder(a) && a.text === '' && !b.text.startsWith('/')))
         return NOTHING;
     return shellValue(a.base, a.text + b.text, a.up);
@@ -37,6 +48,8 @@ function tidy(v) {
 /** `rel` read from the folder. */
 function inFolder(folder, rel) {
     if (folder.base === 'nothing' || folder.base === 'file')
+        return NOTHING;
+    if (folder.text.length + rel.length > LONGEST)
         return NOTHING;
     if (folder.base === 'text')
         return shellValue('text', folder.text === '' || folder.text === '.' ? rel : `${folder.text}/${rel}`);
@@ -68,7 +81,7 @@ export function dirnameOf(v) {
         return SCRIPT_FOLDER;
     if (v.base === 'text')
         return shellValue('text', path.posix.dirname(v.text));
-    const text = v.text.replace(/(?<=.)\/+$/, '');
+    const text = trimEnd(v.text, '/', 1);
     if (text === '' || text === '/')
         return isFolder(v) ? shellValue(v.base, '', v.up + 1) : v;
     const cut = text.lastIndexOf('/');

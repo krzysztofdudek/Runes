@@ -19,11 +19,13 @@ export interface SwiftPlace {
     readonly key: readonly SwiftSegment[];
     readonly local: boolean;
     readonly lost?: true;
+    readonly depth?: number;
 }
 export declare const SWIFT_TOP: SwiftPlace;
 /** The declarations whose body holds members and nested types, by node type. */
 export declare const SWIFT_TYPE_KINDS: ReadonlyMap<string, 'struct' | 'class' | 'enum' | 'actor' | 'protocol'>;
 export declare const swiftName: (node: Node) => string;
+export declare const swiftTooDeep: (place: SwiftPlace, node: Node) => boolean;
 /** The segments of the place a declaration called `name` has, `node` being the declaration. */
 export declare function swiftDeclaredAt(place: SwiftPlace, node: Node, name: string, lineOf: LineOf): SwiftSegment[];
 /**

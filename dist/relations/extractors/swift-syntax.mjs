@@ -14,6 +14,9 @@ export const swiftName = (node) => {
     const text = node.text;
     return text.length > 1 && text.startsWith('`') && text.endsWith('`') ? text.slice(1, -1) : text;
 };
+/** How many types stand one inside another before a further one is read as a damaged body, so that no key grows without end. Sources people write stay in single figures. */
+const DEEPEST_TYPE = 64;
+export const swiftTooDeep = (place, node) => SWIFT_TYPE_KINDS.has(node.type) && (place.depth ?? 0) >= DEEPEST_TYPE;
 /** The segments of the place a declaration called `name` has, `node` being the declaration. */
 export function swiftDeclaredAt(place, node, name, lineOf) {
     return place.local ? [...place.key, { local: lineOf(node) }, name] : [...place.key, name];
@@ -23,14 +26,16 @@ export function swiftDeclaredAt(place, node, name, lineOf) {
  */
 export function swiftEnter(place, node, lineOf) {
     if (SWIFT_TYPE_KINDS.has(node.type)) {
+        if (swiftTooDeep(place, node))
+            return { ...place, local: false, lost: true };
         const name = node.childForFieldName('name');
         if (name === null || name.text === '')
-            return { key: place.key, local: true, lost: true };
-        return { key: swiftDeclaredAt(place, node, swiftName(name), lineOf), local: false, ...(place.lost && { lost: true }) };
+            return { ...place, local: true, lost: true };
+        return { key: swiftDeclaredAt(place, node, swiftName(name), lineOf), local: false, depth: (place.depth ?? 0) + 1, ...(place.lost && { lost: true }) };
     }
     if (node.type === 'extension_declaration') {
         const written = swiftExtendedName(node);
-        return written === undefined ? { key: place.key, local: false, lost: true } : { key: [swiftExtensionSegment({ name: written, selfTypes: swiftSelfTypes(node) })], local: false };
+        return written === undefined ? { key: place.key, local: false, lost: true } : { key: [swiftExtensionSegment({ name: written, selfTypes: swiftSelfTypes(node) })], local: false, depth: 1 };
     }
     if (CONTAINERS.has(node.type) || place.local)
         return undefined;

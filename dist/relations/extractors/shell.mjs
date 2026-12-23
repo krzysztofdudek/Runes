@@ -2,7 +2,7 @@ import path from 'node:path';
 import { commandUse } from './shell-command.mjs';
 import { installUses, isSource, loadUse, sourceLines, sourcePath } from './shell-tools.mjs';
 import { lineReader } from './lines.mjs';
-import { absolute, dirnameOf, folderAfter, NOTHING, SCRIPT_FOLDER, shellValue, UNKNOWN, wordValue } from './shell-path.mjs';
+import { absolute, dirnameOf, folderAfter, NOTHING, SCRIPT_FOLDER, shellValue, trimEnd, UNKNOWN, wordValue } from './shell-path.mjs';
 /** The children of a node, from a cursor: `child(i)` counts from the first child on every call. */
 function children(node) {
     const out = [];
@@ -43,7 +43,7 @@ function substitutionsIn(nodes) {
     return out;
 }
 /** The word without the `\r` of a Windows line end. */
-const written = (node) => node.text.replace(/\r+$/, '');
+const written = (node) => trimEnd(node.text, '\r');
 /** The name of a command as the shell looks it up: quotes and backslashes aside. */
 const bare = (text) => text.replace(/["'\\\r]/g, '');
 const MOVES = new Set(['cd', 'pushd', 'popd']);

@@ -261,7 +261,7 @@ What this costs: a branch written for a Swift this grammar does not know shows a
 - ``@available(`swift` 1.0)``, which also loses the declaration under it;
 - `#if` inside a branch of an `if` or a `switch` used as a value. After it the later members of a type read as declarations at the top of the file (one file of swift-testing, `ABI.EncodedIssue.swift`), which is why nothing a damaged file declares after its first error is taken for certain.
 
-**Long nested text.** Thousands of `(` or `#` in a row, and `/*` nobody closed, take the parser long, and four times as long for twice the text. Measured once: 16 KB of `(` took 3 s, 32 KB 11 s and 64 KB 48 s; `/*` took about half of that. No file of the samples holds such text. A consumer that reads files it does not know passes `progressCallback` with a budget, as for any grammar.
+**Long nested text.** An `#if false` nobody closed, and long runs of `(`, of `#`, of `/*` nobody closed or of comment lines, take the parser long, and about four times as long for twice the text. Measured once: 16 KB of `(` took 3 s, 32 KB 11 s and 64 KB 48 s. A time budget stops it: a consumer that reads files it does not know passes `progressCallback`, as for any grammar. No file of the samples holds any of these. Types nested without end cost the reader too, so a type inside 64 others is read as a damaged body is.
 
 ### A smaller table
 

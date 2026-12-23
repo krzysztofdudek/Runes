@@ -13,7 +13,7 @@ export interface SwiftNamePart { name: string; node: Node }
 export interface SwiftTypePath { module?: string; names: SwiftNamePart[] }
 
 /** Where a node stands. `key` holds the segments around it; `local` is true inside code (a function, a closure, a block), where a type gets a `local <line>` segment; `lost` is true below an extension whose type no name can say, where nothing is recorded. */
-export interface SwiftPlace { readonly key: readonly SwiftSegment[]; readonly local: boolean; readonly lost?: true }
+export interface SwiftPlace { readonly key: readonly SwiftSegment[]; readonly local: boolean; readonly lost?: true; readonly depth?: number }
 
 export const SWIFT_TOP: SwiftPlace = { key: [], local: false };
 
@@ -34,6 +34,11 @@ export const swiftName = (node: Node): string => {
   return text.length > 1 && text.startsWith('`') && text.endsWith('`') ? text.slice(1, -1) : text;
 };
 
+/** How many types stand one inside another before a further one is read as a damaged body, so that no key grows without end. Sources people write stay in single figures. */
+const DEEPEST_TYPE = 64;
+
+export const swiftTooDeep = (place: SwiftPlace, node: Node): boolean => SWIFT_TYPE_KINDS.has(node.type) && (place.depth ?? 0) >= DEEPEST_TYPE;
+
 /** The segments of the place a declaration called `name` has, `node` being the declaration. */
 export function swiftDeclaredAt(place: SwiftPlace, node: Node, name: string, lineOf: LineOf): SwiftSegment[] {
   return place.local ? [...place.key, { local: lineOf(node) }, name] : [...place.key, name];
@@ -44,13 +49,14 @@ export function swiftDeclaredAt(place: SwiftPlace, node: Node, name: string, lin
  */
 export function swiftEnter(place: SwiftPlace, node: Node, lineOf: LineOf): SwiftPlace | undefined {
   if (SWIFT_TYPE_KINDS.has(node.type)) {
+    if (swiftTooDeep(place, node)) return { ...place, local: false, lost: true };
     const name = node.childForFieldName('name');
-    if (name === null || name.text === '') return { key: place.key, local: true, lost: true };
-    return { key: swiftDeclaredAt(place, node, swiftName(name), lineOf), local: false, ...(place.lost && { lost: true }) };
+    if (name === null || name.text === '') return { ...place, local: true, lost: true };
+    return { key: swiftDeclaredAt(place, node, swiftName(name), lineOf), local: false, depth: (place.depth ?? 0) + 1, ...(place.lost && { lost: true }) };
   }
   if (node.type === 'extension_declaration') {
     const written = swiftExtendedName(node);
-    return written === undefined ? { key: place.key, local: false, lost: true } : { key: [swiftExtensionSegment({ name: written, selfTypes: swiftSelfTypes(node) })], local: false };
+    return written === undefined ? { key: place.key, local: false, lost: true } : { key: [swiftExtensionSegment({ name: written, selfTypes: swiftSelfTypes(node) })], local: false, depth: 1 };
   }
   if (CONTAINERS.has(node.type) || place.local) return undefined;
   return { ...place, local: true };

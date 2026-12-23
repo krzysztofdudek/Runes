@@ -9,6 +9,7 @@ import { lineReader } from '../../../dist/relations/extractors/lines.mjs';
 import { makeSwiftLookup } from '../../../dist/relations/extractors/swift-resolve.mjs';
 import { makeSwiftModules } from '../../../dist/relations/extractors/swift-modules-resolve.mjs';
 import { listedFileView } from '@chrisdudek/runes/relations';
+import { assertLinear, counted as work } from '../../helpers/work.mjs';
 
 const facts = (code) => withParsedFile('A.swift', code, (tree) => {
   const declared = swiftExtractor.declarations(parsedFile('A.swift', code, tree, 'swift'));
@@ -481,4 +482,33 @@ test('a member of the type itself is written apart from a member of a value', as
   const f = await facts('class S { static var a = 0; var a2 = 0; class func b() {}; func c() {}; static let d = 1 }\nenum E { case x; static func y() {} }\nstruct B {\n#if X\n  var z: Int { 0 }\n#else\n  static var z: Int { 0 }\n#endif\n}\n');
   assert.deepEqual(f.declarations.map((d) => d.members.filter((m) => m.static).map((m) => m.name)), [['a', 'b', 'd'], ['y'], ['z']]);
   assert.deepEqual(f.declarations[2].members.map((m) => m.static), [undefined, true]);
+});
+
+const nest = (n, inner = '') => `${Array.from({ length: n }, (_, i) => `struct T${i} {\n`).join('')}${inner}${'}\n'.repeat(n)}`;
+const path = (n) => Array.from({ length: n }, (_, i) => `T${i}`).join('+');
+
+test('types are declared 64 deep, and what a deeper one may declare is only possible', async () => {
+  const at = await facts(nest(64));
+  assert.equal(at.declarations.length, 64);
+  assert.equal(at.declarations[63].key, path(64));
+  assert.equal(at.damaged, false);
+  assert.deepEqual(at.unseen, []);
+  const past = await facts(nest(66, 'func deep() {}\n'));
+  assert.equal(past.declarations.length, 64);
+  assert.equal(past.damaged, true);
+  assert.deepEqual([...past.unseen].sort(), ['T64', 'T65', 'deep']);
+});
+
+test('a use in a type deeper than that stands in the last one that counts', async () => {
+  const code = nest(70, 'let a: Order\n');
+  const found = await withParsedFile('A.swift', code, (tree) => swiftExtractor.uses(parsedFile('A.swift', code, tree, 'swift')));
+  assert.deepEqual(found.map((u) => u.candidates[0].within), [path(64)]);
+});
+
+test('types nested without end are read in proportion to their number', async () => {
+  const run = (n) => () => {
+    const code = `${'struct S {\n'.repeat(n)}let a: Order\n${'}\n'.repeat(n)}`;
+    return withParsedFile('A.swift', code, (tree) => work(() => swiftExtractor.uses(parsedFile('A.swift', code, tree, 'swift')).length + swiftFileFacts(tree.rootNode, lineReader(code)).declarations.length));
+  };
+  await assertLinear(run(500), run(4000));
 });
