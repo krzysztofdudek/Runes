@@ -156,6 +156,11 @@ describe('MATRIX — a file whose lines end with a lone CR reports the line an e
   it('python-config-root-setuptools-find-include-edge', () => runCase('python-config-root-setuptools-find-include-edge'));
   it('python-config-root-setuptools-find-inline-edge', () => runCase('python-config-root-setuptools-find-inline-edge'));
   it('python-config-root-setuptools-listed-only-in-src-silence', () => runCase('python-config-root-setuptools-listed-only-in-src-silence'));
+  it('python-config-root-setuptools-flat-left-out-own-file-edge', () => runCase('python-config-root-setuptools-flat-left-out-own-file-edge'));
+  it('python-config-root-setuptools-flat-listed-edge', () => runCase('python-config-root-setuptools-flat-listed-edge'));
+  it('python-config-root-setuptools-flat-module-left-out-silence', () => runCase('python-config-root-setuptools-flat-module-left-out-silence'));
+  it('python-config-root-setuptools-flat-package-left-out-silence', () => runCase('python-config-root-setuptools-flat-package-left-out-silence'));
+  it('python-config-root-setuptools-flat-services-config-silence', () => runCase('python-config-root-setuptools-flat-services-config-silence'));
   it('python-config-root-setuptools-packages-list-edge', () => runCase('python-config-root-setuptools-packages-list-edge'));
   it('python-config-root-setuptools-packages-subpackage-edge', () => runCase('python-config-root-setuptools-packages-subpackage-edge'));
   it('python-config-root-setuptools-py-modules-edge', () => runCase('python-config-root-setuptools-py-modules-edge'));

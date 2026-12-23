@@ -1796,19 +1796,24 @@ function makePythonProjectRoots(
         const guess = isDir(src) ? src : dir;
         const unfollowed = read.flatMap((m) => (m.unfollowed === undefined ? [] : [m.unfollowed]));
         const moved = read.flatMap((m) => m.moved ?? []).map((m) => ({ name: m.name, ...(m.root === undefined ? {} : { root: under(m.root) }) }));
-        // Beside a `src/`, what setuptools is told stands in place of the guess: it installs nothing from `src/`, which is then not followed, and what it leaves out of the project's directory serves the project's own files alone. Two things nobody reads may say otherwise. A `setup.py` may map packages into `src/` with `package_dir`, and many do: then the guess stays, a name both directories hold is followed in neither, and one only the project's directory holds is not followed from outside the project. Behind a backend of the project's own nothing is known of what is installed: the same, and the guess too serves the project's own files alone, as a fixture's roots do.
-        const overSrc = configured.length === 0 && unfollowed.length === 0 && guess !== dir && told.length > 0;
+        // With no directory named, what setuptools is told is what it installs from the project's own, so what it leaves out serves the project's own files alone. Beside a `src/`, that stands in place of the guess: it installs nothing from `src/`, which is then not followed. Two things nobody reads may say otherwise. A `setup.py` may map packages into `src/` with `package_dir`, and many do: then the guess stays, a name both directories hold is followed in neither, and one only the project's directory holds is not followed from outside the project. Behind a backend of the project's own nothing is known of what is installed: the same, and the guess too serves the project's own files alone, as a fixture's roots do. Without a `src/` there is no second directory to hold back, and either of the two leaves the project's directory as it is.
+        const listed = configured.length === 0 && unfollowed.length === 0 && told.length > 0;
         const ownBackend = read.some((m) => m.backend === 'own');
-        if (overSrc && (ownBackend || manifests.some((e) => e.name === 'setup.py'))) {
+        const unreadable = ownBackend || manifests.some((e) => e.name === 'setup.py');
+        const install: SetuptoolsInstall = Object.assign({}, ...told);
+        const installs = (): PythonProject['installs'] => setuptoolsInstalls(install, (below) => plain.isFile(rel(below)));
+        if (listed && guess !== dir && unreadable) {
           const unclear = (plain.list(guess) ?? []).flatMap((e) => {
             const name = e.kind === 'dir' ? e.name : e.name.endsWith('.py') ? e.name.slice(0, -3) : undefined;
             return name !== undefined && (isDir(rel(name)) || plain.isFile(rel(`${name}.py`))) ? [name] : [];
           });
           found.push({ dir, roots: [guess], fixture: fixture || ownBackend, unclear, unfollowed: { guess, dirs: ownBackend ? [dir, guess] : [dir], names: [] } });
-        } else if (overSrc) {
-          const install: SetuptoolsInstall = Object.assign({}, ...told);
+        } else if (listed && guess !== dir) {
           const nothing = [install.packages ?? [], install.modules ?? []].every((list) => Array.isArray(list) && list.length === 0);
-          found.push({ dir, roots: nothing ? [] : [dir], fixture, named: true, unfollowed: { guess, dirs: [guess, dir], names: [] }, installs: setuptoolsInstalls(install, (below) => plain.isFile(rel(below))) });
+          found.push({ dir, roots: nothing ? [] : [dir], fixture, named: true, unfollowed: { guess, dirs: [guess, dir], names: [] }, installs: installs() });
+        } else if (listed && !unreadable) {
+          // The directory stays a root when nothing is installed from it: the project's own files are searched for in it.
+          found.push({ dir, roots: [dir], fixture, named: true, installs: installs() });
         } else if (configured.length > 0) found.push({ dir, roots: configured, fixture, named: true, moved });
         else if (unfollowed.length > 0 || read.some((m) => m.exclusive)) {
           const dirs = unfollowed.flatMap((u) => u.dirs).map(under);
