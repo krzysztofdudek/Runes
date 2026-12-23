@@ -187,6 +187,12 @@ describe('HTML: the aliases of Vite and the public folder', () => {
     expect(at('{ "/src": "/lib" }', ['lib/x.png'], '/src/x.png', 'page')).toBe('lib/x.png');
     expect(at('{ "/src": "/lib" }', ['src/x.png'], '/src/x.png', 'page')).toBe('unfollowed');
     expect(at('{ "/src": "/lib" }', ['srcx/a.js'], '/srcx/a.js')).toBe('srcx/a.js');
+    expect(at('{ "/src": "/lib" }', both, '/src/a', 'page')).toBe('unfollowed');
+    expect(at('{ "/src": "/lib" }', both, '/src/x.png/', 'page')).toBe('unfollowed');
+    expect(at('{ "/src": "/src" }', both, '/src/x.png', 'page')).toBe('src/x.png');
+    for (const address of ['/x.png/', '/sub/x.png/']) expect([address, at('{}', [], address, 'page')]).toEqual([address, 'unfollowed']);
+    expect(at('{}', ['app/a.js'], './a', 'page')).toBe('unfollowed');
+    expect(at('{}', ['app/a.js'], './no')).toBe('unfollowed');
     expect(at('{ "/src": "/lib" }', ['public/src/a.js', 'lib/a.js'], '/src/a.js')).toBe('public/src/a.js');
   });
 
@@ -200,6 +206,8 @@ describe('HTML: the aliases of Vite and the public folder', () => {
   it('follows an address without `./` only where the alias and the folder of the page agree', () => {
     expect(at('{ part: "/b" }', ['app/part/a.js', 'b/a.js'], 'part/a.js')).toBe('unfollowed');
     expect(at('{ part: "/b" }', ['app/part/a.js', 'b/a.js'], './part/a.js')).toBe('app/part/a.js');
+    expect(at('{ part: lib }', ['app/part/a.js'], 'part/a.js')).toBe('unfollowed');
+    expect(at('{ part: "/b" }', ['public/part/a.js', 'b/a.js'], 'part/a.js', 'page-module', 'public/q.html')).toBe('public/part/a.js');
     expect(at('{ src: "/src" }', ['src/a.js'], 'src/a.js', 'page-module', 'index.html')).toBe('src/a.js');
   });
 
@@ -208,6 +216,8 @@ describe('HTML: the aliases of Vite and the public folder', () => {
     expect(above({ 'y.png': '' })).toBe('y.png');
     expect(above({ 'y.png': '', 'web/y.png': '' })).toEqual({ split: ['web/y.png', 'y.png'] });
     expect(above({ 'y.png': '', 'web/public/y.png': '' })).toEqual({ split: ['web/public/y.png', 'y.png'] });
+    expect(repository({ 'vite.config.js': 'export default { root: "web", publicDir: ".." };', 'y.png': '' }, 'web/index.html').answer('../y.png')).toBe('y.png');
+    expect(above({ 'web/y.png': '' })).toBe('unfollowed');
     const from = (page) => repository({ 'vite.config.js': 'export default { root: "web" };', 'y.png': '', 'web/y.png': '' }, page);
     expect(from('web/a/index.html').answer('../../y.png')).toEqual({ split: ['web/y.png', 'y.png'] });
     expect(from('other/index.html').answer('../y.png')).toBe('y.png');
@@ -218,6 +228,7 @@ describe('HTML: the aliases of Vite and the public folder', () => {
     expect(copied('../../x.png')).toBe('public/x.png');
     expect(copied('../../../x.png')).toBe('public/x.png');
     expect(copied('../../x.png', 'url', 'css')).toBe('public/x.png');
+    expect(copied('../../x.png', 'url', 'css', { 'public/p/q.html': '<base href="a/">' })).toBe('unfollowed');
     expect(copied('../../t.js', undefined, 'javascript')).toBe('public/t.js');
     expect(copied('../../t.js', 'new-url', 'javascript')).toBe('public/t.js');
     expect(copied('/t.js', undefined, 'javascript')).toBe('public/t.js');

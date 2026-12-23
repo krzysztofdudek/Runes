@@ -155,6 +155,10 @@ const PACKAGES = [
   ['module and main', { module: './m.js', main: './i.js' }, 'm.js'],
   ['an empty module', { module: '', main: './i.js' }, 'i.js'],
   ['browser and main', { browser: './w.js', main: './i.js' }, 'w.js'],
+  ['browser and module alike', { browser: './m.js', module: './m.js' }, 'm.js'],
+  ['a list of one', { exports: ['./i.js'] }, 'i.js'],
+  ['nothing for a browser', { exports: { browser: null, default: './i.js' } }, undefined],
+  ['exports without a value', { exports: null, main: './i.js' }, 'i.js'],
   ['browser and module', { browser: './w.js', module: './m.js' }, undefined],
   ['jsnext:main', { 'jsnext:main': './m.js', main: './i.js' }, 'm.js'],
   ['files put in the place of others', { browser: { './i.js': './w.js' }, main: './i.js' }, undefined],
@@ -172,6 +176,10 @@ describe('HTML: what Vite takes for an import of a page', () => {
     expect(underVite(workspace({}, ['index.ts', 'x.ts']), '@acme/b/x.js')).toBe('packages/b/x.ts');
     expect(underVite(workspace({ browser: { './x.js': './w.js' } }, ['x.js', 'w.js']), '@acme/b/x.js')).toBe('unfollowed');
     expect(underVite(workspace({ exports: { '.': './i.js' } }, ['i.js', 'x.js']), '@acme/b/x.js')).toBe('unfollowed');
+    expect(underVite(workspace({}, ['index.ts'], { 'packages/b.ts': '' }), '@acme/b')).toBe('packages/b/index.ts');
+    expect(underVite(workspace({ exports: { './*': './*.js' } }, ['i.js']), '@acme/b/i')).toBe('packages/b/i.js');
+    expect(underVite(workspace({ main: './i.js' }, ['i.js'], { 'vite.config.js': 'export default { resolve: { alias: { vue: "@acme/b" } } };' }), 'vue')).toBe('packages/b/i.js');
+    expect(underVite({ 'a/package.json': '{"name":"@acme/b"}', 'a/index.js': '', 'b/package.json': '{"name":"@acme/b"}', 'b/index.js': '' }, '@acme/b')).toBe('unfollowed');
     const built = { 'packages/b/tsconfig.json': '{"compilerOptions":{"rootDir":"src","outDir":"dist"}}' };
     expect(underVite(workspace({ main: './dist/i.js' }, ['src/i.ts'], built), '@acme/b')).toBe('packages/b/src/i.ts');
     expect(underVite(workspace({ exports: { types: './dist/s.d.ts', default: './dist/i.js' } }, ['src/i.ts', 'src/s.ts'], built), '@acme/b')).toBe('packages/b/src/i.ts');
@@ -180,6 +188,7 @@ describe('HTML: what Vite takes for an import of a page', () => {
   it('a package: settings of Vite that choose another file', () => {
     const own = workspace({ exports: { source: './s.ts', default: './i.js' } }, ['i.js', 's.ts']);
     expect(underVite({ ...own, 'vite.config.js': 'export default { resolve: { conditions: ["source"] } };' }, '@acme/b')).toBe('unfollowed');
+    expect(underVite({ ...workspace({ exports: './i.js' }, ['i.js']), 'vite.config.js': 'export default { resolve: { conditions: ["source"] } };' }, '@acme/b')).toBe('packages/b/i.js');
     const fields = workspace({ custom: './s.js', main: './i.js' }, ['i.js', 's.js']);
     expect(underVite({ ...fields, 'vite.config.js': 'export default { resolve: { mainFields: ["custom"] } };' }, '@acme/b')).toBe('unfollowed');
     const endings = { 'vite.config.js': 'export default { resolve: { extensions: [".x.js", ".js"] } };', 'app/a.js': '' };
@@ -194,6 +203,8 @@ describe('HTML: what Vite takes for an import of a page', () => {
     expect(underVite(workspace({ main: './i.js' }, ['i.js', 's.ts'], paths({ '@acme/b': ['./packages/b/s.ts'] })), '@acme/b')).toBe('unfollowed');
     expect(underVite(workspace({ main: './i.js' }, ['i.js'], paths({ '@acme/b': ['./packages/b/i.js'] })), '@acme/b')).toBe('packages/b/i.js');
     expect(underVite({ ...paths({ '@/*': ['./b/*'] }), 'vite.config.js': 'export default { resolve: { alias: { "@": "/c" } } };', 'b/a.ts': '', 'c/a.ts': '' }, '@/a')).toBe('c/a.ts');
+    expect(underVite(workspace({ main: './i.js' }, ['i.js'], { 'tsconfig.json': '{"compilerOptions":{"baseUrl":"types"}}', 'types/@acme/b.ts': '' }), '@acme/b')).toBe('unfollowed');
+    expect(underVite(workspace({ main: './i.js' }, ['i.js'], { 'tsconfig.json': '{"extends":"./no.json"}' }), '@acme/b')).not.toBe('packages/b/i.js');
     expect(underVite({ 'tsconfig.json': '{"compilerOptions":{"rootDirs":["app","gen"],"moduleSuffixes":[".ios",""]}}', 'gen/x.ts': '', 'app/y.ios.ts': '' }, './x')).toBe('unfollowed');
     expect(underVite({ 'tsconfig.json': '{"compilerOptions":{"moduleSuffixes":[".ios",""]}}', 'app/y.ios.ts': '', 'app/y.ts': '' }, './y')).toBe('app/y.ts');
   });
@@ -208,7 +219,7 @@ describe('HTML: what Vite takes for an import of a page', () => {
     expect(underVite({ 'lib/package.json': '{"types":"./s.ts","main":"./m.js"}', 'lib/s.ts': '', 'lib/m.js': '', 'lib/index.js': '' }, '../lib')).toBe('lib/m.js');
     expect(underVite({ 'lib/package.json': '{"type":"module"}', 'lib/index.js': '' }, '../lib')).toBe('lib/index.js');
     expect(underVite({ 'lib/package.json': '{"main":', 'lib/index.js': '' }, '../lib')).toBe('unfollowed');
-    expect(underVite({ 'lib/package.json': '{"main":"../../x.js"}', 'lib/index.js': '' }, '../lib')).toBe('unfollowed');
+    expect(underVite({ 'lib/package.json': '{"main":"../../x.js"}', 'lib/index.js': '', 'x.js': '' }, '../lib')).toBe('unfollowed');
     expect(underVite({ 'lib/package.json': '{"main":"x"}', 'lib/x/package.json': '{"main":"m.js"}', 'lib/x/index.js': '', 'lib/x/m.js': '' }, '../lib')).toBe('lib/x/index.js');
     expect(underVite({ 'lib.ts': '', 'lib/index.js': '' }, '../lib')).toBe('lib.ts');
     expect(underVite({ 'lib.ts': '', 'lib/index.js': '' }, '../lib/')).toBe('lib/index.js');
@@ -234,6 +245,9 @@ describe('HTML: what Vite takes for an import of a page', () => {
     expect(underVite({ 'public/x.svg': '', 'x.svg': '' }, '/x.svg')).toBe('x.svg');
     expect(underVite({ 'public/t.js': '' }, '/public/t.js')).toBe('public/t.js');
     expect(underVite({ 't.js': '' }, '/../t.js')).toBe('unfollowed');
+    expect(underVite({}, '/no.js')).toBe('unfollowed');
+    expect(underVite({ 'public/x.svg': '' }, '/x.svg/')).toBe('unfollowed');
+    expect(underVite({ 'vite.config.js': 'export default { publicDir: "." };', 't.js': '' }, '/t.js')).toBe('t.js');
     expect(underVite({ 'vite.config.js': 'export default { resolve: { alias: { "/src": "/b" } } };', 'b/a.js': '', 'src/a.js': '' }, '/src/a')).toBe('b/a.js');
   });
 });

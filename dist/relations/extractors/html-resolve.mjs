@@ -219,16 +219,15 @@ function entryOf(folder, site, deps) {
     const entry = fields[0] ?? main;
     return typeof entry === 'string' ? entry : '';
 }
-/** Step 6: the file Vite takes for a path of the repository that a script names: the file itself, the source of a JavaScript file that is not there, one with an ending added, or the one by which a folder is entered. undefined: none, or several, of which the settings choose. Never a file of types. */
+/** Step 6: the file Vite takes for a path of the repository that a script names: the file itself, the source of a JavaScript file that is not there, one with an ending added, or the one by which a folder is entered. undefined: none, or several, of which the settings choose. */
 function viteFile(at, folder, site, deps, entered = false) {
-    const isModule = (file) => deps.files.isFile(file) && !/\.d\.[cm]?ts$/.test(file);
     // Where the configuration may name endings of its own, a second file of that name leaves the choice open.
     const only = (stem) => site === null || site === 'unknown' || site.standard.extensions || (deps.files.list(folderOf(stem)) ?? []).filter(({ name }) => name.startsWith(`${path.posix.basename(stem)}.`)).length < 2;
     if (!folder) {
-        if (isModule(at))
+        if (deps.files.isFile(at))
             return at;
         const ending = path.posix.extname(at);
-        const found = [...(SOURCES[ending] ?? []).map((other) => at.slice(0, -ending.length) + other), ...VITE_ENDINGS.map((other) => at + other)].filter(isModule);
+        const found = [...(SOURCES[ending] ?? []).map((other) => at.slice(0, -ending.length) + other), ...VITE_ENDINGS.map((other) => at + other)].filter((file) => deps.files.isFile(file));
         if (found.length > 0)
             return found.length === 1 && only(at) ? found[0] : undefined;
     }
@@ -242,7 +241,7 @@ function viteFile(at, folder, site, deps, entered = false) {
         const file = pathOf(segments);
         return viteFile(file, inner, site, deps, true) ?? deps.sourceOf(at, file);
     }
-    const index = VITE_ENDINGS.map((other) => joinRel(at, `index${other}`)).filter(isModule);
+    const index = VITE_ENDINGS.map((other) => joinRel(at, `index${other}`)).filter((file) => deps.files.isFile(file));
     return index.length === 1 && only(joinRel(at, 'index')) ? index[0] : undefined;
 }
 /** Whether Vite reads the scripts of the page, so that they follow its rules and not the browser's. */
@@ -257,8 +256,6 @@ export function viteImport(specifier, page, deps) {
     if (!/^(?:\/|\.{1,2}(?:\/|$))/.test(name)) {
         return deps.viteName(specifier, page, (at, folder) => viteFile(at, folder, site, deps), site !== null && site !== 'unknown' && site.standard.conditions);
     }
-    if (name.includes('\\'))
-        return UNFOLLOWED;
     const alias = site === null || site === 'unknown' ? undefined : site.aliases.lookup(name);
     const aliased = alias?.kind === 'path' ? viteFile(alias.path, name.endsWith('/'), site, deps) : undefined;
     if (!name.startsWith('/')) {
@@ -343,7 +340,7 @@ export function resolvePageAddress(use, deps) {
         return fromSite(name, use.fromFile, module, deps);
     const found = fromPage(name, use.fromFile, deps);
     const site = siteOf(folderOf(use.fromFile), deps);
-    if (!name.startsWith('.') && site !== null && site !== 'unknown' && builtByVite(use.fromFile, deps)) {
+    if (site !== null && site !== 'unknown' && builtByVite(use.fromFile, deps)) {
         // Without `./` a build asks the aliases first, and the server the folder of the page.
         const alias = site.aliases.lookup(name);
         if (alias !== undefined && (alias.kind !== 'path' || found === undefined || !('file' in found) || found.file !== alias.path))
