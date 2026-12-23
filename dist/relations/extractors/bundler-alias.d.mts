@@ -36,6 +36,8 @@ export declare const VITE_CONFIG_FILES: readonly string[];
 export interface ViteFolders {
     root: string;
     publicDir: string;
+    /** Whether `base` is, or may be, set to a path of its own, so that the site does not start at the root of its server. */
+    based: boolean;
 }
 /**
  * The `root` and `publicDir` of a Vite configuration, read from its text without running it: keys of the configuration object itself, each a plain string (`root` from the folder of the configuration, `publicDir` from the root), one of the path forms of an alias replacement, or `__dirname`. undefined: one of them is, or may be, written another way, or the configuration objects of the file do not agree.

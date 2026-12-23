@@ -17,6 +17,7 @@ describe('HTML: the start of the site and <base href>', () => {
   it('html-inline-style-under-base-silence', () => runCase('html-inline-style-under-base-silence'));
   it('html-root-absolute-computed-vite-root-silence', () => runCase('html-root-absolute-computed-vite-root-silence'));
   it('html-root-absolute-no-tool-silence', () => runCase('html-root-absolute-no-tool-silence'));
+  it('html-root-absolute-page-outside-vite-root-silence', () => runCase('html-root-absolute-page-outside-vite-root-silence'));
   it('html-root-absolute-vite-public-dir-option-edge', () => runCase('html-root-absolute-vite-public-dir-option-edge'));
   it('html-root-absolute-vite-public-edge', () => runCase('html-root-absolute-vite-public-edge'));
   it('html-root-absolute-vite-public-wins-edge', () => runCase('html-root-absolute-vite-public-wins-edge'));
@@ -44,7 +45,8 @@ function repository(texts, page = 'index.html') {
   return { answer, reads: () => reads };
 }
 
-const vite = (configuration, address = '/x.png') => repository({ 'vite.config.ts': configuration }).answer(address);
+// The page lies in `web`, so it is one of the site whether `root` names that folder or not.
+const vite = (configuration, address = '/x.png') => repository({ 'vite.config.ts': configuration }, 'web/index.html').answer(address);
 const folders = (keys, head = '') => vite(`${head}export default { ${keys} };`);
 const PATH = 'import path from "path";\n';
 const URL_PATH = 'import { fileURLToPath } from "node:url";\n';
@@ -79,7 +81,13 @@ describe('HTML: what root and publicDir say', () => {
       'export default mergeConfig(shared, {});',
       'const config = { plugins: [] };\nconfig.root = "web";\nexport default config;',
       'export default defineConfig(({ mode }) => (mode ? { root: "web" } : {}));',
+      'export default defineConfig(({ mode }) => { if (mode) return { root: "web" }; return {}; });',
       'export default {',
+      'const config = {};\nconfig.root ??= "web";\nexport default config;',
+      'const config = {};\nObject.assign(config, { publicDir: "static" });\nexport default config;',
+      'export default { plugins: [{ name: "p", config() { return { root: "web" }; } }] };',
+      'export default { plugins: [{ name: "p", config: () => ({ publicDir: "static" }) }] };',
+      'const p = () => ({ name: "p", config: { order: "pre", handler() { return { root: "web" }; } } });\nexport default { plugins: [p()] };',
     ]) expect([text, vite(text)]).toEqual([text, 'unfollowed']);
   });
 
@@ -94,11 +102,12 @@ describe('HTML: what root and publicDir say', () => {
       'export default { plugins: [copy({ root: "web", publicDir: "static" })] };',
       'export default { plugins: [{ name: "p", configResolved(config) { this.root = config.root; } }] };',
       'async function other() { await build({ root: "web" }); }\nexport default { plugins: [] };',
+      'Object.assign(process.env, { A: "1" });\nexport default { plugins: [{ name: "p", config(c) { const at = c.root; return { define: { at } }; } }] };',
     ]) expect([text, vite(text)]).toEqual([text, 'public/x.png']);
   });
 
   it('asks every configuration of a folder, the nearest folder first', () => {
-    expect(repository({ 'vite.config.ts': 'export default {};', 'vite.config.js': 'export default { root: "web" };' }).answer('/x.png')).toBe('unfollowed');
+    expect(repository({ 'vite.config.ts': 'export default {};', 'vite.config.js': 'export default { root: "web" };' }, 'web/index.html').answer('/x.png')).toBe('unfollowed');
     const nested = repository({ 'vite.config.js': 'export default { root: "sub" };', 'web/package.json': '{ "dependencies": { "vite": "8" } }' }, 'web/index.html');
     expect(nested.answer('/x.png')).toBe('web/public/x.png');
     for (const manifest of ['{ "peerDependencies": { "vite": "8" } }', '{ "scripts": { "vite": "x" } }', '{']) {
@@ -116,6 +125,31 @@ describe('HTML: what root and publicDir say', () => {
     expect(answer('/nowhere.png')).toBe('unfollowed');
   });
 
+  it('takes for a page the folders Vite serves it from', () => {
+    const at = (page, configuration, address = '/x.png', more = {}) => repository({ 'vite.config.js': configuration, ...more }, page).answer(address);
+    const web = 'export default { root: "web" };';
+    expect(at('web/index.html', web)).toBe('web/public/x.png');
+    expect(at('other/index.html', web)).toBe('unfollowed');
+    expect(at('web-old/index.html', web)).toBe('unfollowed');
+    // A page of the public folder is copied as it stands, and so is what it names from the start of the site.
+    const alone = { 'y.png': '', 'public/index.html': '' };
+    expect(at('public/page.html', 'export default {};', '/x.png', alone)).toBe('public/x.png');
+    expect(at('public/page.html', 'export default {};', '/y.png', alone)).toBe('unfollowed');
+    expect(at('static/page.html', 'export default { root: "web", publicDir: "../static" };')).toBe('static/x.png');
+    expect(at('public/page.html', 'export default { base: "/app/" };')).toBe('unfollowed');
+    expect(at('web/index.html', 'export default { root: "web", publicDir: ".." };')).toBe('x.png');
+    expect(at('web/index.html', 'export default { root: "web", publicDir: ".." };', '/y.png', { 'web/y.png': '' })).toBe('web/y.png');
+  });
+
+  it('adds no ending for a page Vite does not build', () => {
+    const files = { 'main.ts': '', 'other/main.ts': '', 'public/main.ts': '' };
+    const module = (page, address, root) => repository({ 'vite.config.js': `export default { ${root} };`, ...files }, page).answer(address, 'page-module');
+    expect(module('index.html', './main', '')).toBe('main.ts');
+    expect(module('public/page.html', '/main', '')).toBe('unfollowed');
+    expect(module('public/page.html', './main', '')).toBe('unfollowed');
+    expect(module('other/index.html', './main', 'root: "web"')).toBe('unfollowed');
+  });
+
   it('finds a module without its ending as an `import` does, and no other script', () => {
     const { answer } = repository({ 'vite.config.js': 'export default { root: "web" };', 'web/src/main.ts': '', 'web/src/lib/index.ts': '' }, 'web/index.html');
     expect(answer('/src/main', 'page-module')).toBe('web/src/main.ts');
@@ -126,6 +160,12 @@ describe('HTML: what root and publicDir say', () => {
   });
 
   it('gives no module where Vite may take another file than TypeScript', () => {
+    const settings = [
+      [{ 'gen/src/main.ts': '', 'tsconfig.json': '{ "compilerOptions": { "rootDirs": [".", "gen"] } }' }, '/src/main'],
+      [{ 'src/main.ios.ts': '', 'tsconfig.json': '{ "compilerOptions": { "moduleSuffixes": [".ios", ""] } }' }, '/src/main'],
+      [{ 'src/t.ts': '', 'src/a.js': '', 'src/package.json': '{ "types": "t.ts", "main": "a.js" }' }, '/src'],
+    ];
+    for (const [files, address] of settings) expect([files, repository({ 'vite.config.js': 'export default {};', ...files }).answer(address, 'page-module')]).toEqual([files, 'unfollowed']);
     for (const others of [['src/main.ts', 'src/main.js'], ['src/main.tsx', 'src/main.jsx'], ['src/main/index.ts', 'src/main.json'], ['src/main.d.ts']]) {
       const { answer } = repository({ 'vite.config.js': 'export default {};', ...Object.fromEntries(others.map((file) => [file, ''])) });
       expect([others, answer('/src/main', 'page-module')]).toEqual([others, 'unfollowed']);
@@ -149,7 +189,10 @@ describe('HTML: after <base href>', () => {
   });
 
   it('follows no base with a sign or a character reference, and none of another host', () => {
-    for (const base of ['{{ url }}', '<%= url %>', '${url}', '[[url]]', '@url', '%PUBLIC_URL%/', 'a&amp;b/']) expect([base, based(base, 'x.png', sub)]).toEqual([base, 'unfollowed']);
+    // The files a base taken as written would lead to: one beside the page, and one in `sub`.
+    for (const base of ['{{ url }}', '<%= url %>', '${url}', '[[url]]', '@url', '%PUBLIC_URL%', 'a&amp;b']) {
+      for (const written of base === '@url' ? [base] : [base, `sub/${base}`]) expect([written, based(written, 'x.png', written === base ? { 'r/x.png': '' } : sub)]).toEqual([written, 'unfollowed']);
+    }
     for (const base of ['https://a.b/c/', '//a.b/', 'C:/x/']) expect([base, based(base, 'x.png', sub)]).toEqual([base, 'outside']);
   });
 
@@ -159,6 +202,13 @@ describe('HTML: after <base href>', () => {
     expect(based('/', 'x.png', { 'r/x.png': '' })).toBe('unfollowed');
     expect(based('/', 'x.png', { 'r/x.png': '', 'vite.config.js': 'export default {};' })).toEqual({ split: ['public/x.png', 'r/x.png'] });
     expect(based('/', 'x.png', { 'r/x.png': '', 'r/vite.config.js': 'export default {};' })).toBe('r/x.png');
+  });
+
+  it('follows no base from `/` where Vite writes a `base` of its own', () => {
+    const under = (configuration, address = 'x.png') => repository({ 'vite.config.js': configuration, 'r/index.html': '<base href="/sub/">', 'public/sub/x.png': '' }, 'r/index.html').answer(address, 'page-base');
+    for (const base of ['"/"', '"./"', '""']) expect([base, under(`export default { base: ${base} };`)]).toEqual([base, 'public/sub/x.png']);
+    for (const text of ['export default { base: "/sub/" };', 'export default { base: process.env.B || "/" };', 'const base = "/a/";\nexport default { base };', 'const c = {};\nc.base = "/a/";\nexport default c;']) expect([text, under(text)]).toEqual([text, 'unfollowed']);
+    expect(under('export default { base: "/sub/" };', '/x.png')).toBe('public/x.png');
   });
 
   it('takes a base that only a comment or the braces of a template hold for none', () => {
@@ -181,6 +231,23 @@ describe('HTML: after <base href>', () => {
     for (let i = 0; i < 100; i++) for (const address of ['x.png', '/x.png', `/${i}.png`]) made.answer(address, 'page-base');
     expect(made.reads().filter((file) => file === 'r/index.html')).toEqual(['r/index.html']);
     expect(made.reads().filter((file) => file === 'vite.config.js')).toEqual(['vite.config.js']);
+  });
+});
+
+describe('HTML: which <base> the uses of a page follow', () => {
+  const formsOf = (page) => withParsedFiles([{ path: 'index.html', language: 'html', code: page }], ([file]) => extractorForLanguage('html').uses(file).map((use) => `${use.candidates[0].specifier} ${use.candidates[0].callForm}`));
+
+  it('counts none without an `href`, and none in a comment or the braces of a template', async () => {
+    for (const none of ['<base target="_blank">', '<!-- <base href="sub/"> -->', '{# <base href="sub/"> #}', '{% comment %}<base href="sub/">{% endcomment %}']) expect([none, await formsOf(`${none}<img src=x.png>`)]).toEqual([none, ['x.png page']]);
+  });
+
+  it('answers an address with a sign as computed all the same', async () => {
+    expect(await formsOf('<base href="sub/"><img src="{{ a }}.png"><img src=x.png>')).toEqual(['{{ a }}.png computed', 'x.png page-base']);
+  });
+
+  it('keeps an <svg> open after </head>, and closes a <template> through what holds HTML in it', async () => {
+    expect(await formsOf('<head><svg></head><script src=s.js></script><image href=x.png />')).toEqual(['x.png page']);
+    expect(await formsOf('<template><svg><foreignObject><p></template><script src=s.js></script><base href="sub/"><img src=x.png>')).toEqual(['s.js page', 'x.png page-base']);
   });
 });
 
