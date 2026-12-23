@@ -48,7 +48,7 @@ export interface GrammarFileProblem {
     actual?: string;
 }
 /**
- * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes.
+ * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes. An id in `only` that `buildGrammars` would refuse is an error here too.
  */
 export declare function verifyGrammarFiles(dir: string, options?: {
     only?: readonly string[];

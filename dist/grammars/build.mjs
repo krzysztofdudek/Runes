@@ -206,6 +206,14 @@ function buildFromSource(pin, source, cli, patchesRoot) {
         rmSync(work, { recursive: true, force: true });
     }
 }
+function requestedPins(manifest, only) {
+    if (only === undefined)
+        return manifest.grammars;
+    const { pins, unknown } = pinsOfIds(manifest, only);
+    if (unknown.length > 0)
+        throw new Error(`the grammar manifest pins no grammar for: ${unknown.join(', ')}`);
+    return pins;
+}
 const rawNodeTypesUrl = (pin) => `https://raw.githubusercontent.com/${pin.repo.replace(/^https:\/\/github\.com\//, '')}/${pin.commit}/src/node-types.json`;
 /**
  * Builds (or fetches, or copies) the pinned grammars into `outDir`, verified by sha256. The sources are tried in order: the files already in `outDir`, the files the package ships, then by the pin's kind the installed npm package, or the cache and then a download or a source build. Every requested grammar is materialized before anything is written, so a failing pin leaves no partial set behind. A grammar whose two files already sit in `outDir` with the pinned bytes is left as it is.
@@ -217,10 +225,7 @@ export async function buildGrammars(options) {
     const shippedDir = options.shippedDir ?? shippedGrammarFilesDir();
     const patchesRoot = options.patchesRoot ?? shippedGrammarsDir();
     const resolveFrom = path.resolve(options.resolveFrom ?? process.cwd());
-    const asked = options.only === undefined ? undefined : pinsOfIds(manifest, options.only);
-    if (asked !== undefined && asked.unknown.length > 0)
-        throw new Error(`the grammar manifest pins no grammar for: ${asked.unknown.join(', ')}`);
-    const pins = asked?.pins ?? manifest.grammars;
+    const pins = requestedPins(manifest, options.only);
     let cli;
     const outputs = [];
     for (const pin of pins) {
@@ -301,12 +306,12 @@ export async function buildGrammars(options) {
     return outputs.map((o) => ({ language: o.pin.language, wasmFile: o.pin.wasmFile, from: o.from }));
 }
 /**
- * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes.
+ * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes. An id in `only` that `buildGrammars` would refuse is an error here too.
  */
 export function verifyGrammarFiles(dir, options = {}) {
     const manifest = options.manifest ?? loadGrammarManifest();
     const problems = [];
-    for (const pin of options.only === undefined ? manifest.grammars : pinsOfIds(manifest, options.only).pins) {
+    for (const pin of requestedPins(manifest, options.only)) {
         for (const [file, expected] of [[pin.wasmFile, pin.sha256.wasm], [syntaxNodeTypesFile(pin.wasmFile), pin.sha256.nodeTypes]]) {
             const p = path.join(dir, file);
             if (!existsSync(p)) {

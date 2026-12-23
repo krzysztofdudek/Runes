@@ -238,6 +238,13 @@ function buildFromSource(pin: GrammarPin, source: Extract<GrammarPin['source'], 
   }
 }
 
+function requestedPins(manifest: GrammarManifest, only: readonly string[] | undefined): readonly GrammarPin[] {
+  if (only === undefined) return manifest.grammars;
+  const { pins, unknown } = pinsOfIds(manifest, only);
+  if (unknown.length > 0) throw new Error(`the grammar manifest pins no grammar for: ${unknown.join(', ')}`);
+  return pins;
+}
+
 const rawNodeTypesUrl = (pin: GrammarPin): string => `https://raw.githubusercontent.com/${pin.repo!.replace(/^https:\/\/github\.com\//, '')}/${pin.commit!}/src/node-types.json`;
 
 /**
@@ -250,9 +257,7 @@ export async function buildGrammars(options: BuildGrammarsOptions): Promise<Buil
   const shippedDir = options.shippedDir ?? shippedGrammarFilesDir();
   const patchesRoot = options.patchesRoot ?? shippedGrammarsDir();
   const resolveFrom = path.resolve(options.resolveFrom ?? process.cwd());
-  const asked = options.only === undefined ? undefined : pinsOfIds(manifest, options.only);
-  if (asked !== undefined && asked.unknown.length > 0) throw new Error(`the grammar manifest pins no grammar for: ${asked.unknown.join(', ')}`);
-  const pins = asked?.pins ?? manifest.grammars;
+  const pins = requestedPins(manifest, options.only);
   let cli: string | undefined;
   const outputs: Array<{ pin: GrammarPin; wasm: Buffer; nodeTypes: Buffer; from: BuiltGrammar['from'] }> = [];
 
@@ -332,12 +337,12 @@ export interface GrammarFileProblem {
 }
 
 /**
- * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes.
+ * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes. An id in `only` that `buildGrammars` would refuse is an error here too.
  */
 export function verifyGrammarFiles(dir: string, options: { only?: readonly string[]; manifest?: GrammarManifest } = {}): GrammarFileProblem[] {
   const manifest = options.manifest ?? loadGrammarManifest();
   const problems: GrammarFileProblem[] = [];
-  for (const pin of options.only === undefined ? manifest.grammars : pinsOfIds(manifest, options.only).pins) {
+  for (const pin of requestedPins(manifest, options.only)) {
     for (const [file, expected] of [[pin.wasmFile, pin.sha256.wasm], [syntaxNodeTypesFile(pin.wasmFile), pin.sha256.nodeTypes]] as const) {
       const p = path.join(dir, file);
       if (!existsSync(p)) { problems.push({ language: pin.language, file, problem: 'missing', expected }); continue; }

@@ -558,6 +558,11 @@ describe('buildGrammars and verifyGrammarFiles', () => {
     await assert.rejects(buildGrammars({ outDir: tmp(), only: ['cobol'], resolveFrom: root, offline: true }), /pins no grammar for: cobol/);
   });
 
+  test('verifyGrammarFiles refuses an id the manifest does not pin, so a misspelt one never reads as a directory without a fault', () => {
+    for (const only of [['bahs'], ['bash', 'bahs'], ['toString']]) assert.throws(() => verifyGrammarFiles(path.join(root, '.grammars'), { only }), new RegExp(`pins no grammar for: ${only.at(-1)}$`));
+    assert.deepEqual(verifyGrammarFiles(path.join(root, '.grammars'), { only: [] }), []);
+  });
+
   test('only takes every id of the language table, and zsh stands for the pin of its grammar file, built and reported once', async () => {
     const out = tmp();
     const build = (dir, only) => buildGrammars({ outDir: path.join(out, dir), only, resolveFrom: root, offline: true, cacheDir: path.join(out, 'cache'), shippedDir: path.join(root, '.grammars') });
