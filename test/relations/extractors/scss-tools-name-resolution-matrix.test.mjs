@@ -9,6 +9,12 @@ describe('SCSS: packages, load paths and build tools', () => {
   it('scss-workspace-package-subpath-edge', async () => {
     await runCase('scss-workspace-package-subpath-edge');
   });
+  it('scss-dependency-bare-path-edge', async () => {
+    await runCase('scss-dependency-bare-path-edge');
+  });
+  it('scss-dependency-link-trailing-slash-edge', async () => {
+    await runCase('scss-dependency-link-trailing-slash-edge');
+  });
   it('scss-workspace-package-sass-field-edge', async () => {
     await runCase('scss-workspace-package-sass-field-edge');
   });

@@ -8,4 +8,5 @@ build/eslint-plugin-shaka-rules/index.js:7	build/eslint-plugin-shaka-rules/arg-c
 build/eslint-plugin-shaka-rules/index.js:8	build/eslint-plugin-shaka-rules/array-no-instanceof.js
 build/eslint-plugin-shaka-rules/index.js:9	build/eslint-plugin-shaka-rules/buffersource-no-instanceof.js
 build/test.py:26	build/__init__.py
+demo/cast_receiver/receiver_app.css:56	demo/cast_receiver/shaka-player-logo-light.png
 eslint.config.mjs:13	build/eslint-plugin-shaka-rules/index.js
