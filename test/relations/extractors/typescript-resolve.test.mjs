@@ -1761,3 +1761,24 @@ describe('resolveTsPath — a relative import reads the tsconfig of its file', (
     expect(asked.filter((a, i) => asked.indexOf(a) !== i)).toEqual([]);
   });
 });
+
+describe('resolveTsPath — what yarn settings say of a workspace root is read once', () => {
+  it('reads each root\'s .yarnrc.yml once, however many packages are asked for, and answers as before', () => {
+    const texts = {};
+    for (const [root, transparent] of [['one', 'true'], ['two', 'false']]) {
+      texts[`${root}/package.json`] = '{ "name": "r", "private": true, "packageManager": "yarn@4.5.0", "workspaces": ["packages/*"] }';
+      texts[`${root}/.yarnrc.yml`] = `enableTransparentWorkspaces: ${transparent}\n`;
+      texts[`${root}/packages/lib/package.json`] = '{ "name": "lib", "version": "2.0.0", "main": "./index.ts" }';
+      texts[`${root}/packages/lib/index.ts`] = '';
+      texts[`${root}/packages/app/package.json`] = '{ "name": "app", "dependencies": { "lib": "^2.0.0" } }';
+    }
+    const view = listedFileView(Object.keys(texts), (p) => texts[p]);
+    const read = [];
+    const deps = makeTsResolveDeps({ ...view, read: (p) => (read.push(p), view.read(p)) });
+    for (const file of ['a.ts', 'b.ts', 'c.ts']) {
+      expect(resolveTsPath('lib', `one/packages/app/${file}`, view.isFile, deps)).toBe('one/packages/lib/index.ts');
+      expect(resolveTsPath('lib', `two/packages/app/${file}`, view.isFile, deps)).toBeUndefined();
+    }
+    expect(read.filter((p) => p.endsWith('.yarnrc.yml')).sort()).toEqual(['one/.yarnrc.yml', 'two/.yarnrc.yml']);
+  });
+});

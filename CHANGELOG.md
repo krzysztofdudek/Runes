@@ -63,6 +63,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **Python: other projects get an edge only to what a setuptools `packages` list, `find` or `py-modules` installs.** The project's own files still find everything, and a file finds its own project and its own package before another project's. So two services that each have a `config.py` no longer leave each other's imports unbound. Other projects still get edges to everything in two cases: a project without a `src/` that has a `setup.py` or a build backend in its own tree, and a directory that `where` or `package-dir` names.
 - **Python: a source-root setting that cannot be followed stops the `src/` guess.** Examples are a `package-dir` that renames a directory, Poetry's `to`, a Hatch `sources` rewrite, or a path that leaves the project. Imports that depended on the guess answer `absent`, `unfollowed`.
 - **Rust: a dependency whose path starts at a `base` is not followed**, in `[dependencies]`, `[workspace.dependencies]` or `[patch]`. Its uses answer `absent`, `unfollowed`.
+- **Faster:** reading Java and Kotlin files, and resolving imports in a yarn 2+ workspace, take less processor time. The edges are the same.
 
 ### Fixed
 
