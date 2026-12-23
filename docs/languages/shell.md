@@ -1,6 +1,6 @@
 # Shell scripts
 
-**(not built yet: every part of this page but [The languages](#the-languages) and [What a rule meets in the tree](#what-a-rule-meets-in-the-tree).)** Runes parses shell scripts and reads no use from them. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
+**(not built yet: every part of this page but [The languages](#the-languages) and [What a rule meets in the tree](#what-a-rule-meets-in-the-tree).)** Runes parses shell scripts. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
 
 What Runes reads in a shell script, which file each path leads to, and what a consumer does to get it.
 
@@ -14,7 +14,7 @@ The counts on this page come from a trial of these rules on 34 public projects, 
 | `load` of bats | 647 | 90% | none | 10% | none |
 | programs and scripts that a script runs | 5435 | 41% | 2 uses | 58% | 1% |
 
-The trial ran with two rules that have changed since, so the shares of one file and of several in the rows of `source` and of runs no longer hold. A name alone, or a path with a folder, that several files fit got one of them when that one lay beside the script or at the root. Such a use answers `ambiguous` now: 658 uses with a name alone and 3 with a folder, counted over these 34 projects and 14 more. Runs of `ruby`, `perl` and `php` were uses then: one use in those 48 projects, a Perl one. The rows have not been counted again. The row of `load` holds.
+The trial ran with two rules that have changed since. A path with a folder that several files fit got one of them when that one lay beside the script or at the root. Such a use answers `ambiguous` now: 3 uses, counted over these 34 projects and 14 more. Runs of `ruby`, `perl` and `php` were uses then: one use in those 48 projects, a Perl one. The rows have not been counted again. The row of `load` holds.
 
 Most of what is not known does not lie in the project: `./configure`, a program the script has just built, a file in a temporary folder. 105 of the answers the rules guess at were read by eye, 59 of `source` and 46 of runs. One was wrong, and four named the script itself, which steps 3 and 4 now refuse.
 
@@ -87,13 +87,20 @@ The line of a use is the line its path starts on. The kind is `'import'`.
 |---|---|
 | `source x`, `. x` | the first argument is the file, the rest are its arguments. `--` before it is skipped |
 | `load x` in a `.bats` or `.bash` file | bats: `x.bash`, then `x` |
-| `# shellcheck source=x` above a `source` | the author names the file. It goes first, and the path in the command after it. `/dev/null` names nothing, and Runes reads the command as if the line were not there |
+| `# shellcheck source=x` above a `source` | the author names the file. It goes first, and the path in the command after it. When the command starts from the folder of the script or the root of the repository, its own path goes first, because the shell reads that very file. `/dev/null` names nothing, and Runes reads the command as if the line were not there |
 | `./x`, `a/x`, `"$D/x"` as a command | a program or a script of the project, in any language |
 | `bash x`, also with `sh`, `dash`, `ash`, `ksh`, `mksh`, `zsh` | the first argument that is no option |
-| `python x.py`, `node x.mjs` | the first argument that is no option, when it ends as a file of that language does |
+| `python x.py`, also with `python2`, `python3` and `python3.12` | the first argument that is no option, when it ends in `.py` |
+| `node x.mjs` | the first argument that is no option, when it ends in `.js`, `.mjs`, `.cjs` or `.jsx` |
 | `install=x` in a `PKGBUILD` | the script of the package, beside the `PKGBUILD` |
 
 Words that run another command do not hide it: `builtin`, `command`, `exec`, `sudo`, `env`, `time`, `timeout`, `nohup`, `nice`, `xargs`, and `run` in bats. Neither does the folder of a system program, `/usr/bin/env bash x`.
+
+Runes knows the options of these words and which of them take a value. An option it does not know means no use, because nobody can tell which word is the command. So do the options that move the folder, hold the command in a string or run it elsewhere: `env -C`, `env -S`, `sudo -i`, `sudo -D`, `sudo -R` and `sudo -h`. `run` counts in a `.bats` file alone: a `.bash` helper does not say that bats reads it.
+
+`bash -n x.sh` and `node --check x.mjs` check a file without running it, and they are uses too.
+
+**ShellCheck's line** stands in the block of comment lines directly above the command, and holds for every `source` in that command, also inside an `if` or a function. A blank line ends the block. ShellCheck itself reads more: it passes over blank lines, and a line above the first command of a file holds for the whole file.
 
 A use stands wherever the shell runs it: in a condition, a loop, a function, brackets, `$( … )`, and in a here-document whose mark has no quotes.
 
@@ -104,7 +111,8 @@ A use stands wherever the shell runs it: in a condition, a loop, a function, bra
 - **Code in a string:** `eval "…"`, `bash -c "…"`, `trap "…"`, `ssh h "…"`, `python -c`, `python -m`.
 - **Data:** `cat x`, `cp x y`, `[ -f x ]`, `awk -f x`, `docker build -f x`, `make -C x`, `source <(x)`.
 - **Text:** a comment, a string, a here-document whose mark has quotes.
-- `source`, `.` or `load` in a file that defines a function of that name.
+- **A function of the file:** a file that defines a function named `source`, `.` or `load`, or like a word that runs another command, a shell or an interpreter (`sudo`, `run`, `env`, `bash`, `python`), calls that function. `command sudo ./x.sh`, `/usr/bin/sudo ./x.sh` and `env bash x.sh` pass it by, and so they are uses.
+- **A list in zsh,** `for f (a/x.zsh b/y.zsh)` or `files=(a/x.zsh(N))`, and `0="…"`, which gives `$0` a value. The grammar reads a command there, so Runes looks for them. In a file with errors it can still take a word for a command; in five zsh projects no such word led to a file.
 - **Names:** a function, a variable, an alias, `autoload` of zsh. The script does not say which file they come from.
 
 ## Where a path starts
@@ -125,9 +133,11 @@ bats counts `load` and `$BATS_TEST_DIRNAME` from the folder of the test, also in
 
 `'script-part'` needs a folder and a name. After an unknown start `..` goes away with what stands before it, so `$ROOT/../lib/x.sh` is `lib/x.sh` too.
 
-**The commands Runes works out:** `dirname`, `realpath`, `readlink -f`, `cd … && pwd`, `echo`, one inside the other, with `$( … )` or backquotes, with `--` or without. Symbolic links are not followed. `${x%/}` and `${x:?…}` are `x`. Every other expansion has an unknown value.
+**The commands Runes works out:** `dirname`, `realpath`, `readlink -f`, `cd … && pwd`, `echo`, one inside the other, with `$( … )` or backquotes, with `--` or without. Symbolic links are not followed. `${x%/}` and `${x:?…}` are `x`. Every other expansion has an unknown value. `git rev-parse --show-toplevel` is the root only where the folder is known to lie in the repository: after a `cd ..` from the folder the shell stands in, or one that climbs out of the repository, it is nothing to go by.
 
-In zsh `$0` inside a function is the name of the function, so there it is unknown.
+A path put together from two values that each have a start, `$A/$B/lib/x.sh` or `$(pwd)/$(dirname "$0")`, is nothing to go by. An expansion without quotes is nothing to go by when its value holds a space, `*`, `?` or `[`, and no word at all when its value is empty: `cd $D` with an empty `D` goes home.
+
+In zsh and ksh `$0` inside a function is the name of the function, so there it is unknown. ksh keeps the script's name in a function written `f() { … }`, and Runes does not tell the two apart. In a `.bats` file `$0` and `BASH_SOURCE` are unknown everywhere, because bats runs a copy of the test from a folder of its own. zsh reads `$D:h`, `$D[1]`, `$=D`, `$~D`, `$^D` and `$+D` without braces, and those are nothing to go by.
 
 What another program prints is nothing to go by, also when a variable carries it. `brew --prefix`, `nix-build` and `bazel info` name folders outside the project: of 63 such paths in the trial, one led to a file of the project.
 
@@ -135,17 +145,25 @@ What another program prints is nothing to go by, also when a variable carries it
 
 - What a branch, a loop, the right side of `||`, or of `&&` after a test, gives it holds inside. After that the value is unknown. So `[ -n "$X" ] && D=/opt` makes `D` unknown for the lines below.
 - A name that a loop gives a value is unknown from the start of the loop: its second round begins with what the first one left. The folder is unknown there in the same way when the loop moves it.
-- What brackets, `$( … )` or a pipe give it is gone after them.
-- A test of bats, from `@test` to its `}`, runs as a process of its own, once the top level of the file has run. It reads what a function reads, and what it sets, or a folder it moves to, is gone after its `}`. In the tree its commands stand on the level of the file, so the reader has to look for the two words.
-- A function reads the value of a name the top level of the file gives one value, and then its own. When the top level gives a name several values, a function does not know which one holds when it is called. A name that a function sets without `local` is unknown everywhere else.
-- `read`, `for`, `getopts`, `printf -v`, `mapfile`, `unset`, `+=` and an array make the name unknown in the whole file.
+- A loop that follows the links to the script, `while [ -h "$X" ]` with `X` holding the script's own file, ends at that file, so `X` is worth after it what it was before. The test is `-h` or `-L`, in `[ … ]`, `[[ … ]]` or after `test`, and stands alone. Every other name the loop sets is unknown after it, until the script gives it a value again: that value alone counts, for a function too. `readlink` anywhere else is nothing to go by.
+- What brackets, `$( … )`, a pipe or a command sent off with `&` give it is gone after them. The last stage of a pipe in zsh and ksh, and in a script with `shopt -s lastpipe`, runs in the shell itself, so it counts as a branch. `${ …; }` is no process of its own.
+- A test of bats, from `@test` to its `}`, runs as a process of its own, once the top level of the file has run. It reads what a function reads, and what it sets, or a folder it moves to, is gone after its `}`. In the tree its commands stand on the level of the file, so the reader has to look for the two words. In a test on one line, `@test "x" { load a; }`, the tree has the first command as arguments of `@test`. Runes reads it when its first word is `load`, `run`, `source`, `.`, a shell or a path. Behind any other first command nothing of that test has a known start.
+- A function reads the value of a name the top level of the file gives one value, and then its own. When the top level gives a name several values, a function does not know which one holds when it is called. Neither does it know the value when the top level can call it before the line that gives one, when some other function of the file declares the name `local`, when a test of bats sets it, or when it stands in front of a call: `D=/opt f`.
+- A name that a function sets without `local` is unknown everywhere else. When several functions set it, each knows its own value until it calls a function of the file that sets a name for its caller, itself or through another one.
+- `read`, `for`, `getopts`, `printf -v`, `mapfile`, `let`, `unset`, `+=` and an array make the name unknown in the whole file.
+- A name the script computes may be any name: `read "$v"`, `printf -v "$v"`, `unset "$v"`, `declare "$v=…"`, `export $(…)`, `eval "$v=…"`, and every value given to a reference (`declare -n`, `nameref`). Below such a place every variable of that scope is unknown until it gets a value again. A call of a function that does so counts as such a place, unless the function keeps the name to itself with `local`. In 133 public projects with 25 501 uses that takes the answer from 7 uses, all in one script of Airflow.
+- `:`, `eval`, `export` and the other special commands keep an assignment written in front of them in `sh` and lose it in bash, so the name is unknown after them.
+- `export D=a E=$D/b` gives `E` the value `D` had before the line. Only ksh goes word by word.
+- A stretch the reader of the grammar cannot take apart counts as a loop, and what its text seems to assign or to move is unknown after it.
 
 **`cd` moves the folder** for what comes after it, by the same rules:
 
 - `cd ..` moves it by that path. `cd "$(dirname "$0")/.."` makes it known. `cd "$X"` makes it unknown, and `cd "$X/t"` followed by `./a.sh` reads as `t/a.sh` after an unknown start.
 - `pushd` and `popd` do the same and go back.
-- `cd a || exit` counts as done. A `cd` in a branch, a loop or after a test makes the folder unknown below it. A test is every command before `&&` but an assignment, `cd`, `pushd`, `popd`, `mkdir`, `pwd`, `export`, `source`, `.`, `echo`, `printf`, `true` and `:`. So `mkdir -p x && cd x` moves the folder, and `grep -q x f && cd ..` makes it unknown. The same list decides what a variable is worth after `&&`.
-- A function starts in the folder the script starts in, as long as the top level of the file never moves it. When it does, the folder is unknown at the start of a function, and of a test of bats.
+- `cd`, `pushd` and `popd` are taken to succeed. `cd a || exit` counts as done, and so does `cd a || die "…"` when `die` is a function of the file whose every way ends in `exit`: its last command is `exit` or a call of another such function, in both arms of a last `if … else` too, and it holds no `return`. It has to be defined at the top level, above the line when that line is at the top level too. A function the file does not hold does not count. A `cd` in the condition of an `if` makes the folder unknown below the whole `if`. `cd -` always makes it unknown, and so does a plain name, `cd a`, once the script sets `CDPATH`. A `cd` in a branch, a loop or after a test makes the folder unknown below it. A test is every command before `&&` but an assignment, `cd`, `pushd`, `popd`, `mkdir`, `pwd`, `export`, `source`, `.`, `echo`, `printf`, `true` and `:`. So `mkdir -p x && cd x` moves the folder, and `grep -q x f && cd ..` makes it unknown. The same list decides what a variable is worth after `&&`.
+- A function starts in the folder the script starts in, as long as the top level of the file never moves it and no call finds the folder moved: `(cd a; f)`, or `cd a` in the function that calls it. Otherwise the folder is unknown at the start of a function. A test of bats starts in the folder of the start unless the top level moves it. bats reads the file again for each test, from where the last reading ended, so in such a file the folder is unknown at the top level too, until a `cd` to a known place.
+- A function of the file named `cd`, `pushd` or `popd` makes the folder unknown, unless it hands `"$@"` or `"$1"` to `builtin cd` or `command cd`. In zsh `command cd` moves nothing.
+- `HOME=…` in the script changes what `~` and `cd` alone mean.
 
 ## Which file a path names
 
@@ -154,8 +172,8 @@ The first step that answers ends the search. A file is found only under the exac
 1. **Outside.** A path that starts with `/` or `~`, or a path with a known start (`'script-file'`, `'script-root'`) that climbs out of the repository: `outside`. `../lib/x.sh` from an unknown folder is not outside: steps 3 and 4 read it.
 2. **The start is known** (`'script-file'`, `'script-root'`): that very file, also when it is the script itself. When it is not there, `unfollowed`, and the search does not go on. The file is made by a build, or lies outside git.
 3. **One file in the project.** The path has a folder and a name, and exactly one file of the project ends in them: that file. Whoever starts the script from whatever folder, the shell can read no other file of the project. A path that starts with `../` is compared without it, so `../x.sh` is a name alone. When that file is the script itself, `unfollowed`.
-4. **A name alone, in one of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `../` the path starts with, its own or that of a `cd ..` before it. So `../x.sh` in `app/a.sh` is `x.sh` at the root. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens. **This step holds only while the project has one file of that name**, the script itself counted; with more, step 5 answers.
-5. **Several files** end in a path with a folder, or have the name of a name alone for `'script-process'`: `ambiguous`, with all of them. A path with a folder does not prefer the file beside the script.
+4. **A name alone, in one of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `../` the path starts with, its own or that of a `cd ..` before it. So `../x.sh` in `app/a.sh` is `x.sh` at the root. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens. Other files of the same name elsewhere in the project change nothing.
+5. **Several files** end in a path with a folder, or have the name of a name alone for `'script-process'` that neither of the two places holds: `ambiguous`, with all of them. A path with a folder does not prefer the file beside the script.
 6. **Nothing found:** `unfollowed`. A name alone after an unknown start ends here, however many files have it.
 
 | In `app/a.sh` | The project holds | Answer |
@@ -165,11 +183,13 @@ The first step that answers ends the search. A file is found only under the exac
 | `. "$ROOT/lib/x.sh"` | `one/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
 | `. ./lib/x.sh` | `app/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
 | `. common.sh` | `app/common.sh` | `app/common.sh`, step 4 |
-| `. common.sh` | `app/common.sh`, `two/common.sh` | `ambiguous`, step 5 |
+| `. common.sh` | `app/common.sh`, `two/common.sh` | `app/common.sh`, step 4 |
+| `. common.sh` | `app/common.sh`, `common.sh` | `ambiguous`, step 4 |
+| `. common.sh` | `one/common.sh`, `two/common.sh` | `ambiguous`, step 5 |
 | `. "$TMP/common.sh"` | `app/common.sh` | `unfollowed`: a name alone after an unknown start |
 | `./configure` | `third/configure` | `unfollowed`: a name alone is looked for in the two places and nowhere else |
 
-**Which files count.** Every file the `FileView` lists counts, vendored and generated ones too, whatever the language: a second file of the same ending makes the answer `ambiguous`. Files the consumer excludes (`isExcluded`) do not count, as in every other language, and neither does anything under `.git` or `node_modules`. Without a `FileView` Runes reads the disk, and build output on it counts as well. So a consumer that wants the same answer on every machine passes a view.
+**Which files count.** Every file the `FileView` lists counts, vendored and generated ones too, whatever the language: a second file of the same ending can make the answer `ambiguous`. Files the consumer excludes (`isExcluded`) do not count, as in every other language, and neither does anything under `.git` or `node_modules`. Without a `FileView` Runes reads the disk, and build output on it counts as well. So a consumer that wants the same answer on every machine passes a view.
 
 **Known limits.** Steps 3 and 4 judge by what lies in the project. The edge is wrong when the script reads something from outside the project, or a file made while it runs, and the project holds a file that ends the same way. The one wrong answer of the trial is of this kind: a test of Bazel runs `../../bin/bazel`, a stand-in it has just made, and the project holds a `bin/bazel`. The research found the same in its 122 projects: of 122 variables read by eye, none of the 63 with a folder and a name was wrong, and 5 of the 59 with a name alone were.
 
@@ -178,8 +198,16 @@ The edge is wrong in two more cases. The shell reads a file that does not count,
 Three more places where the text of one script is not enough:
 
 - `$0` is the script somebody started. In a file that another script reads with `source`, it names the folder of that other script. Runes takes the folder of the file itself.
+- `$0` can be a relative path, and then `$(dirname "$0")` after a `cd` names another folder. Runes takes the folder of the script, the one it names when the script is started by its full path.
 - A file read with `source` may set the same variable or move the folder. Runes does not follow what it does.
-- A function of the script may move the folder for its caller, and `setup` of bats does it for every test. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
+- A function of the script may move the folder for its caller, and `setup` and `setup_file` of bats do it for every test. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
+
+And a few forms that change a name or the folder out of sight:
+
+- code in a string that runs later, `trap 'D=b' DEBUG`, and a function called through a variable, `"$@"` after `cd "$dir"`;
+- `IFS` with a character of the path in it, which cuts an expansion without quotes there;
+- a number the shell writes into a name: `exec {D}>f`, `wait -p D`, and an assignment inside a subscript, inside `${x:…}` or before `-gt` in `[[ … ]]`;
+- `${(P)v::=…}` of zsh. A loop of zsh without `do` can hide its first command in the arguments of another one.
 
 ## What a consumer does
 

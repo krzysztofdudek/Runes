@@ -15,6 +15,7 @@ import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { resolvePageImport } from './extractors/html-module-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
+import { explainShellMiss, resolveShellPath } from './extractors/shell-resolve.mjs';
 import { resolvePageAddress, resolvePageStyleAddress } from './extractors/html-resolve.mjs';
 import { isSwiftManifest, makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
 import { makeSwiftRecordLookup } from './extractors/swift-resolve.mjs';
@@ -243,6 +244,7 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
         const file = owned[0]?.file ?? files[0];
         return file === undefined ? undefined : { file };
     };
+    const shellFiles = { isFile, isExcluded, filesNamed: layout.filesNamed };
     // A script of a page follows the browser or Vite, not TypeScript. null: the rules of TypeScript hold.
     const pageImport = (specifier, fromFile, callForm) => {
         if (!/\.html?$/i.test(fromFile))
@@ -271,6 +273,8 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             const answer = pageAnswer(specifier, fromFile, callForm);
             return answer !== undefined && 'file' in answer ? answer.file : undefined;
         }
+        if (language === 'bash' || language === 'zsh')
+            return resolveShellPath(specifier, fromFile, callForm, shellFiles);
         if (language === 'python') {
             return python(specifier, fromFile);
         }
@@ -359,6 +363,8 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             const answer = pageAnswer(specifier, fromFile, callForm);
             return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
         }
+        if (language === 'bash' || language === 'zsh')
+            return explainShellMiss(specifier, fromFile, callForm, shellFiles);
         if (language === 'python')
             return python.explain(specifier, fromFile);
         if (language === 'go')

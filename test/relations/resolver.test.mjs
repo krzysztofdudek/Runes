@@ -2,6 +2,10 @@
 import { describe, it, expect } from '../helpers/expect.mjs';
 import { makeResolver, makeResolvePathToFile, listedFileView } from '@chrisdudek/runes/relations';
 import { SymbolTable } from '@chrisdudek/runes/relations';
+import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { shellUses } from '../helpers/shell-uses.mjs';
 
 const owner = { ownerOf: (f) => (f === 'src/b.cs' ? 'b' : undefined) };
 
@@ -1051,6 +1055,86 @@ describe('a use written in a page', () => {
   it('names its file, and after a base it is not followed', () => {
     for (const form of ['page', 'page-module']) expect(use(form)).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.js' });
     expect(use('page-base')).toEqual({ kind: 'absent', reason: 'unfollowed' });
+  });
+});
+
+describe('a use written in a shell script', () => {
+  const files = ['app/b.sh', 'app/x.install', 'lib/x.bash', 'lib/x', 'lib/y.sh', 'one/z.sh', 'two/z.sh', 'one/l/two.bash', 'two/l/two.bash', 'other/l/two', 'bin/tool'];
+  /** Each row: the file, the script and what `classifyUse` answers for its one use, with the edge walk's owner. */
+  const rows = [
+    ['app/a.sh', '. "$(dirname "$0")/b.sh"', 'app/b.sh'],
+    ['app/a.sh', '. "$(git rev-parse --show-toplevel)/lib/y.sh"', 'lib/y.sh'],
+    ['app/a.sh', '. ./b.sh', 'app/b.sh'],
+    ['app/a.zsh', 'source "${0:h}/b.sh"', 'app/b.sh'],
+    ['app/a.sh', '"$ROOT/bin/tool" -v', 'bin/tool'],
+    ['app/a.sh', 'bash "$ROOT/lib/y.sh"', 'lib/y.sh'],
+    ['app/a.sh', '. "$ROOT/l/two.bash"', { ambiguous: ['one/l/two.bash', 'two/l/two.bash'] }],
+    ['app/a.sh', '. z.sh', { ambiguous: ['one/z.sh', 'two/z.sh'] }],
+    ['app/a.zsh', 'source "$ROOT/l/two.bash"', { ambiguous: ['one/l/two.bash', 'two/l/two.bash'] }],
+    ['app/a.zsh', 'source /etc/x.zsh', { reason: 'outside' }],
+    ['app/a.sh', '. "$f"', { reason: 'unfollowed' }],
+    ['app/a.sh', '. /etc/x.sh', { reason: 'outside' }],
+    ['app/a.sh', '# shellcheck source=lib/y.sh\n. "$X"', 'lib/y.sh'],
+    ['app/a.sh', '# shellcheck source=nowhere/y.sh\n. ./b.sh', 'app/b.sh'],
+    // The command names the file exactly, and several others fit the author's line.
+    ['app/a.sh', '# shellcheck source=l/two.bash\n. "$(dirname "$0")/../one/l/two.bash"', 'one/l/two.bash'],
+    ['app/a.sh', '# shellcheck source=lib/y.sh\n. "$(dirname "$0")/made.sh"', 'lib/y.sh'],
+    ['app/a.bats', 'load ../lib/x', 'lib/x.bash'],
+    // The first reading that several files fit ends the use: the plain name is not asked.
+    ['app/helper.bash', 'load ../l/two', { ambiguous: ['one/l/two.bash', 'two/l/two.bash'] }],
+    ['app/PKGBUILD', 'install=x.install', 'app/x.install'],
+  ];
+  const onDisk = () => {
+    const root = mkdtempSync(path.join(os.tmpdir(), 'runes-shell-'));
+    for (const file of files) {
+      mkdirSync(path.join(root, path.dirname(file)), { recursive: true });
+      writeFileSync(path.join(root, file), '');
+    }
+    return root;
+  };
+  for (const through of ['disk', 'view']) {
+    it(`gets its answer on ${through === 'disk' ? 'a disk' : 'a view'}`, async () => {
+      const root = through === 'disk' ? onDisk() : path.join(os.tmpdir(), 'runes-shell-absent');
+      try {
+        const options = through === 'view' ? { files: listedFileView(files, () => '') } : undefined;
+        const resolver = makeResolver({ ownerIndex: { ownerOf: (f) => f }, symbolTable: new SymbolTable(), resolvePathToFile: makeResolvePathToFile(root, undefined, undefined, options) });
+        for (const [file, code, want] of rows) {
+          const language = file.endsWith('.zsh') ? 'zsh' : 'bash';
+          const [use] = await shellUses(code, file, language);
+          const candidates = use.slice(use.indexOf(' ') + 1).split(' | ').map((c) => ({ kind: 'path', callForm: c.slice(0, c.indexOf(' ')), specifier: c.slice(c.indexOf(' ') + 1) }));
+          const answer = resolver.classifyUse(candidates, file, language);
+          const walk = candidates.map((c) => resolver.classify(c, file, language)).find((o) => o.kind !== 'absent');
+          if (typeof want === 'string') {
+            expect(answer).toEqual({ kind: 'resolved', owner: want, resolvedFile: want });
+            expect(walk.resolvedFile).toBe(want);
+          } else if (want.ambiguous) {
+            expect(answer).toEqual({ kind: 'ambiguous', candidates: want.ambiguous });
+            expect(walk).toEqual({ kind: 'ambiguous' });
+          } else expect(answer).toEqual({ kind: 'absent', reason: want.reason });
+        }
+      } finally {
+        if (through === 'disk') rmSync(root, { recursive: true, force: true });
+      }
+    });
+  }
+  it('passes over the files the consumer excludes', () => {
+    const files = listedFileView(['app/b.sh', 'one/l/x.sh', 'out/l/x.sh'], () => '');
+    const resolve = makeResolvePathToFile('/nowhere', undefined, (file) => file.startsWith('out/') || file === 'app/b.sh', { files });
+    expect(resolve('b.sh', 'app/a.sh', 'bash', false, undefined, 'script-file')).toBe(undefined);
+    expect(resolve('l/x.sh', 'app/a.sh', 'bash', false, undefined, 'script-part')).toBe('one/l/x.sh');
+  });
+  it('asks no other language about several files in the edge walk', () => {
+    const asked = [];
+    const resolvePathToFile = Object.assign(() => undefined, { explainMiss: (specifier, from, language) => { asked.push(language); return { split: ['a', 'b'] }; } });
+    const resolver = makeResolver({ ownerIndex: { ownerOf: (f) => f }, symbolTable: new SymbolTable(), resolvePathToFile });
+    for (const language of ['go', 'php', 'python', 'typescript', 'css', 'scss', 'html', 'c', 'cpp', 'rust', 'java', 'kotlin', 'ruby', 'csharp']) expect(resolver.classify({ kind: 'path', specifier: 'x' }, 'app/a', language).kind).toBe('absent');
+    expect(asked).toEqual([]);
+    expect(resolver.classify({ kind: 'path', specifier: 'x', callForm: 'script-part' }, 'app/a', 'bash')).toEqual({ kind: 'ambiguous' });
+  });
+  it('is found only under the exact case of its name', () => {
+    const resolve = makeResolvePathToFile('/nowhere', undefined, undefined, { files: listedFileView(['app/B.sh'], () => '') });
+    expect(resolve('b.sh', 'app/a.sh', 'bash', false, undefined, 'script-file')).toBe(undefined);
+    expect(resolve('B.sh', 'app/a.sh', 'bash', false, undefined, 'script-file')).toBe('app/B.sh');
   });
 });
 

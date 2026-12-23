@@ -158,7 +158,7 @@ The law holds these ahead of the code: one new type, and one pattern more in ano
 
 **How the start of a path travels.** The extractor works out where a path starts and puts it in `callForm`: `'script-file'`, `'script-root'`, `'script-process'`, `'script-part'`, or `'computed'`, which stylesheets have too. `specifier` is the path from that start. So the resolver sees no tree and no variable, and no consumer has to carry a new field.
 
-**Two candidates, one use.** A ShellCheck line gives the path of the author first and the path of the command second. `load x` of bats gives `x.bash` first and `x` second. The walk over candidates that every language uses picks the first that binds.
+**Two candidates, one use.** A ShellCheck line gives the path of the author first and the path of the command second, or the other way round when the start of the command's path is known. `load x` of bats gives `x.bash` first and `x` second. The walk over candidates that every language uses picks the first that binds.
 
 **Which files end in this path.** `repo-layout.mts` answers `filesNamed(name)`: every file of the project with that last name. It is the one owner of this list. It walks the `FileSource` it is given, once for a resolver and only when the first path asks. `shell-resolve.mts` gets the function from `resolve-path.mts`, as `include-resolve.mts` gets its folders, and compares the ends itself.
 

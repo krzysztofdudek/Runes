@@ -32,7 +32,7 @@ export interface ResolverDeps {
  *  - `resolved`  — the hint names exactly one definition (a unique mapped owner). That is
  *                  the binding: emit one edge, stop the group.
  *  - `ambiguous` — the hint names a key that WOULD bind here but has ≥2 definitions (a real
- *                  unresolvable ambiguity, symbol axis only). Stop the group with silence;
+ *                  unresolvable ambiguity), or a path of a shell script that several files fit. Stop the group with silence;
  *                  do NOT fall through to a farther candidate. It means that and nothing else:
  *                  no other reason for silence answers `ambiguous`, so a consumer may count it
  *                  as "declared in more than one place".
