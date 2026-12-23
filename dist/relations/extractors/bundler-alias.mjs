@@ -123,6 +123,15 @@ export function readBundlerAliases(text, kind, configDir) {
         covered.add(config);
         resolverOptions.add(i + 2);
     }
+    // The keys written at an alias whose list is not taken: what they could match stays true of it.
+    const writtenKeys = (at) => {
+        const value = tokens[at];
+        const after = value?.v === '{' || value?.v === '[' ? tokens[close[at] + 1]?.v : undefined;
+        if (after !== ',' && after !== '}')
+            return [ANY];
+        const entries = value.v === '{' ? objectEntries(tokens, close, at, env) : kind === 'vite' ? arrayEntries(tokens, close, at, env) : [ANY_KEY];
+        return entries.flatMap((entry) => (entry.find === undefined ? (entry.may ?? [ANY]) : [{ start: entry.find, fold: false, whole: true }]));
+    };
     const lists = [];
     for (let i = 0; i < tokens.length; i++) {
         if (tokens[i].v !== 'alias' || (tokens[i].t !== 'id' && tokens[i].t !== 'str'))
@@ -140,7 +149,7 @@ export function readBundlerAliases(text, kind, configDir) {
         if (kind !== 'babel')
             covered.add(config);
         if (!readable(owner, ['alias']) || (kind !== 'babel' && unread.has(config))) {
-            lists.push([UNKNOWN_KEY]);
+            lists.push([{ ...UNKNOWN_KEY, may: writtenKeys(i + 2) }]);
             continue;
         }
         const at = i + 2;
@@ -151,7 +160,7 @@ export function readBundlerAliases(text, kind, configDir) {
         else if (kind === 'vite' && value?.v === '[' && ends(close[at] + 1))
             lists.push(arrayEntries(tokens, close, at, env));
         else
-            lists.push([{ exact: false, replacement: { kind: 'unknown' } }]);
+            lists.push([ANY_KEY]);
     }
     for (const config of unread)
         if (!covered.has(config))
@@ -395,8 +404,16 @@ function addKey(root, key, k, exact) {
     if (!exact)
         node.loose ??= k;
 }
-/** The {@link AliasTable} of alias lists that all apply, one list `'unknown'` where a configuration cannot be read; above {@link MAX_ALIAS_LISTS} lists it answers unknown for every specifier. */
-export function makeAliasTable(lists) {
+/** More unreadable keys than any configuration writes: the table made `byStart` takes a list with more of them for one that matches anything. */
+const MAX_ALIAS_PATTERNS = 64;
+function couldMatch(spec, { start, fold, whole }) {
+    const head = spec.slice(0, start.length);
+    if (fold ? head.toLowerCase() !== start.toLowerCase() : head !== start)
+        return false;
+    return !whole || spec.length === start.length || spec[start.length] === '/';
+}
+/** The {@link AliasTable} of alias lists that all apply, one list `'unknown'` where a configuration cannot be read; above {@link MAX_ALIAS_LISTS} lists it answers unknown for every specifier. An unreadable key matches every specifier, or, `byStart`, those its `may` names. */
+export function makeAliasTable(lists, byStart = false) {
     const unknown = { kind: 'unknown' };
     if (lists.length > MAX_ALIAS_LISTS || lists.includes('unknown'))
         return { lookup: () => unknown };
@@ -404,13 +421,18 @@ export function makeAliasTable(lists) {
     const indexed = lists.map((entries) => {
         const root = { label: '', from: 0, to: 0 };
         let firstUnknown = Infinity;
+        const patterns = [];
         entries.forEach((entry, k) => {
-            if (entry.find === undefined)
+            if (entry.find === undefined && byStart)
+                patterns.push(...(entry.may ?? []).map((may) => [k, may]));
+            else if (entry.find === undefined)
                 firstUnknown = Math.min(firstUnknown, k);
             else
                 addKey(root, entry.find, k, entry.exact);
         });
-        return { entries, root, firstUnknown };
+        if (patterns.length > MAX_ALIAS_PATTERNS)
+            firstUnknown = patterns[0][0];
+        return { entries, root, firstUnknown, patterns: patterns.length > MAX_ALIAS_PATTERNS ? [] : patterns };
     });
     const answers = new Map();
     return {
@@ -441,7 +463,7 @@ export function makeAliasTable(lists) {
                     else if (spec[at] === '/')
                         best = Math.min(best, node.loose ?? Infinity);
                 }
-                const first = Math.min(best, list.firstUnknown);
+                const first = Math.min(best, list.firstUnknown, list.patterns.find(([, may]) => couldMatch(spec, may))?.[0] ?? Infinity);
                 found.push(first === Infinity ? undefined : applyBundlerAliases(spec, [list.entries[first]]));
             }
             const answer = combineAliasAnswers(found);
@@ -737,12 +759,58 @@ function declares(tokens, close, parent, i) {
     return arrow || opener?.v === 'function' || (opener?.t === 'id' && tokens[around - 2]?.v === 'function');
 }
 const UNKNOWN_KEY = { exact: false, replacement: { kind: 'unknown' } };
+const ANY = { start: '', fold: false, whole: false };
+const ANY_KEY = { ...UNKNOWN_KEY, may: [ANY] };
+const unreadKey = (may) => ({ ...UNKNOWN_KEY, may: [may] });
+/** What a regular expression written as a literal could match, by the plain characters after its `^` alone: without them, or with a second branch beside them, anything. */
+function patternStart(literal) {
+    const end = literal.lastIndexOf('/');
+    const body = literal.slice(1, end);
+    const flags = literal.slice(end + 1);
+    if (body[0] !== '^' || flags.includes('m'))
+        return ANY;
+    let depth = 0;
+    let inClass = false;
+    for (let i = 0; i < body.length; i++) {
+        const c = body[i];
+        if (c === '\\')
+            i++;
+        else if (inClass)
+            inClass = c !== ']';
+        else if (c === '[')
+            inClass = true;
+        else if (c === '(')
+            depth++;
+        else if (c === ')')
+            depth--;
+        else if (c === '|' && depth === 0)
+            return ANY;
+    }
+    let start = '';
+    for (let i = 1; i < body.length; i++) {
+        let c = body[i];
+        if (c === '\\') {
+            c = body[++i] ?? '';
+            if (/^[A-Za-z0-9]?$/.test(c))
+                break;
+        }
+        else if ('^$.*+?()[]{}|'.includes(c))
+            break;
+        const next = body[i + 1];
+        if (next === '?' || next === '*' || next === '{')
+            break;
+        start += c;
+        if (next === '+')
+            break;
+    }
+    return { start, fold: flags.includes('i'), whole: false };
+}
 /** The entries of an object literal `{ key: value, … }`, in order. */
 function objectEntries(tokens, close, open, env) {
     const members = membersOf(tokens, close, open);
     // A spread writes keys before or over the ones after it, so in an alias object it may decide any specifier.
     if (members === undefined || members.some((m) => m.spread))
-        return [UNKNOWN_KEY];
+        return [ANY_KEY];
     return members.map((m) => entryOf(m.key, m.shorthand ? { kind: 'unknown' } : replacementOf(tokens, close, m.value, m.end, env), env));
 }
 /** The entries of Vite's array form `[{ find: '<key>', replacement: <value> }, …]`, in order; a `find` that is no string (a regular expression) or any other property makes an entry with an unreadable key. */
@@ -750,12 +818,15 @@ function arrayEntries(tokens, close, open, env) {
     const out = [];
     for (const [start, end] of segments(tokens, close, open)) {
         if (tokens[start].v !== '{' || close[start] !== end - 1) {
-            out.push(UNKNOWN_KEY);
+            out.push(ANY_KEY);
             continue;
         }
         let find;
         let replacement;
         let readable = true;
+        // What the key could match, when it is a pattern, and whether it cannot be told at all.
+        let pattern;
+        let untold = false;
         for (const [s, e] of segments(tokens, close, start)) {
             const name = tokens[s].v;
             const keyed = (tokens[s].t === 'id' || tokens[s].t === 'str') && tokens[s + 1]?.v === ':';
@@ -763,10 +834,24 @@ function arrayEntries(tokens, close, open, env) {
                 find = tokens[s + 2];
             else if (keyed && name === 'replacement' && replacement === undefined)
                 replacement = replacementOf(tokens, close, s + 2, e, env);
-            else
+            else {
                 readable = false;
+                if (keyed && name === 'find' && e === s + 3 && tokens[s + 2].t === 'regex' && pattern === undefined)
+                    pattern = tokens[s + 2];
+                else if (name === 'find' || tokens[s].v === '...' || tokens[s].v === '[')
+                    untold = true;
+            }
         }
-        out.push(readable && find !== undefined && replacement !== undefined ? entryOf(find.v, replacement, env) : UNKNOWN_KEY);
+        if (readable && find !== undefined && replacement !== undefined)
+            out.push(entryOf(find.v, replacement, env));
+        else if (untold || (find === undefined) === (pattern === undefined))
+            out.push(ANY_KEY);
+        else if (pattern !== undefined)
+            out.push(unreadKey(patternStart(pattern.v)));
+        else {
+            const read = entryOf(find.v, { kind: 'unknown' }, env);
+            out.push(read.find === undefined ? read : unreadKey({ start: read.find, fold: false, whole: true }));
+        }
     }
     return out;
 }
@@ -779,11 +864,14 @@ function entryOf(key, replacement, env) {
         exact = true;
     }
     if (env.kind === 'babel' && (find.startsWith('^') || find.endsWith('$')))
-        return UNKNOWN_KEY;
+        return ANY_KEY;
     if (env.kind === 'webpack' && find.includes('*'))
-        return UNKNOWN_KEY;
-    if (find === '' || find.endsWith('/') || find.includes('\\'))
-        return UNKNOWN_KEY;
+        return ANY_KEY;
+    if (find === '' || find.includes('\\'))
+        return ANY_KEY;
+    // Vite may take the `/` off such a key, so the name without it counts too.
+    if (find.endsWith('/'))
+        return unreadKey({ start: find.replace(/(?<!\/)\/+$/, ''), fold: false, whole: true });
     return { find, exact, replacement };
 }
 /** The target of the value written in tokens `[start, end)`. */
