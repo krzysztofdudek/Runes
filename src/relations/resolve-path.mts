@@ -16,8 +16,10 @@ import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
 import { resolvePageAddress, type PageAnswer, type PageResolveDeps, type PageUse } from './extractors/html-resolve.mjs';
+import { makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
+import { makeSwiftRecordLookup, type SwiftLookup } from './extractors/swift-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded, type FileSource, type FileView } from './file-view.mjs';
-import { makeDiagnosticSink, reportUnreadable, strictJsonFailure, type DiagnosticSink, type RelationDiagnostic } from './diagnostics.mjs';
+import { makeDiagnosticSink, MODULE_UNKNOWN, reportUnreadable, strictJsonFailure, type DiagnosticSink, type RelationDiagnostic } from './diagnostics.mjs';
 
 /** What `makeResolvePathToFile` takes besides the root and the owner and exclusion lookups. Every field is optional; a minor release may add more. */
 export interface ResolvePathOptions {
@@ -63,8 +65,8 @@ export function makeResolvePathToFile(
   ownerOf?: (repoRelPosix: string) => string | undefined,
   isExcluded?: (repoRelPosix: string) => boolean,
   options?: ResolvePathOptions,
-): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => string | undefined) & {
-  explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
+): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string) => string | undefined) & {
+  explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
 } {
   // Every read goes through one of two sources, and with a view given they are the same one. On the disk they differ in a single manner: a candidate probe exists only under the name its directory lists (on a case-insensitive file system existsSync would also find lib/root.rs as lib/Root.rs, issue 482), while a configuration read or a repository walk takes the file system's own rule.
   const probe: FileSource = options?.files ?? diskFileView(projectRoot, true);
@@ -183,7 +185,56 @@ export function makeResolvePathToFile(
   const pageDeps: PageResolveDeps = { files: withoutExcluded(probe, isExcluded) };
   const pageAnswer = (specifier: string, fromFile: string, callForm: PageUse['callForm'] | 'computed'): PageAnswer =>
     callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
-  const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined): string | undefined => {
+  const swiftModules = makeSwiftModules(plain, report);
+  const swiftLookups = new WeakMap<SymbolTable, { declarations: number; lookup: SwiftLookup }>();
+  // Folder → the project that stands there, or null. A project is what only Xcode, XcodeGen or Tuist reads.
+  const projects = new Map<string, string | null>();
+  const projectIn = (dir: string): string | null => {
+    let found = projects.get(dir);
+    if (found === undefined) {
+      // Which of two projects of one folder to name is not settled, so neither is.
+      const here = (plain.list(dir) ?? []).filter((e) => (e.kind === 'dir' ? e.name.endsWith('.xcodeproj') : e.name === 'project.yml' || e.name === 'Project.swift'));
+      found = here.length === 0 ? null : here.length === 1 ? joinRel(dir, here[0]!.name) : '';
+      projects.set(dir, found);
+    }
+    return found;
+  };
+  const reportUnknownModule = (fromFile: string): void => {
+    if (report === undefined || swiftModules.moduleOf(fromFile) !== undefined) return;
+    for (let dir = fromFile; dir !== ''; ) {
+      dir = dir.slice(0, Math.max(dir.lastIndexOf('/'), 0));
+      const project = projectIn(dir);
+      if (project === null) continue;
+      if (project !== '') report(MODULE_UNKNOWN, project, `${project}: its Swift files are in modules no Package.swift names, so a name they declare for one another is not followed`);
+      return;
+    }
+  };
+  // The records of every Swift file are put together once for each state of the table. One owner of all files a name may lead to names the first of them; two name none.
+  const swiftAnswer = (specifier: string, fromFile: string, symbolTable: SymbolTable | undefined, callForm: PathCallForm | undefined, within: string | undefined): { file: string } | { miss: 'outside' | 'unfollowed' | { split: string[] } } | undefined => {
+    if (symbolTable === undefined) return undefined;
+    reportUnknownModule(fromFile);
+    const declarations = declarationCount(symbolTable);
+    let kept = swiftLookups.get(symbolTable);
+    if (kept?.declarations !== declarations) {
+      kept = { declarations, lookup: makeSwiftRecordLookup(symbolTable.valuesOf('swift', 'file'), swiftModules) };
+      swiftLookups.set(symbolTable, kept);
+    }
+    const answer = kept.lookup.resolve(specifier, callForm ?? '', fromFile, within ?? '');
+    if (typeof answer === 'string') return { miss: answer };
+    const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false)).sort();
+    const owned = files.flatMap((file) => {
+      const owner = ownerOf?.(file);
+      return owner === undefined ? [] : [{ file, owner }];
+    });
+    if (new Set(owned.map((o) => o.owner)).size > 1) return { miss: { split: files } };
+    const file = owned[0]?.file ?? files[0];
+    return file === undefined ? undefined : { file };
+  };
+  const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined, within: string | undefined = undefined): string | undefined => {
+    if (language === 'swift') {
+      const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
+      return answer !== undefined && 'file' in answer ? answer.file : undefined;
+    }
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
       return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm as TsCallForm | undefined);
     }
@@ -261,7 +312,11 @@ export function makeResolvePathToFile(
     return undefined;
   };
   // Why a path bound no file, for the resolver's `classifyUse`: asked only after the function above answered undefined for the same arguments.
-  const explainMiss = (specifier: string, fromFile: string, language: string, _isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm): 'outside' | 'unfollowed' | { split: string[] } | undefined => {
+  const explainMiss = (specifier: string, fromFile: string, language: string, _isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string): 'outside' | 'unfollowed' | { split: string[] } | undefined => {
+    if (language === 'swift') {
+      const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
+      return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
+    }
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') return explainTsMiss(specifier, fromFile, tsDeps, callForm as TsCallForm | undefined);
     if (language === 'css' || language === 'scss') {
       const answer = styleAnswer(specifier, fromFile, language, callForm as StyleCallForm);

@@ -3,7 +3,7 @@
  *
  * A file of another module is named only where the source says which: where two fit, the answer says so.
  */
-import { swiftWritten, swiftWrittenParts, type SwiftFileFacts, type SwiftWritten } from './swift-facts.mjs';
+import { decodeSwiftFacts, swiftWritten, swiftWrittenParts, type SwiftFileFacts, type SwiftWritten } from './swift-facts.mjs';
 import type { SwiftModule, SwiftModules } from './swift-modules-resolve.mjs';
 import { makeSwiftTypes, type SwiftAround, type SwiftAsk, type SwiftBound, type SwiftMemberAnswer, type SwiftType, type SwiftTypes, type SwiftWorld } from './swift-types-resolve.mjs';
 
@@ -66,6 +66,17 @@ interface Met {
   hidden: boolean;
   /** A module with no file in the repository, or an import of a target that is not known. */
   empty: boolean;
+}
+
+/** The lookup over the records as the files state them: `value` is the text of a record, `files` those that wrote it. A record that cannot be read, and a file that states two, leave the file unknown. */
+export function makeSwiftRecordLookup(written: ReadonlyArray<{ value: string; files: readonly string[] }>, modules: SwiftModules): SwiftLookup {
+  const each = written.flatMap(({ value, files }) => {
+    const facts = decodeSwiftFacts(value);
+    return files.map((file) => ({ file, facts }));
+  }).sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
+  const records = new Map<string, SwiftFileFacts | undefined>();
+  for (const { file, facts } of each) records.set(file, records.has(file) ? undefined : facts);
+  return makeSwiftLookup(records, modules);
 }
 
 export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | undefined>, modules: SwiftModules): SwiftLookup {

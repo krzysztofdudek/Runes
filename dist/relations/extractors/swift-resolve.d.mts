@@ -16,4 +16,9 @@ export interface SwiftLookup {
     /** How many records, imports, declarations and members were looked at: what the work of the lookup is counted in. */
     readonly steps: number;
 }
+/** The lookup over the records as the files state them: `value` is the text of a record, `files` those that wrote it. A record that cannot be read, and a file that states two, leave the file unknown. */
+export declare function makeSwiftRecordLookup(written: ReadonlyArray<{
+    value: string;
+    files: readonly string[];
+}>, modules: SwiftModules): SwiftLookup;
 export declare function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | undefined>, modules: SwiftModules): SwiftLookup;

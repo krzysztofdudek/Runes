@@ -4,7 +4,7 @@ import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
-import { makeResolvePathToFile, listedFileView } from '@chrisdudek/runes/relations';
+import { makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
 import { parseJsoncAt, lineColumnAt, failureOffset, strictJsonFailure, makeDiagnosticSink, reportUnreadable } from '../helpers/internal/relations.mjs';
 
 /** A resolver over a listed view of `files`, collecting what it reports. */
@@ -225,5 +225,29 @@ describe('the pieces behind it', () => {
     sink('c', 'g', 'm', { line: 2, column: 3 });
     expect(got).toEqual([{ code: 'c', file: 'f', message: 'm' }, { code: 'c', file: 'g', line: 2, column: 3, message: 'm' }]);
     expect(makeDiagnosticSink(undefined)).toBeUndefined();
+  });
+});
+
+describe('Swift', () => {
+  const swift = (resolve, from) => resolve('Order', from, 'swift', false, new SymbolTable(), 'swift-type', '');
+
+  it('reports a computed target of a manifest once, at its line', () => {
+    const manifest = '// swift-tools-version:6.0\nimport PackageDescription\nlet package = Package(name: "p", targets: [\n  .target(name: name),\n  .target(name: other),\n  .target(name: "App"),\n])\n';
+    const { resolve, diagnostics } = resolverOver({ 'Package.swift': manifest, 'Sources/App/A.swift': '' });
+    for (let i = 0; i < 3; i++) swift(resolve, 'Sources/App/A.swift');
+    expect(diagnostics.map((d) => [d.code, d.file, d.line])).toEqual([['config-unreadable', 'Package.swift', 4]]);
+  });
+
+  it('reports a project whose files no manifest puts in a module, once for each project', () => {
+    const files = {
+      'One/One.xcodeproj/project.pbxproj': '', 'One/a/A.swift': '', 'One/B.swift': '',
+      'Two/project.yml': '', 'Two/C.swift': '',
+      'Three/Project.swift': '', 'Three/D.swift': '',
+      'Loose/E.swift': '',
+      'App/Package.swift': 'let p = Package(name: "p", targets: [.target(name: "App")])', 'App/project.yml': '', 'App/Sources/App/F.swift': '',
+    };
+    const { resolve, diagnostics } = resolverOver(files);
+    for (const from of ['One/a/A.swift', 'One/B.swift', 'Two/C.swift', 'Three/D.swift', 'Loose/E.swift', 'App/Sources/App/F.swift']) swift(resolve, from);
+    expect(diagnostics.map((d) => [d.code, d.file])).toEqual([['module-unknown', 'One/One.xcodeproj'], ['module-unknown', 'Two/project.yml'], ['module-unknown', 'Three/Project.swift']]);
   });
 });

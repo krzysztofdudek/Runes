@@ -3,7 +3,7 @@
  *
  * A file of another module is named only where the source says which: where two fit, the answer says so.
  */
-import { swiftWritten, swiftWrittenParts } from './swift-facts.mjs';
+import { decodeSwiftFacts, swiftWritten, swiftWrittenParts } from './swift-facts.mjs';
 import { makeSwiftTypes } from './swift-types-resolve.mjs';
 /** The type parameters and associated types of the generic types and protocols of the standard library and of SwiftUI: an extension of one of them, or a type that inherits one, has these names without the repository saying so. */
 const LIBRARY_PARAMETERS = new Set('Element Key Value Keys Values Wrapped Index Indices Iterator AsyncIterator SubSequence Bound Success Failure Body Content Label Output Input RawValue ID Stride Scalar Magnitude Words Root'.split(' '));
@@ -14,6 +14,17 @@ const IMPORTED = { why: 'outside' };
 const sorted = (files) => [...new Set(files)].sort();
 const ambiguous = (files) => ({ why: 'ambiguous', files: sorted(files) });
 const idOf = (module) => `${module.package}\u0002${module.folder}\u0002${module.name}`;
+/** The lookup over the records as the files state them: `value` is the text of a record, `files` those that wrote it. A record that cannot be read, and a file that states two, leave the file unknown. */
+export function makeSwiftRecordLookup(written, modules) {
+    const each = written.flatMap(({ value, files }) => {
+        const facts = decodeSwiftFacts(value);
+        return files.map((file) => ({ file, facts }));
+    }).sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
+    const records = new Map();
+    for (const { file, facts } of each)
+        records.set(file, records.has(file) ? undefined : facts);
+    return makeSwiftLookup(records, modules);
+}
 export function makeSwiftLookup(records, modules) {
     let steps = 0;
     const byId = new Map();

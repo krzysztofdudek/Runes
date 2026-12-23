@@ -72,7 +72,6 @@ export function swiftUses(root, lineOf, count = () => { }) {
         if (seen.has(once))
             return;
         seen.add(once);
-        // The shape docs/architecture.md gives the hint of Swift; types.mts learns its forms and `within` with the whole path.
         out.push(single({ kind: 'path', specifier: written, callForm: form, within }, kind, line));
     };
     const found = (use, place, kind) => {

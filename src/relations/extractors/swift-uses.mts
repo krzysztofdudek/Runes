@@ -5,7 +5,7 @@
  */
 import type { Node } from 'web-tree-sitter';
 import type { LineOf } from './lines.mjs';
-import type { DepKind, DetectedDep, TargetHint } from './types.mjs';
+import type { DepKind, DetectedDep } from './types.mjs';
 import { single } from './types.mjs';
 import { swiftWritten } from './swift-facts.mjs';
 import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftDeadBranch, swiftEnter, swiftName, swiftTypePath, swiftWithin, type SwiftNamePart, type SwiftPlace } from './swift-syntax.mjs';
@@ -97,8 +97,7 @@ export function swiftUses(root: Node, lineOf: LineOf, count: () => void = () => 
     const once = `${form}\0${written}\0${within}\0${line}`;
     if (seen.has(once)) return;
     seen.add(once);
-    // The shape docs/architecture.md gives the hint of Swift; types.mts learns its forms and `within` with the whole path.
-    out.push(single({ kind: 'path', specifier: written, callForm: form, within } as unknown as TargetHint, kind, line));
+    out.push(single({ kind: 'path', specifier: written, callForm: form, within }, kind, line));
   };
   const found = (use: SwiftFound | undefined, place: SwiftPlace, kind?: DepKind): void => {
     if (use) add(use.form, use.written, use.node, place, kind);
