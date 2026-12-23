@@ -14,7 +14,7 @@ The counts on this page come from a trial of these rules on 34 public projects, 
 | `load` of bats | 647 | 90% | none | 10% | none |
 | programs and scripts that a script runs | 5435 | 41% | 2 uses | 58% | 1% |
 
-The trial ran with two rules that have changed since, so the shares of one file and of several in the rows of `source` and of runs no longer hold. A name alone, or a path with a folder, that several files fit got one of them when that one lay beside the script or at the root. Such a use answers `ambiguous` now: 658 uses with a name alone and 3 with a folder, counted over these 34 projects and 14 more. Runs of `ruby`, `perl` and `php` were uses then: one use in those 48 projects, a Perl one. The rows have not been counted again. The row of `load` holds.
+The trial ran with two rules that have changed since. A path with a folder that several files fit got one of them when that one lay beside the script or at the root. Such a use answers `ambiguous` now: 3 uses, counted over these 34 projects and 14 more. Runs of `ruby`, `perl` and `php` were uses then: one use in those 48 projects, a Perl one. The rows have not been counted again. The row of `load` holds.
 
 Most of what is not known does not lie in the project: `./configure`, a program the script has just built, a file in a temporary folder. 105 of the answers the rules guess at were read by eye, 59 of `source` and 46 of runs. One was wrong, and four named the script itself, which steps 3 and 4 now refuse.
 
@@ -154,8 +154,8 @@ The first step that answers ends the search. A file is found only under the exac
 1. **Outside.** A path that starts with `/` or `~`, or a path with a known start (`'script-file'`, `'script-root'`) that climbs out of the repository: `outside`. `../lib/x.sh` from an unknown folder is not outside: steps 3 and 4 read it.
 2. **The start is known** (`'script-file'`, `'script-root'`): that very file, also when it is the script itself. When it is not there, `unfollowed`, and the search does not go on. The file is made by a build, or lies outside git.
 3. **One file in the project.** The path has a folder and a name, and exactly one file of the project ends in them: that file. Whoever starts the script from whatever folder, the shell can read no other file of the project. A path that starts with `../` is compared without it, so `../x.sh` is a name alone. When that file is the script itself, `unfollowed`.
-4. **A name alone, in one of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `../` the path starts with, its own or that of a `cd ..` before it. So `../x.sh` in `app/a.sh` is `x.sh` at the root. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens. **This step holds only while the project has one file of that name**, the script itself counted; with more, step 5 answers.
-5. **Several files** end in a path with a folder, or have the name of a name alone for `'script-process'`: `ambiguous`, with all of them. A path with a folder does not prefer the file beside the script.
+4. **A name alone, in one of two places,** for `'script-process'`: beside the script, or at the root of the repository, each moved by the `../` the path starts with, its own or that of a `cd ..` before it. So `../x.sh` in `app/a.sh` is `x.sh` at the root. One of the two holds the file: that file. Both do, and they are two files: `ambiguous`. The file is the script itself: `unfollowed`. A script that runs `./build.sh` and is named so runs another project's: in all ten such places of the trial that is what happens. Other files of the same name elsewhere in the project change nothing.
+5. **Several files** end in a path with a folder, or have the name of a name alone for `'script-process'` that neither of the two places holds: `ambiguous`, with all of them. A path with a folder does not prefer the file beside the script.
 6. **Nothing found:** `unfollowed`. A name alone after an unknown start ends here, however many files have it.
 
 | In `app/a.sh` | The project holds | Answer |
@@ -165,11 +165,13 @@ The first step that answers ends the search. A file is found only under the exac
 | `. "$ROOT/lib/x.sh"` | `one/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
 | `. ./lib/x.sh` | `app/lib/x.sh`, `two/lib/x.sh` | `ambiguous`, step 5 |
 | `. common.sh` | `app/common.sh` | `app/common.sh`, step 4 |
-| `. common.sh` | `app/common.sh`, `two/common.sh` | `ambiguous`, step 5 |
+| `. common.sh` | `app/common.sh`, `two/common.sh` | `app/common.sh`, step 4 |
+| `. common.sh` | `app/common.sh`, `common.sh` | `ambiguous`, step 4 |
+| `. common.sh` | `one/common.sh`, `two/common.sh` | `ambiguous`, step 5 |
 | `. "$TMP/common.sh"` | `app/common.sh` | `unfollowed`: a name alone after an unknown start |
 | `./configure` | `third/configure` | `unfollowed`: a name alone is looked for in the two places and nowhere else |
 
-**Which files count.** Every file the `FileView` lists counts, vendored and generated ones too, whatever the language: a second file of the same ending makes the answer `ambiguous`. Files the consumer excludes (`isExcluded`) do not count, as in every other language, and neither does anything under `.git` or `node_modules`. Without a `FileView` Runes reads the disk, and build output on it counts as well. So a consumer that wants the same answer on every machine passes a view.
+**Which files count.** Every file the `FileView` lists counts, vendored and generated ones too, whatever the language: a second file of the same ending can make the answer `ambiguous`. Files the consumer excludes (`isExcluded`) do not count, as in every other language, and neither does anything under `.git` or `node_modules`. Without a `FileView` Runes reads the disk, and build output on it counts as well. So a consumer that wants the same answer on every machine passes a view.
 
 **Known limits.** Steps 3 and 4 judge by what lies in the project. The edge is wrong when the script reads something from outside the project, or a file made while it runs, and the project holds a file that ends the same way. The one wrong answer of the trial is of this kind: a test of Bazel runs `../../bin/bazel`, a stand-in it has just made, and the project holds a `bin/bazel`. The research found the same in its 122 projects: of 122 variables read by eye, none of the 63 with a folder and a name was wrong, and 5 of the 59 with a name alone were.
 

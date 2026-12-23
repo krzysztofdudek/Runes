@@ -39,13 +39,12 @@ function search(specifier, fromFile, callForm, files) {
     if (callForm !== 'script-process')
         return 'unfollowed';
     const named = files.filesNamed(name).filter(counts);
-    // Step 4 holds only while the project has one file of the name: with more, the two places are not asked.
-    const places = named.length > 1 ? [] : [...new Set([beside, written])].filter((place) => named.includes(place));
+    const places = [...new Set([beside, written])].filter((place) => named.includes(place)).sort();
     if (places.length === 1)
         return only(places[0]);
-    if (named.length > 1)
-        return { split: named };
-    return 'unfollowed';
+    if (places.length > 1)
+        return { split: places };
+    return named.length > 1 ? { split: named } : 'unfollowed';
 }
 function climbsOut(normalised) {
     return normalised === '..' || normalised.startsWith('../');
