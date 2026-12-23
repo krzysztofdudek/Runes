@@ -82,7 +82,6 @@ The first step that answers ends the search. A file is found only under the exac
 
 **A Vite project** is the nearest folder at or above the page that holds a `vite.config.*`, or a `package.json` that names `vite` among its dependencies. The second is what `npm create vite` makes without a framework. The root is that folder and the public folder its `public/`, or what `root` and `publicDir` of the configuration say. They are read in these forms, with the reader of the aliases: a plain string, where `root` counts from the folder of the configuration and `publicDir` from the root; `path.resolve(__dirname, '…')`, `path.join(__dirname, '…')`, `fileURLToPath(new URL('…', import.meta.url))` and `__dirname` alone, which count from the folder of the configuration. Both count only as keys of the configuration object itself: `root` under `test` belongs to Vitest, and one handed to a plugin or to a `build()` in the same file is another build. When either is written another way, step 4 answers `unfollowed`. Another way is also a value set after the object is written (`config.root = …`, `config.root ??= …`, `Object.assign`), and one that the `config` hook of a plugin written in the same file returns.
 
-
 ## Scripts and styles inside a page
 
 `embeddedViews(path, content)` gives, for a page, one view for each piece in the order of the page:
@@ -141,7 +140,7 @@ These answer `unfollowed`:
 - a key whose value is none of those, and a key that ends in `/` with a value that does not
 - a key that `scopes` holds
 - every name when a map is no valid JSON, or has an `href`, which makes it none inside `svg`
-- a name from a map that stands after a module script or after a script with an `import()` in it. The map does hold for the scripts below it, but the resolver does not know which script asks. None of the 857 pages with a map that the review read, nearly all of three.js, has a module script before it
+- a name from a map that stands after a module script or after a script with an `import()` in it. The map does hold for the scripts below it, but the resolver does not know which script asks. None of 857 pages with a map, nearly all of three.js, has a module script before it
 - an address of the page beside a key that starts with `/`, or the other way round, when both end in the same name or a folder could be the same: only the server knows where the site starts
 - an address beside a key that climbs above the repository, and a key `//host/…`, which takes the scheme of the page
 - every key of the map after a `<base href>`, because keys and values count from the base
@@ -164,7 +163,7 @@ These answer `unfollowed`:
 
 The comments are `{# … #}`, `{% comment %} … {% endcomment %}`, `{{/* … */}}`, `{{!-- … --}}`, `{{-- … --}}`, `<%-- … --%>`, `<#-- … -->`, `{* … *}`, `@* … *@` and `#* … *#`; the braces are `{{ … }}`, `{% … %}`, `<% … %>` and `<? … ?>`. A mark that nothing closes is text and hides nothing. What stands between two tags, as in `{% if a %}<img src="x.png">{% endif %}`, is text of the page.
 
-The last line of the table is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. A review of 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl) found 2183 addresses, of which 284 reach a file, 283 of them right.
+The last line of the table is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. In 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl), 284 of 2183 addresses reach a file, and 283 of them are right.
 
 **How a consumer learns that a file was read in part:** the tree has an error (`rootNode.hasError`), or the file gives uses that answer `unfollowed`. A page with an error still gives the uses the tree shows: an error is no reason to pass a page over. Some legal pages report one (a `<p>` left open at the end of the file, `a <3`, `<br/ >`), and with `<html><body><p>b` the whole tree is one error node. Its elements are read all the same. The reader reports an error in 24 of the 12 088 pages and in 147 of the 1801 other files.
 
@@ -192,7 +191,7 @@ A wrong edge or a missing one can come from these. None is reported by itself, s
 |---|---|
 | A tag written inside another one that has no `>` yet (`<p <img src=x.png>`), and a tag inside `<!x …>`, `</ …>` or `<![CDATA[…]]>`, is an element to the reader and none to a browser. The tree has an error there, and Runes gives the uses all the same. Met on none of 1096 pages compared. | Ask `rootNode.hasError`, and look at the line of an edge you doubt. |
 | Which element stands in which can differ from the browser without an error, most often for a script after `</body>`. Elements and attributes were the same on all but ten of 5315 pages compared. | A rule that reads trees does not rely on what holds what. |
-| A template may be served from somewhere else, so an edge is wrong if a file of that name stands beside it by chance. The one wrong edge of the review was PaperMod, a Hugo theme: it writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file. | Check an edge from a file that another tool serves. |
+| A template may be served from somewhere else, so an edge is wrong if a file of that name stands beside it by chance. The one wrong edge of 284 is in PaperMod, a Hugo theme: it writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file. | Check an edge from a file that another tool serves. |
 | A quote inside a sign ends the value for the reader, so `title="{% trans "a" %} <img src='x.png'>"` holds an element for the reader and only text for a browser, and its address is followed. | Use single quotes inside the sign. |
 | What Smarty, Velocity, Blade and Razor write in the middle of an address (`{$x}`, `$x`, `{!! $x !!}`, `a/@x`) is no sign. Such an address finds no file, because no folder has that name, unless `..` leaves the folder again: `{$x}/../a.png` reads as `a.png`. | Check an edge from a template of these four that goes through `..`. |
 | A plain name that holds a sign, such as `@2x.png`, `[[slug]].html` or `%TEMP%.png`, is `unfollowed`. | For a name that starts with `@`, write `./@2x.png`. |
@@ -209,7 +208,7 @@ A wrong edge or a missing one can come from these. None is reported by itself, s
 
 | What | Why |
 |---|---|
-| edges from tags of Django, Jinja, Hugo, Go and Thymeleaf | the owner's decision: in a template of another tool Runes says that it does not know. The names count from folders that `settings.py` or a loader sets. In Wagtail 529 of 541 names fit one file, in Django's own repository 107 of 216 fit several. A step of its own when a project needs it |
+| edges from tags of Django, Jinja, Hugo, Go and Thymeleaf | the names count from folders that `settings.py` or a loader sets. In Wagtail 529 of 541 names fit one file, in Django's own repository 107 of 216 fit several |
 | Twirl's `@main(…)`, Handlebars, EJS, Liquid's `render` | Twirl calls a function of Scala. The other three stand in none of the 24 projects |
 | Eleventy, Hugo and Jekyll, which move pages | no page of the 24 projects stands under an Eleventy configuration (see "Known limits") |
 | `/x.png` under Parcel, webpack, Create React App, Next.js, Astro and Nuxt | each serves `/` from a folder of its own, and some from two. No project of the 24 uses Parcel or Create React App. The answer is `unfollowed` |
@@ -218,7 +217,7 @@ A wrong edge or a missing one can come from these. None is reported by itself, s
 | `background` on a table, `<script href>` inside `svg`, `scopes` of an import map | the browser loads them; nobody in the 24 projects writes them |
 | `srcdoc` of an `iframe` | a whole page inside an attribute: twice in the 24 projects |
 | a name of an import map in a `.js` file the page loads | two pages can give one name two meanings, and an answer would need every page of the repository |
-| `url()` in an attribute of SVG, `mask="url(m.svg#a)"`, and `<meta itemprop="image">` | the first names a part of the same page nearly always; no page of the review names another file. The second is read by search engines and stands once there |
+| `url()` in an attribute of SVG, `mask="url(m.svg#a)"`, and `<meta itemprop="image">` | the first names a part of the same page nearly always; no page read for this names another file. The second is read by search engines and stands once there |
 | names: `<x-card>` to its `customElements.define`, `id`, `class` | the page does not say which file they come from |
 | images in the `<template>` of a Vue component, `template` and `styles` in an Angular component | the first needs a reader of Vue templates, the others are strings of a script |
 | pages named by `vite.config`, `angular.json`, HtmlWebpackPlugin, Django's `render()`, Spring, Go's `embed` or Rust's `include_str!` | each is a use of another language or a setting, with rules of its own |

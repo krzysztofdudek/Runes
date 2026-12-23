@@ -1,6 +1,6 @@
 # The architecture of Runes
 
-What each kind of file is for, and where a new language goes. The stable names are in [api.md](api.md); what the readers of one language do is in `docs/languages/`. A line that is designed and has no code carries the mark that [CLAUDE.md](../CLAUDE.md) names; the change that builds it removes the mark.
+What each kind of file is for, and where a new language goes. The stable names are in [api.md](api.md); what the readers of one language do is in `docs/languages/`.
 
 ## The parts
 
@@ -64,16 +64,6 @@ Both extractors declare no keys: every address names its file, or stays `unfollo
 
 The settings of a package (`package.json`, workspaces, `imports`) come from the TypeScript resolver's reader, `makeTsResolveDeps`. A second reader of the same files could give a second answer.
 
-### What this makes room for
-
-Nothing in this table is built with stylesheets. It says which part a later language takes as it is.
-
-| Language | Takes | Needs of its own |
-|---|---|---|
-| Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-package.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
-| Swift | the catalogue's count per language | binds names, not paths: [below](#swift) |
-| YAML | a patch in the manifest, as CSS, JSON and TOML have one; files known by name (`fileNames` of `LanguageDef`, which [JSON](languages/json.md) and [TOML](languages/toml.md) use) | its endings and names |
-
 ## HTML
 
 [languages/html.md](languages/html.md) holds the rules these files carry out.
@@ -131,18 +121,7 @@ Swift binds names over the whole repository, as C# does. [languages/swift.md](la
 
 **One owner or none.** `swift-resolve.mts` answers with all the files a name may lead to. The branch in `resolve-path.mts` turns them into one file when one owner holds them all, as it does for a package of Java, and into `{ split }` when not. So `import Core` and a type with a declaration in each branch of an `#if` need no rule of their own.
 
-The path axis was taken over the symbol axis for one reason: the symbol axis would need the resolver to know Swift's modules, access and extensions, and `resolver-languages` lets no fourth language in. Nothing in the law has to be loosened for this design.
-
-### Types the law gained
-
-One new type, and one pattern more in another, so that the next language that binds names needs nothing new:
-
-| Type | Files | Starts from | Rules | May use |
-|---|---|---|---|---|
-| `facts` | `extractors/*-facts.mts` | `settings` | `languages-apart`, `no-tree` | nothing |
-| `settings`, which is there | also `extractors/*-manifest.mts` | | as today | as today |
-
-`reader` leaves the two patterns out of its paths, and `reader` and `path-resolver` gain `facts` in their lists. Swift's three resolvers are `path-resolver` by their names. Nobody reaches through `facts` anything their own list refuses, because it uses nothing. `.lawcheck/faults.mjs` plants the mistakes, among them a reader that uses a resolver, a resolver that uses a reader or the symbol table, a record that uses anything and a manifest reader that takes a type of `web-tree-sitter`.
+A Swift use is a `path` hint and not a `symbol` hint, because a symbol hint would need the resolver to know Swift's modules, access and extensions, and `resolver-languages` lets no other language in.
 
 ## Shell scripts
 
@@ -162,17 +141,17 @@ One new type, and one pattern more in another, so that the next language that bi
 
 **Which files end in this path.** `repo-layout.mts` answers `filesNamed(name)`: every file of the project with that last name. It is the one owner of this list. It walks the `FileSource` it is given, once for a resolver and only when the first path asks. `shell-resolve.mts` gets the function from `resolve-path.mts`, as `include-resolve.mts` gets its folders, and compares the ends itself.
 
-The list is not the walk that is there for `include` folders and `composer.json`. That walk passes over `vendor` and folders with a dot, stops at a depth of 12 and after 50 000 folders. A rule that says "exactly one" may not overlook a file, so this walk has no such limits. It passes over `.git` and `node_modules`. On a disk a symbolic link counts when it leads to a file, as it does in a listed view.
+The walk is not the one that finds `include` folders and `composer.json`. That one passes over `vendor` and folders with a dot, stops at a depth of 12 and after 50 000 folders. A rule that says "exactly one" may not overlook a file, so this walk has no such limits. It passes over `.git` and `node_modules`. On a disk a symbolic link counts when it leads to a file, as it does in a listed view.
 
 `FileView` keeps its five methods. A sixth would ask every consumer that writes its own view for an index of its own.
 
 **Two languages on one grammar file.** The manifest pins a file once, under `bash`. `buildGrammars` and `verifyGrammarFiles` take `zsh` in `only`, and `checkRuntimePins` of the test kit takes it in `languages`: an id without a pin of its name stands for the pin of the file that its row in the language table names. An id with neither is an error in all three. Without this, a consumer that builds every language of the table, as Yggdrasil and the tests of Runes do, would stop at `zsh`.
 
-**The law needs nothing new.** `shell`, `shell-path`, `shell-command` and `shell-tools` are `reader`, `shell-resolve` is `path-resolver`, and `repo-layout` keeps its list. `resolver.mts` does not learn the name of the language. Tried in a copy of the repository: files of these names that use each other as this section says pass, and six mistakes are caught, such as a reader that uses the resolver or a resolver that takes a tree.
+**Types.** `shell`, `shell-path`, `shell-command` and `shell-tools` are `reader`, and `shell-resolve` is `path-resolver`. `resolver.mts` does not know the name of the language.
 
 ## The boundaries
 
-What must not reach what, and what breaks when it does. The law in `.lawcheck/` is written from this list, and [the last section](#the-law) names what holds each line. The first group holds in the code today.
+What must not reach what, and what breaks when it does. The law in `.lawcheck/` is written from this list, and [the last section](#the-law) names what holds each line.
 
 | Boundary | What breaks without it |
 |---|---|
@@ -193,7 +172,7 @@ These hold for the files of stylesheets, HTML and shell scripts.
 |---|---|
 | Readers (`css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`) use no resolver and no `style-project`. | Whether an address counts as a use would depend on the files around it. |
 | Resolvers (`css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-tools-resolve`, `style-package`) and `style-project` use no `web-tree-sitter` type and no reader. | An answer about a path could not be tested without a tree. |
-| Files named `css-` do not use files named `scss-`. The other direction is free. | Less, which takes the `css-` files, would bring Sass along. |
+| Files named `css-` do not use files named `scss-`. The other direction is free. | A reader of plain CSS would depend on how Sass is read. |
 | `style-project.mts` alone reads the configuration of a build tool for stylesheets, through `bundler-alias.mts`. | Two readers of one configuration would disagree. |
 | `embedded-views.mts` uses nothing of the repository. | A consumer's view of a component or a page would depend on how a language is read. |
 | `html.mts`, `html-address.mts` and `html-templates.mts` use no resolver and no `embedded-views.mts`. | Whether an address counts would depend on the files around the page. |
@@ -262,13 +241,9 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `document` | the pages at the top and in `docs/` | where the words for people go |
 | `architecture` | this page and `.lawcheck/law.yaml` | the two change together |
 
-**What the law holds for HTML.** The list of `path-resolver` has `embedded-views`, and `embedded-views` keeps its empty list. HTML needs no new type and no change of a rule. `.lawcheck/faults.mjs` plants the mistakes:
+`embedded-views` uses nothing, so no resolver reaches a reader, a tree or the disk through it. The list of `path-resolver` holds for every language, so a resolver of another language may take `embedded-views.mts` too. In the same way nobody reaches through `facts` what their own list refuses.
 
-- Each caught as `forbidden-use`: `embedded-views.mts` that uses `html-resolve.mts` or `file-view.mts`, `html.mts` that uses `embedded-views.mts`, `resolve-path.mts` that uses `embedded-views.mts`, `html-resolve.mts` that uses `html.mts`. Caught as `languages-apart`: `html-resolve.mts` that uses `typescript-resolve.mts`.
-- Correct neighbours: `html-resolve.mts` that uses `embedded-views.mts` and `bundler-alias.mts`, `html-module-resolve.mts` that uses `embedded-views.mts` and `html-resolve.mts`.
-- `html`, `html-address`, `html-templates`, `html-resolve` and `html-module-resolve` stand in `DESIGNED` of that file.
-
-`embedded-views` reaches nothing, so no resolver reaches a reader, a tree or the disk through it. The list of `path-resolver` holds for every language, so a resolver of another language may take `embedded-views.mts` too. The files of HTML have a type already: `html`, `html-address` and `html-templates` are `reader`, `html-resolve` and `html-module-resolve` are `path-resolver`.
+`.lawcheck/faults.mjs` plants the mistakes each type must refuse, such as a reader that uses a resolver, a resolver that uses a reader or the symbol table, or a page's resolver that uses the one of TypeScript.
 
 ### The rules
 

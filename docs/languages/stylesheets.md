@@ -1,8 +1,18 @@
 # Stylesheets: CSS and SCSS
 
-The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads in both `@import`, `url()`, `src()` and `image-set()`, in a `.scss` file also what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`), and in both what CSS Modules and Tailwind write (`composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config`, `@plugin`), and finds the script of the last two. An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
+Runes reads in `.css` and `.scss` files the stylesheets, images, fonts and scripts they name: `@import`, `url()`, `src()`, `image-set()`, what CSS Modules and Tailwind write, and in a `.scss` file what Sass loads. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so. Runes 1.2.0 answered `null` for both endings; its readers of TypeScript, JavaScript, Vue and Svelte already gave an edge to a stylesheet that a script imports.
 
-What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
+This page says what a consumer does to get the edges, what counts, which file each address leads to, and where the answer can be wrong.
+
+## What a consumer does
+
+| To get | Do |
+|---|---|
+| any CSS or SCSS | ship `css` and `scss` with the grammars. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first stylesheet until it does.** `buildGrammars` without `only`, or with the ids of `LANGUAGES`, takes them by itself |
+| edges from a stylesheet | parse it as any language; nothing else to call |
+| edges from the styles of a component | read `embeddedViews` in place of `sfcScriptView`, and keep the uses of several languages for one path |
+
+A stylesheet declares no keys, so nothing has to be read before it and a consumer stores nothing new.
 
 ## The languages
 
@@ -22,7 +32,7 @@ Both grammars come from `P233/tree-sitter-scss` at commit `5b999b4ae9279d668d74e
 - **SCSS** is the repository as it stands: `dir: "."`, `generate: false`, no patch.
 - **CSS** is `dir: "css"`, `generate: true` and one patch, `patches/tree-sitter-scss-css-entry.patch`. The patch adds the folder `css/` with the second entry, and one line to `grammar.js` so that `.b&`, `&&` and `b:hover&` are read.
 
-The recipe needs no change for either. The two grammars have the same node names, so one rule can ask about both languages.
+The two grammars have the same node names, so one rule can ask about both languages.
 
 **`//` in a `.css` file is not a comment.** The grammar shows an `inline_comment` node, and the browser reads the start of a rule that swallows what follows. So `commentTypes` of CSS leaves `inline_comment` out, and every such node in a `.css` file marks a mistake of the author. The CSS entry also accepts Sass syntax without an error: a tree without errors does not prove that a file is CSS.
 
@@ -238,17 +248,7 @@ In each of these places an edge can be wrong, or reading costs more than it look
 | Sass syntax in a `.css` file | the CSS grammar reads it without an error, so a tree without errors does not prove a file is CSS | ask the tool that compiles the file |
 | a large `.css` file | Node compiles the CSS reader the first time a large file comes: a file of 1 MiB took the process about 700 MB higher at its peak on Node 24 on Linux, and most of it came back afterwards. Kotlin takes about 500 MB and C++ about 430 MB the same way | cap the size of the files you parse, or run Node with `--liftoff-only`, where the CSS peak was under 40 MB |
 
-The file without a `_` is accepted: the other way is silence about every image of a project without Vite, Next.js or Angular. Seven open projects (Bootstrap, USWDS, Jellyfin, Mastodon, Nextcloud, Gutenberg, Element Plus) hold 1352 files without a `_`. Another folder loads 638 of them, those 638 give 6 such edges, and in none do both places hold the file.
-
-## What a consumer does
-
-| To get | Do |
-|---|---|
-| any CSS or SCSS | ship `css` and `scss` with the grammars. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first stylesheet until it does.** `buildGrammars` without `only`, or with the ids of `LANGUAGES`, takes them by itself |
-| edges from a stylesheet | parse it as any language; nothing else to call |
-| edges from the styles of a component | read `embeddedViews` in place of `sfcScriptView`, and keep the uses of several languages for one path |
-
-A stylesheet declares no keys, so nothing has to be read before it and a consumer stores nothing new.
+The wrong edge of a file without a `_` is rare, and silence would hide every image of a project without Vite, Next.js or Angular. Seven open projects (Bootstrap, USWDS, Jellyfin, Mastodon, Nextcloud, Gutenberg, Element Plus) hold 1352 files without a `_`. Another folder loads 638 of them, those 638 give 6 such edges, and in none do both places hold the file.
 
 ## Left out
 
@@ -256,16 +256,16 @@ A stylesheet declares no keys, so nothing has to be read before it and a consume
 |---|---|
 | `.sass`, the indented syntax | the one grammar there is fails on 167 of 274 real files, and shows a `@use` in a commented-out block as real, with no error |
 | edges from names: `ns.$x`, `@include m`, `@extend .a`, `var(--x)`, a class | `@use` already gives the edge to the loaded file, and a name could only move it past a `@forward`. A bare name, a class and a custom property do not say which file they come from |
-| a relative address in a custom property | an edge would need every `var()` of the repository: three kinds of keys, and a consumer that reads every stylesheet before it answers for one. A consumer that reads only a part of them would get a wrong edge. The 14 projects of the research hold about 100 such addresses, 86 of them in pdf.js |
+| a relative address in a custom property | an edge would need every `var()` of the repository: three kinds of keys, and a consumer that reads every stylesheet before it answers for one. A consumer that reads only a part of them would get a wrong edge. 14 public projects hold about 100 such addresses, 86 of them in pdf.js |
 | `.pcss`, `.postcss` and `.sss` | their syntax depends on PostCSS plugins in a configuration Runes does not read, or on indentation, and no such file was measured. They can be targets |
-| load paths in `webpack.config.*` and `next.config.*` | the 15 projects of the research hold 31 webpack and 17 Next.js configurations, and none writes such a path out. GitLab computes its own. A missing name is `unfollowed` |
+| load paths in `webpack.config.*` and `next.config.*` | 15 public projects hold 31 webpack and 17 Next.js configurations, and none writes such a path out. GitLab computes its own. A missing name is `unfollowed` |
 | load paths of Parcel (`.sassrc`), Jekyll, Hugo, esbuild plugins, `SASS_PATH`, `--load-path` in a script and importers written in JavaScript | each is a format of its own for few addresses. Bulma's 71 `sass/…` addresses come from `--load-path=..` in a script of `docs/package.json`, and stay `unfollowed` although Bulma declares `sass`. Gutenberg, Carbon and Nextcloud set paths this way too. A missing name is `unfollowed`, so nothing wrong is said |
-| a keyword or a module reached another way: `@\69mport`, `@us\65`, `sass:meta` forwarded by another file, `meta.apply()` | nobody in the research writes them. They give no use |
+| a keyword or a module reached another way: `@\69mport`, `@us\65`, `sass:meta` forwarded by another file, `meta.apply()` | none of the projects read for this page writes them. They give no use |
 | styles in Astro files, in templates of JavaScript (``css`…` ``) and in `styles` of an Angular component | Runes has no view of the first, and the others are strings of a script |
-| tsconfig `paths` in a Sass load | the research read how Angular does it and did not run it. Such a name is `unfollowed` |
+| tsconfig `paths` in a Sass load | Angular's way of it was read and not run. Such a name is `unfollowed` |
 | `additionalData` and `prependData` | the text belongs to the starting file, which the stylesheet does not name |
 | `styles` in Angular, `style` and `sass` of `package.json` as a use | these are uses of other languages. `styleUrl` of Angular, `<link>` and `style=""` are in [HTML](html.md) |
-| an alias whose key ends in `/` (`'@/'` of Vite) | the alias reader refuses it today, for TypeScript too. Reading it changes TypeScript's edges, so it is a change of its own. Until then such an address is `unfollowed` |
-| `font-palette: --p from "a.css"` (Lightning CSS), `@icss-import` (css-loader) | one tool alone reads each, and nobody in the research writes them |
+| an alias whose key ends in `/` (`'@/'` of Vite) | the alias reader refuses it, for TypeScript too. Such an address is `unfollowed` |
+| `font-palette: --p from "a.css"` (Lightning CSS), `@icss-import` (css-loader) | one tool alone reads each, and none of the projects read for this page writes them |
 | `@config` and `@plugin` through an alias of Vite | only Tailwind's Vite plugin reads it. Such a name counts as a package: `outside` |
 | `@import` that only webpack or Tailwind takes: after a rule, in `@media` | the browser drops it, and the tools disagree |
