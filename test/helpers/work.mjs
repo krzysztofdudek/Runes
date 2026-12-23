@@ -71,6 +71,40 @@ export function withinTreeSteps(node, budget, fn) {
   }
 }
 
+/** Runs the synchronous `fn` and counts the characters its searches read, a regular expression's from where it starts to the end of its match and `indexOf`'s to its find, each to the end of the text when it finds nothing; fails at once past `budget`. A sticky expression that does not match counts one. */
+export function withinTextSteps(budget, fn) {
+  const { exec } = RegExp.prototype;
+  const { indexOf } = String.prototype;
+  let steps = 0;
+  let over = false;
+  const add = (n) => {
+    steps += n;
+    if (steps <= budget) return;
+    over = true;
+    throw new Error(`over ${budget} characters`);
+  };
+  RegExp.prototype.exec = function (text) {
+    const start = this.global || this.sticky ? this.lastIndex : 0;
+    const match = exec.call(this, text);
+    add(match !== null ? match.index + match[0].length - start + 1 : this.sticky ? 1 : text.length - start + 1);
+    return match;
+  };
+  String.prototype.indexOf = function (text, start = 0) {
+    const at = indexOf.call(this, text, start);
+    add((at === -1 ? this.length : at) - start + 1);
+    return at;
+  };
+  try {
+    return { value: fn(), steps };
+  } catch (e) {
+    if (over) assert.fail(`more than ${budget} characters read: the searches do work that grows faster than the text`);
+    throw e;
+  } finally {
+    RegExp.prototype.exec = exec;
+    String.prototype.indexOf = indexOf;
+  }
+}
+
 // How many more times both sizes are read before a ratio over the limit stands. A burst of load during one read can reach it; the square is over it every time.
 const RETRIES = 3;
 const cheaper = (a, b) => (b.ms < a.ms ? b : a);

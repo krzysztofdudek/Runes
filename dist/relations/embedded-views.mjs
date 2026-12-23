@@ -2,33 +2,17 @@ import path from 'node:path';
 const SFC_EXTENSIONS = new Set(['.vue', '.svelte']);
 /** Elements whose content an HTML tokenizer reads as raw text, where a `<!--` is text. */
 const RAW_TEXT_ELEMENTS = new Set(['iframe', 'noembed', 'noframes', 'noscript', 'style', 'textarea', 'title', 'xmp']);
-/** Elements that have no closing tag, so they never hold another element. */
-const VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
 /**
- * The `<script>` elements of a component, and its `<style>` elements, in document order.
- * The markup is read as an HTML tokenizer reads it: a `<!--` starts a comment only in
- * markup text, so inside an attribute value, a raw-text element, a Svelte `{…}` expression
- * or a script body it is text. A comment is skipped whole, and a `<!--` with no `-->`
- * after it is text too. A script is found wherever it stands. A style is one of the
- * component's own only where no element and no Svelte block is open around it, since the
- * compilers of Vue and Svelte take no other for a sheet of the component.
- *
- * `forStyles` reads a style as those compilers do: a self-closing one ends at once, and a
- * `<script>` written inside one is text. The script view reads without it.
+ * The `<script>` elements of a component, in document order. The markup is read as an
+ * HTML tokenizer reads it: a `<!--` starts a comment only in markup text, so inside an
+ * attribute value, a raw-text element, a Svelte `{…}` expression or a script body it is
+ * text. A comment is skipped whole, and a `<!--` with no `-->` after it is text too.
  */
-function scanElements(content, svelte, forStyles = false) {
+function scriptElements(content, svelte) {
     const elements = [];
     const scriptOpen = /<script\b([^>]*)>/iy;
     const scriptClose = /<\/script\s*>/gi;
     const tagName = /[A-Za-z][^\s/>]*/y;
-    const openElements = [];
-    const openCount = new Map();
-    const blockOpen = /\{#(?:if|each|await|key|snippet)\b/y;
-    const blockClose = /\{\/(?:if|each|await|key|snippet)\s*\}/y;
-    let blocks = 0;
-    let written = '';
-    let tagStart = 0;
-    let style;
     let i = 0;
     let inTag = false;
     let quote = '';
@@ -42,17 +26,16 @@ function scanElements(content, svelte, forStyles = false) {
     // An opening tag needs a `>` after it, and its attributes reach to the first one, so none can start after the last `>`; trying one there would read to the end of the component every time.
     const lastClose = content.lastIndexOf('>');
     while (i < content.length) {
-        if (content[i] === '<' && i < lastClose && !(forStyles && style !== undefined)) {
+        if (content[i] === '<' && i < lastClose) {
             scriptOpen.lastIndex = i;
             const open = scriptOpen.exec(content);
             if (open !== null) {
-                const bodyStart = i + open[0].length;
-                scriptClose.lastIndex = bodyStart;
+                const contentStart = i + open[0].length;
+                scriptClose.lastIndex = contentStart;
                 const close = scriptClose.exec(content);
                 if (close === null)
                     break;
-                elements.push({ name: content.slice(i + 1, i + 7), attributes: open[1], startIndex: i, contentStart: bodyStart, contentEnd: close.index });
-                style = undefined;
+                elements.push({ attributes: open[1], startIndex: i, contentStart, contentEnd: close.index });
                 i = close.index + close[0].length;
                 inTag = false;
                 quote = '';
@@ -64,12 +47,8 @@ function scanElements(content, svelte, forStyles = false) {
         }
         const c = content[i];
         if (raw !== '') {
-            if (c === '<' && content.slice(i + 1, i + 2 + raw.length).toLowerCase() === `/${raw}`) {
-                if (style !== undefined && /[\s/>]/.test(content[i + 2 + raw.length] ?? ''))
-                    elements.push({ ...style, contentEnd: i });
-                style = undefined;
+            if (c === '<' && content.slice(i + 1, i + 2 + raw.length).toLowerCase() === `/${raw}`)
                 raw = '';
-            }
             i++;
         }
         else if (depth > 0) {
@@ -106,20 +85,7 @@ function scanElements(content, svelte, forStyles = false) {
             }
             else if (c === '>') {
                 inTag = false;
-                const selfClosing = before === '/';
-                raw = RAW_TEXT_ELEMENTS.has(name) && !(forStyles && selfClosing && written === 'style') ? name : '';
-                if (written === 'style' && openElements.length === 0 && blocks === 0) {
-                    const attributes = content.slice(tagStart + 1 + written.length, i);
-                    const element = { name: written, attributes, startIndex: tagStart, contentStart: i + 1, contentEnd: i + 1 };
-                    if (selfClosing)
-                        elements.push(element);
-                    else
-                        style = element;
-                }
-                if (!selfClosing && raw === '' && !VOID_ELEMENTS.has(written)) {
-                    openElements.push(written);
-                    openCount.set(written, (openCount.get(written) ?? 0) + 1);
-                }
+                raw = RAW_TEXT_ELEMENTS.has(name) ? name : '';
             }
             i++;
         }
@@ -131,28 +97,10 @@ function scanElements(content, svelte, forStyles = false) {
             i = end === -1 ? i + 4 : end + 3;
         }
         else if (svelte && c === '{') {
-            blockOpen.lastIndex = i;
-            blockClose.lastIndex = i;
-            if (blockOpen.test(content))
-                blocks++;
-            else if (blocks > 0 && blockClose.test(content))
-                blocks--;
             depth = 1;
             i++;
         }
         else {
-            if (c === '<' && content[i + 1] === '/') {
-                tagName.lastIndex = i + 2;
-                const closed = tagName.exec(content)?.[0];
-                // A closing tag closes the elements left open inside its own; one that closes nothing is passed over.
-                if (closed !== undefined && (openCount.get(closed) ?? 0) > 0) {
-                    let popped;
-                    do {
-                        popped = openElements.pop();
-                        openCount.set(popped, openCount.get(popped) - 1);
-                    } while (popped !== closed);
-                }
-            }
             tagName.lastIndex = i + 1;
             const tag = c === '<' ? tagName.exec(content) : null;
             if (tag === null) {
@@ -161,9 +109,7 @@ function scanElements(content, svelte, forStyles = false) {
             else {
                 inTag = true;
                 previous = '';
-                written = tag[0];
-                tagStart = i;
-                name = written.toLowerCase();
+                name = tag[0].toLowerCase();
                 i += 1 + tag[0].length;
             }
         }
@@ -180,14 +126,223 @@ function attributesOf(text) {
     }
     return attributes;
 }
+/** Elements that have no closing tag, so they never hold another element. */
+const VOID_ELEMENTS = new Set(['area', 'base', 'br', 'col', 'embed', 'hr', 'img', 'input', 'link', 'meta', 'source', 'track', 'wbr']);
+const REGEX_AFTER = new Set(['', ...'([{,;=:?!&|+-*%<>~^']);
+/** The end of a Svelte expression: the place after the `}` that closes the one opened before `start`, or the end of the text. Strings, templates, comments and regular expressions are read as JavaScript has them. */
+function expressionEnd(content, start) {
+    const open = ['{'];
+    let before = '';
+    // A regular expression that does not end on its line settles it for the rest of that line.
+    let noRegexBefore = 0;
+    let i = start;
+    while (i < content.length) {
+        const c = content[i];
+        if (open[open.length - 1] === '`') {
+            if (c === '\\')
+                i++;
+            else if (c === '`')
+                open.pop();
+            else if (c === '$' && content[i + 1] === '{') {
+                open.push('{');
+                before = '';
+                i++;
+            }
+            i++;
+            continue;
+        }
+        if (c === '}') {
+            open.pop();
+            if (open.length === 0)
+                return i + 1;
+        }
+        else if (c === '{' || c === '`') {
+            open.push(c);
+        }
+        else if (c === '"' || c === "'") {
+            for (i++; i < content.length && content[i] !== c && !/[\r\n]/.test(content[i]); i++)
+                if (content[i] === '\\')
+                    i++;
+        }
+        else if (c === '/' && content[i + 1] === '/') {
+            while (i < content.length && !/[\r\n]/.test(content[i]))
+                i++;
+            continue;
+        }
+        else if (c === '/' && content[i + 1] === '*') {
+            const end = content.indexOf('*/', i + 2);
+            if (end === -1)
+                return content.length;
+            i = end + 2;
+            continue;
+        }
+        else if (c === '/' && i >= noRegexBefore && REGEX_AFTER.has(before)) {
+            let inClass = false;
+            let end = i + 1;
+            while (end < content.length && !/[\r\n]/.test(content[end]) && (inClass || content[end] !== '/')) {
+                if (content[end] === '\\')
+                    end++;
+                else if (content[end] === '[')
+                    inClass = true;
+                else if (content[end] === ']')
+                    inClass = false;
+                end++;
+            }
+            if (content[end] === '/')
+                i = end;
+            else
+                noRegexBefore = end;
+        }
+        if (!/\s/.test(c))
+            before = c;
+        i++;
+    }
+    return content.length;
+}
+/** The end of an element's raw text: where its closing tag starts, or -1. Svelte wants `</style>` as written, Vue takes any case and anything up to the `>`. */
+function rawTextEnd(content, name, start, svelte) {
+    const literal = name.replace(/[^\w-]/g, '\\$&');
+    const close = svelte ? new RegExp(`</${literal}\\s*>`, 'g') : new RegExp(`</${literal}[\\s>]`, 'gi');
+    close.lastIndex = start;
+    return close.exec(content)?.index ?? -1;
+}
+/**
+ * The `<script>` elements of a component and its own `<style>` elements, read as the
+ * compilers of Vue and Svelte read them. A style is the component's own only where no
+ * element and no Svelte block is open around it. Text in a comment, an expression, an
+ * attribute or a raw-text element is no element, and in Vue every element at the top
+ * level but an HTML `<template>` is raw text. `sfcScriptView` does not ask here: its
+ * answers are a promise, and it takes a `<script` in some of those places too.
+ */
+function componentElements(content, svelte) {
+    const elements = [];
+    const next = svelte ? /[<{]/g : /<|\{\{/g;
+    const tagName = /[A-Za-z][^\s/>]*/y;
+    const blockOpen = /\{\s*#(?:if|each|await|key|snippet)\b/y;
+    const blockClose = /\{\s*\/(?:if|each|await|key|snippet)\s*\}/y;
+    const openElements = [];
+    const openCount = new Map();
+    let blocks = 0;
+    // A search that finds no end settles it for the rest of the component.
+    let noCommentEnd = false;
+    let noInterpolationEnd = false;
+    let i = 0;
+    for (;;) {
+        next.lastIndex = i;
+        const found = next.exec(content);
+        if (found === null)
+            return elements;
+        i = found.index;
+        if (found[0] === '{{') {
+            const end = noInterpolationEnd ? -1 : content.indexOf('}}', i + 2);
+            noInterpolationEnd = end === -1;
+            i = end === -1 ? i + 2 : end + 2;
+            continue;
+        }
+        if (found[0] === '{') {
+            blockClose.lastIndex = i;
+            if (blockClose.test(content)) {
+                if (blocks > 0)
+                    blocks--;
+                i = blockClose.lastIndex;
+                continue;
+            }
+            blockOpen.lastIndex = i;
+            const block = blockOpen.test(content);
+            if (block)
+                blocks++;
+            i = expressionEnd(content, block ? blockOpen.lastIndex : i + 1);
+            continue;
+        }
+        if (content.startsWith('<!--', i)) {
+            // `<!-->` and `<!--->` end the comment at once, as HTML reads them.
+            const end = noCommentEnd ? -1 : content.indexOf('-->', i + 2);
+            noCommentEnd = end === -1;
+            i = end === -1 ? i + 4 : end + 3;
+            continue;
+        }
+        if (content[i + 1] === '/') {
+            tagName.lastIndex = i + 2;
+            const closed = tagName.exec(content)?.[0];
+            // A closing tag closes the elements left open inside its own; one that closes nothing is passed over.
+            if (closed !== undefined && (openCount.get(closed) ?? 0) > 0) {
+                let popped;
+                do {
+                    popped = openElements.pop();
+                    openCount.set(popped, openCount.get(popped) - 1);
+                } while (popped !== closed);
+            }
+            i += 2;
+            continue;
+        }
+        tagName.lastIndex = i + 1;
+        const name = tagName.exec(content)?.[0];
+        if (name === undefined) {
+            i++;
+            continue;
+        }
+        const startIndex = i;
+        const attributesStart = i + 1 + name.length;
+        let quote = '';
+        let before = '';
+        let unquoted = false;
+        for (i = attributesStart; i < content.length && (quote !== '' || content[i] !== '>'); i++) {
+            const c = content[i];
+            if (svelte && c === '{') {
+                i = expressionEnd(content, i + 1) - 1;
+                before = '}';
+            }
+            else if (quote !== '') {
+                if (c === quote)
+                    quote = '';
+            }
+            else if (/\s/.test(c)) {
+                unquoted = false;
+            }
+            else {
+                if (before === '=' && !unquoted) {
+                    if (c === '"' || c === "'")
+                        quote = c;
+                    else
+                        unquoted = true;
+                }
+                before = c;
+            }
+        }
+        if (i >= content.length)
+            return elements;
+        // In Vue, as in HTML, a `/` at the end of a value without quotes belongs to the value.
+        const selfClosing = before === '/' && (svelte || !unquoted);
+        const attributes = content.slice(attributesStart, i);
+        const contentStart = i + 1;
+        let contentEnd = contentStart;
+        i = contentStart;
+        const topLevel = openElements.length === 0 && blocks === 0;
+        if (!selfClosing) {
+            const block = !svelte && topLevel && (name !== 'template' || !['', 'html'].includes(attributesOf(attributes).get('lang') ?? ''));
+            if (block || name === 'script' || name === 'style' || name === 'textarea' || (!svelte && name === 'title')) {
+                contentEnd = rawTextEnd(content, name, contentStart, svelte);
+                if (contentEnd === -1)
+                    return elements;
+                i = contentEnd + 2 + name.length;
+            }
+            else if (!VOID_ELEMENTS.has(name)) {
+                openElements.push(name);
+                openCount.set(name, (openCount.get(name) ?? 0) + 1);
+            }
+        }
+        if (name === 'script' || (name === 'style' && topLevel))
+            elements.push({ name, attributes: attributesOf(attributes), startIndex, contentStart, contentEnd });
+    }
+}
 /** The `<script>` and `<style>` elements of a text, in its order. Of a component only; the reading of a page is not built yet. `svelte` reads `{…}` as a Svelte expression. */
 export function findElements(content, kind, svelte = false) {
-    if (kind !== 'component')
-        return [];
-    return scanElements(content, svelte, true).map((e) => ({ ...e, attributes: attributesOf(e.attributes) }));
+    return kind === 'component' ? componentElements(content, svelte) : [];
 }
 const SRC_ATTRIBUTE = /(?<=\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
 const SRC_RELATIVE = /^\.\.?\/[^"'\\\r\n]*$/;
+// The tools add no ending to the `src` of a style and look in no folder for it, as they do for an `@import`.
+const STYLE_ENDING = /\.(?:css|scss|sass|less|styl|stylus|pcss|postcss|sss)(?:[?#]|$)/i;
 // An LF, or a CR that no LF follows: the end of a line, as an editor shows it.
 const LINE_END = /\n|\r(?!\n)/;
 /**
@@ -239,7 +394,7 @@ function styleViews(filePath, content, svelte) {
             views.push({ language, parsePath: `${filePath}.${language}`, content: written(blanked, element.contentStart, content.slice(element.contentStart, element.contentEnd)) });
             continue;
         }
-        const injected = overTag(element, content, '@import', src);
+        const injected = STYLE_ENDING.test(src) ? overTag(element, content, '@import', src) : undefined;
         if (injected === undefined)
             continue;
         blanked ??= blank(content);
@@ -269,7 +424,7 @@ export function embeddedViews(filePath, content) {
 export function sfcScriptView(filePath, content) {
     if (!SFC_EXTENSIONS.has(path.posix.extname(filePath).toLowerCase()))
         return null;
-    const elements = scanElements(content, path.posix.extname(filePath).toLowerCase() === '.svelte').filter((e) => e.name.toLowerCase() === 'script');
+    const elements = scriptElements(content, path.posix.extname(filePath).toLowerCase() === '.svelte');
     if (elements.length === 0)
         return null;
     let language = 'javascript';

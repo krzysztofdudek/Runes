@@ -190,9 +190,9 @@ for (const view of embeddedViews('src/Card.vue', text)) {
 
 - A `<style>` with no `lang`, or with `css` or `postcss`, is CSS. `lang="scss"` is SCSS. Any other `lang` gives no view.
 - Each element is a sheet of its own, so an `@import` in the second block does not come after the rules of the first.
-- `<style src="./a.scss">` with nothing inside gives a CSS view that holds `@import "./a.scss";` on the same line: a `src` names its file in full. Only `./` and `../` count, as for a script.
-- A `<style>` in an HTML comment, in the body of a `<script>` or inside the `<template>` of a Vue component gives no view.
-- A style is the component's own only where no element and no Svelte block is open around it, so one in `<svelte:head>`, in a `<div>` or in a custom block of Vue gives no view. Neither does a tag or a `lang` written otherwise than in the lines above (`<Style>`, `lang="SCSS"`), a style nobody closed, a Svelte style with a `type` other than `text/css`, or a `src` beside a `lang` Runes does not read or beside a body.
+- `<style src="./a.scss">` with nothing inside gives a CSS view that holds `@import "./a.scss";` on the same line. A `src` names its file in full. One without the ending of a stylesheet (`./a`, a folder) gives no view, because Vite finds no file for it. Only `./` and `../` count, as for a script.
+- A `<style>` in an HTML comment, in the body of a `<script>` or inside the `<template>` of a Vue component gives no view. The components are read as the compilers of Vue and Svelte read them: text in a string of an expression, in an attribute, in a template of another language or in a custom block starts no element and hides no style after it.
+- A style is the component's own only where no element and no Svelte block is open around it, so one in `<svelte:head>`, in a `<div>` or in a custom block of Vue gives no view. Neither does a tag or a `lang` written otherwise than in the lines above (`<Style>`, `lang="SCSS"`), a style nobody closed, a Svelte style with a `type` other than `text/css`, or a `src` beside a `lang` Runes does not read or beside a body. Some tools load a file there all the same: Vue takes the `src` and leaves the body out, and `vitePreprocess` of Svelte loads the imports of a style inside an element.
 
 `sfcScriptView` keeps its name, its answer and its promise. It returns one language, so it could not carry the styles.
 

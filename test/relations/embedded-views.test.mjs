@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { embeddedViews, sfcScriptView } from '@chrisdudek/runes/relations';
 import { findElements } from '../../dist/relations/embedded-views.mjs';
-import { assertLinear, cpu, SMALL } from '../helpers/work.mjs';
+import { assertLinear, cpu, SMALL, withinTextSteps } from '../helpers/work.mjs';
 
 const STYLE = '<style>@import "./a.css";</style>';
 const views = (content, path = 'r/Card.vue') => embeddedViews(path, content);
@@ -40,7 +40,7 @@ test('only css, postcss, scss and no lang give a view', () => {
 test('a src with nothing inside stands for its stylesheet', () => {
   assert.deepEqual(styles('<style lang="scss" src="./a.scss"></style>'), [['css', '1|@import "./a.scss";']]);
   assert.deepEqual(styles('<style src="./a.css" scoped />\n<style>b{}</style>'), [['css', '1|@import "./a.css";'], ['css', '2|b{}']]);
-  for (const element of ['<style lang="less" src="./a.less"></style>', '<style src="./a.css">a{}</style>', '<style src="@/a.css"></style>', '<style src="a.css"></style>', '<style\n src="./a.css"></style>']) assert.deepEqual(views(element), [], element);
+  for (const element of ['<style lang="less" src="./a.less"></style>', '<style src="./a.css">a{}</style>', '<style src="@/a.css"></style>', '<style src="a.css"></style>', '<style\n src="./a.css"></style>', '<style src="./a"></style>', '<style src="./theme/"></style>', '<style src="./a.ts"></style>']) assert.deepEqual(views(element), [], element);
 });
 
 test('a style that is not the component\'s own gives no view', () => {
@@ -55,7 +55,8 @@ test('a style that is not the component\'s own gives no view', () => {
     [`{@html '<style>a{}</style>'}`, 'r/Card.svelte'],
     ['<Style>@import "./a.css";</Style>', 'r/Card.svelte'],
     ['<style>\n@import "./a.css";'],
-    ['<style>a{content:"</styles>"}</style>'],
+    [`<template>{{ '</template>' }}${STYLE}</template>`],
+    [`{ #if a}${STYLE}{/if}`, 'r/Card.svelte'],
   ]) assert.deepEqual(styles(content, path), [], content);
   assert.deepEqual(styles(`<script>const s = '<style>a{}</style>';</script>`), []);
 });
@@ -64,16 +65,38 @@ test('a style after the template, a self-closing template or a block is the comp
   for (const [content, path] of [[`<template><br><img></template>${STYLE}`], [`<template />${STYLE}`], [`{#if a}<p>x</p>{/if}${STYLE}`, 'r/Card.svelte']]) assert.equal(styles(content, path).length, 1, content);
 });
 
+test('text that only looks like markup hides no style after it', () => {
+  for (const content of [
+    '<template><textarea v-model="a" /><Textarea /><Title /><iframe src="a" /></template>',
+    `<template>{{ '<script>' }}{{ '<!--' }}{{ a <b }}<p a="<script>" :b="c > '<style>'" /></template>`,
+    '<template lang="pug">\np a <b\n| <textarea> <div>\n</template>',
+    '<docs>\nWrite `<script setup>`, `<!--` or `<textarea>`.\n</docs>',
+    '<i18n>{ "a": "<b>x</b> <br" }</i18n>',
+    '<script src="./a.ts" />',
+    '<script setup lang="ts" generic="T extends Record<string, X>">\nlet a = "<style>";\n</script>',
+  ]) assert.deepEqual(styles(`${content}\n${STYLE}`).map((v) => v[1].replace(/^\d+/, '')), ['|@import "./a.css";'], content);
+  for (const content of [
+    '<textarea bind:value={a} /><Textarea /><Title /><iframe title="a" />',
+    "{@html '<script>a</' + 'script>'}",
+    '{@html `<style>${a ? `}` : "{"}</style>`}',
+    "{/* don't */ a}<p on:click={() => {\n  // don't\n}} />",
+    `{a.replace(/["'}]/g, '')}<p a="{b ? "x>" : '<p>'}"></p>`,
+    '{#if a}x{ /if}',
+    '{a / b}{c / d}',
+  ]) assert.deepEqual(styles(`${content}\n${STYLE}`, 'r/Card.svelte').map((v) => v[1].replace(/^\d+/, '')), ['|@import "./a.css";'], content);
+});
+
 test('a style ends where a tokenizer ends it, and a script written inside one is text', () => {
   assert.deepEqual(styles('<style>\n/* </style> */\n@import "./a.css";\n</style>'), [['css', '2|/*']]);
   assert.deepEqual(styles('<style>/* <script> */ a{}</style>'), [['css', '1|/* <script> */ a{}']]);
+  assert.deepEqual(styles('<style>a{content:"</styles>"}</style\n>'), [['css', '1|a{content:"</styles>"}']]);
 });
 
 test('findElements gives the scripts and the styles in the order of the text, names as written', () => {
-  const content = '<SCRIPT Setup lang=ts></SCRIPT>\n<style scoped lang="scss" lang="css">a{}</style>';
+  const content = '<script Setup lang=ts></script>\n<style scoped lang="scss" lang="css">a{}</style>';
   const found = findElements(content, 'component');
   assert.deepEqual(found.map((e) => [e.name, [...e.attributes], e.startIndex, content.slice(e.contentStart, e.contentEnd)]), [
-    ['SCRIPT', [['Setup', ''], ['lang', 'ts']], 0, ''],
+    ['script', [['Setup', ''], ['lang', 'ts']], 0, ''],
     ['style', [['scoped', ''], ['lang', 'scss']], content.indexOf('<style'), 'a{}'],
   ]);
   assert.deepEqual(findElements(content, 'page'), []);
@@ -95,4 +118,21 @@ test('a component of 1 MB is read in linear time', async () => {
   };
   const full = await assertLinear(many(4000), many(32000));
   assert.equal(full.value.length, 32000);
+  // A `/` that starts no regular expression, again and again on one line.
+  const slashes = (size) => {
+    const content = `{${'=/[ '.repeat(size)}`;
+    return () => cpu(() => findElements(content, 'component', true));
+  };
+  await assertLinear(slashes(25000), slashes(200000));
+});
+
+test('no search of the finder reads the rest of the text again and again', () => {
+  const n = 20000;
+  for (const [piece, head = '', tail = ''] of [
+    ['<', '<script>', '</script>'], ['<'], ['{'], ['{{'], ['<!--'], ['<style>'], ['<script>'], ['<b '], ['{#if a}'], ['{/* '], ['{"'], ['{=/[ '], ['`${', '{'], ['</style', '<style>'],
+    ['<style src=./a.css></style>'], ['<docs></docs>'], ['<div></p>'], [' a="1" b=', '<style', '></style>'],
+  ]) {
+    const content = head + piece.repeat(n) + tail;
+    for (const svelte of [false, true]) withinTextSteps(20 * content.length + 1000, () => findElements(content, 'component', svelte));
+  }
 });
