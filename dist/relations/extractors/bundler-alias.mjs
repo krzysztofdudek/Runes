@@ -406,7 +406,9 @@ function addKey(root, key, k, exact) {
 }
 /** More unreadable keys than any configuration writes: the table made `byStart` takes a list with more of them for one that matches anything. */
 const MAX_ALIAS_PATTERNS = 64;
-function couldMatch(spec, { start, fold, whole }) {
+function couldMatch(spec, { start, fold, whole, anywhere }) {
+    if (anywhere)
+        return fold ? spec.toLowerCase().includes(start.toLowerCase()) : spec.includes(start);
     const head = spec.slice(0, start.length);
     if (fold ? head.toLowerCase() !== start.toLowerCase() : head !== start)
         return false;
@@ -762,12 +764,13 @@ const UNKNOWN_KEY = { exact: false, replacement: { kind: 'unknown' } };
 const ANY = { start: '', fold: false, whole: false };
 const ANY_KEY = { ...UNKNOWN_KEY, may: [ANY] };
 const unreadKey = (may) => ({ ...UNKNOWN_KEY, may: [may] });
-/** What a regular expression written as a literal could match, by the plain characters after its `^` alone: without them, or with a second branch beside them, anything. */
+/** What a regular expression written as a literal could match, by the plain characters it begins with: after a `^` at the start of the specifier, without one anywhere in it. Without them, or with a second branch beside them, anything. */
 function patternStart(literal) {
     const end = literal.lastIndexOf('/');
     const body = literal.slice(1, end);
     const flags = literal.slice(end + 1);
-    if (body[0] !== '^' || flags.includes('m'))
+    const anchored = body[0] === '^';
+    if (flags.includes('m'))
         return ANY;
     let depth = 0;
     let inClass = false;
@@ -787,7 +790,7 @@ function patternStart(literal) {
             return ANY;
     }
     let start = '';
-    for (let i = 1; i < body.length; i++) {
+    for (let i = anchored ? 1 : 0; i < body.length; i++) {
         let c = body[i];
         if (c === '\\') {
             c = body[++i] ?? '';
@@ -803,7 +806,7 @@ function patternStart(literal) {
         if (next === '+')
             break;
     }
-    return { start, fold: flags.includes('i'), whole: false };
+    return { start, fold: flags.includes('i'), whole: false, anywhere: !anchored };
 }
 /** The entries of an object literal `{ key: value, … }`, in order. */
 function objectEntries(tokens, close, open, env) {

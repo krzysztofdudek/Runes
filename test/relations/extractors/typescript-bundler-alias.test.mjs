@@ -93,6 +93,34 @@ describe('classifyUse — a bare specifier through a bundler alias', () => {
   });
 });
 
+describe('classifyUse — a declaration file reads no bundler alias', () => {
+  const CONFIGS = {
+    vite: ['vite.config.ts', "export default { resolve: { alias: { lib: '/src' } } };"],
+    webpack: ['webpack.config.js', "const path = require('path');\nmodule.exports = { resolve: { alias: { lib: path.resolve(__dirname, 'src') } } };"],
+    babel: ['.babelrc', '{ "plugins": [["module-resolver", { "alias": { "lib": "./src" } }]] }'],
+  };
+  const DECLARATIONS = ['types/a.d.ts', 'types/a.d.mts', 'types/a.d.cts', 'types/a.d.css.ts'];
+
+  it('gives no edge through the alias of Vite, webpack or Babel, and leaves a source file its edge', () => {
+    for (const [tool, [name, text]] of Object.entries(CONFIGS)) {
+      const r = resolverOf({ [name]: text, 'src/index.ts': '', 'types/d.ts': '', 'types/a.md.ts': '', ...Object.fromEntries(DECLARATIONS.map((file) => [file, ''])) });
+      for (const file of DECLARATIONS) expect([tool, file, use(r, 'lib', file)]).toEqual([tool, file, { kind: 'absent', reason: 'outside' }]);
+      for (const file of ['types/d.ts', 'types/a.md.ts']) expect([tool, file, use(r, 'lib', file)]).toEqual([tool, file, { kind: 'resolved', owner: 'src', resolvedFile: 'src/index.ts' }]);
+    }
+  });
+
+  it('keeps the paths of a tsconfig', () => {
+    const r = resolverOf({
+      'tsconfig.json': '{ "compilerOptions": { "paths": { "lib": ["./typed/index"] } } }',
+      'vite.config.ts': CONFIGS.vite[1],
+      'src/index.ts': '',
+      'typed/index.ts': '',
+      'types/a.d.ts': '',
+    });
+    expect(use(r, 'lib', 'types/a.d.ts')).toEqual({ kind: 'resolved', owner: 'typed', resolvedFile: 'typed/index.ts' });
+  });
+});
+
 const read = (text, kind = 'vite', dir = '') => readBundlerAliases(text, kind, dir);
 const one = (value, kind = 'vite', prelude = "import path from 'path';\n") => {
   const lists = read(`${prelude}export default { resolve: { alias: { k: ${value} } } };`, kind);

@@ -99,6 +99,26 @@ describe('HTML: an alias of Vite whose key is a pattern', () => {
     taken(find('/^\\/src/'), '/src/main.js');
     kept(find('/^\\/src/'), './main.js', 'app/main.js');
   });
+  it('takes what holds the plain start of a pattern without ^, and leaves the rest', () => {
+    for (const key of ['/part/', '/part\\//', '/par\\w+/', '/part(\\/.*)?/', '/pa+rt/', '/part[/]/']) {
+      taken(find(key), 'part/a.js', './part/a.js', '/part/a.js', 'part/b.js?x=1');
+      kept(find(key), './main.js', 'app/main.js');
+      kept(find(key), '/src/main.js', 'src/main.js');
+    }
+    for (const key of ['/~@x\\/(.*)/', '/~@ibm\\/plex\\/(.*)/']) kept(find(key), './part/a.js', 'app/part/a.js');
+    taken(find('/~@x\\/(.*)/'), '~@x/a.js', 'part/~@x/a.js');
+    taken(find('/PART/i'), 'part/a.js', 'PART/a.js');
+    kept(find('/PART/'), './part/a.js', 'app/part/a.js');
+    // The server is asked for the address by a path that holds the word.
+    taken(find('/app/'), './main.js');
+  });
+  it('takes a module address written without its ending too', () => {
+    for (const alias of ["{ part: '/lib' }", find('/^part/'), find('/part/')]) {
+      expect([alias, ask(alias, 'part/a', 'page-module')]).toEqual([alias, unfollowed]);
+      expect([alias, ask(alias, './main', 'page-module')]).toEqual([alias, file('app/main.js')]);
+    }
+    expect(ask(find('/part/'), './part/a', 'page-module')).toEqual(unfollowed);
+  });
   it('drops a last character that may be missing, and reads the flag i', () => {
     for (const key of ['/^ab?/', '/^ab*/', '/^ab{0,2}/']) {
       taken(find(key), 'a.js', 'ab.js');
@@ -112,7 +132,7 @@ describe('HTML: an alias of Vite whose key is a pattern', () => {
     taken(find('/^pa rt/'), 'pa%20rt/a.js');
   });
   it('takes every address where no plain start can be told', () => {
-    const any = ['/part/', '/^a|b/', '/^(part)/', '/^.art/', '/^\\w+/', '/^p?art/', "new RegExp('^part')", 'key', '/^part/m'].map(find);
+    const any = ['/part|x/', '/a?b/', '/(part)/', '/part/m', '/^a|b/', '/^(part)/', '/^.art/', '/^\\w+/', '/^p?art/', "new RegExp('^part')", 'key', '/^part/m'].map(find);
     for (const alias of [...any, "{ [key]: '/lib' }", "{ ...shared, part: '/lib' }", 'shared', "[...shared, { find: 'x', replacement: '/lib' }]"]) taken(alias, 'main.js', './main.js', '/src/main.js');
   });
   it('takes what a key that ends in `/` begins', () => {

@@ -76,7 +76,7 @@ export interface TsResolveDeps {
     /** Whether a declaration file of the repository declares the module `specifier` (`declare module 'virtual:x'`, or a pattern such as `'virtual:*'`). */
     declaresModule?(specifier: string): boolean;
     isFile?(repoRelPosix: string): boolean;
-    /** What the bundler configurations of the nearest directory at or above a file that holds any (`vite.config.*`, `webpack.config.*`, `babel.config.*`, `.babelrc`, `.babelrc.json`) make of a bare specifier imported from it: undefined when there is none or no alias of theirs matches; `{ kind: 'unknown' }` when an alias that may match cannot be read, or two of them disagree. */
+    /** What the bundler configurations of the nearest directory at or above a file that holds any (`vite.config.*`, `webpack.config.*`, `babel.config.*`, `.babelrc`, `.babelrc.json`) make of a bare specifier imported from it: undefined for a declaration file, which no bundler reads, when there is none or no alias of theirs matches; `{ kind: 'unknown' }` when an alias that may match cannot be read, or two of them disagree. */
     bundlerAlias?(spec: string, fromFile: string): AliasAnswer | undefined;
     /** Whether a package.json at or above a file declares the package `name` among its dependencies of any kind. */
     declaresDependency?(name: string, fromFile: string): boolean;

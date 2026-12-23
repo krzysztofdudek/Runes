@@ -389,7 +389,7 @@ export function resolvePageAddress(use: PageUse, deps: PageResolveDeps): PageAns
   if (!module || found === undefined || 'file' in found || found.miss !== 'unfollowed' || !builtByVite(use.fromFile, deps)) return found;
   const { segments, folder } = walked(folderOf(use.fromFile), name);
   const file = viteFile(pathOf(segments), folder, site, deps);
-  return file === undefined ? found : { file };
+  return file === undefined ? found : unlessAliased({ file }, name, written, name, use.fromFile, deps);
 }
 
 /** What an address in a style of a page means apart from the rules of stylesheets: from `/` it counts as the page's own, after a `<base href>` a relative one is not followed, and in a page Vite copies all are the browser's. null: the rules of stylesheets hold. */

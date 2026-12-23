@@ -29171,8 +29171,14 @@ Added: edges of `.css` and `.scss` files, and of the `<style>` elements of Vue a
 - `bootstrap` `+` `js/tests/visual/toast.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
 - `bootstrap` `+` `js/tests/visual/tooltip.html:112` `dist/js/bootstrap.bundle.js`: an import in a script of a page
 - `bootstrap` `+` `js/tests/visual/tooltip.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `carbon` `+` `examples/class-prefix/index.html:11` `examples/class-prefix/src/main.jsx`: the src of a script of a page
 - `carbon` `+` `examples/codesandbox-styles/index.html:21` `examples/codesandbox-styles/main.js`: the src of a script of a page
 - `carbon` `+` `examples/codesandbox-styles/index.html:9` `examples/codesandbox-styles/favicon.svg`: an icon or manifest link of a page
+- `carbon` `+` `examples/custom-theme/index.html:11` `examples/custom-theme/src/main.jsx`: the src of a script of a page
+- `carbon` `+` `examples/custom-theme/index.html:5` `examples/custom-theme/src/favicon.svg`: an icon or manifest link of a page
+- `carbon` `+` `examples/id-prefix/index.html:11` `examples/id-prefix/src/main.jsx`: the src of a script of a page
+- `carbon` `+` `examples/v10-token-compat-in-v11/index.html:11` `examples/v10-token-compat-in-v11/src/main.jsx`: the src of a script of a page
+- `carbon` `+` `examples/v10-token-compat-in-v11/index.html:5` `examples/v10-token-compat-in-v11/src/favicon.svg`: an icon or manifest link of a page
 - `carbon` `+` `examples/vite/index.html:11` `examples/vite/src/main.jsx`: the src of a script of a page
 - `carbon` `+` `examples/vite/index.html:5` `examples/vite/src/favicon.svg`: an icon or manifest link of a page
 - `carbon` `+` `packages/grid/examples/preview/index.html:7` `packages/grid/examples/preview/styles.scss`: a stylesheet link of a page
@@ -29271,12 +29277,6 @@ Disagreements of the TypeScript oracle in the two new routine repositories, all 
 - `Leaflet` `typescript:mismatch` `spec/types/plugin.ts:2` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
 - `Leaflet` `typescript:mismatch` `spec/types/plugin.ts:3` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
 - `Leaflet` `typescript:mismatch` `spec/types/plugin.ts:5` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
-- `reveal.js` `typescript:mismatch` `dist/plugin/highlight.d.ts:2` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
-- `reveal.js` `typescript:mismatch` `dist/plugin/markdown.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
-- `reveal.js` `typescript:mismatch` `dist/plugin/math.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
-- `reveal.js` `typescript:mismatch` `dist/plugin/notes.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
-- `reveal.js` `typescript:mismatch` `dist/plugin/search.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
-- `reveal.js` `typescript:mismatch` `dist/plugin/zoom.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
 - `reveal.js` `typescript:false-edge` `react/demo/src/demo-app.tsx:4` `reveal.js/reveal.css` `dist/reveal.css` `unresolved in the repository`: the `exports` of the package name the stylesheet, which the repository holds; TypeScript finds no module in a stylesheet
 - `reveal.js` `typescript:false-edge` `react/demo/src/demo-app.tsx:5` `reveal.js/theme/black.css` `dist/theme/black.css` `unresolved in the repository`: the `exports` of the package name the stylesheet, which the repository holds; TypeScript finds no module in a stylesheet
 - `reveal.js` `typescript:false-edge` `react/demo/src/demo-app.tsx:6` `reveal.js/plugin/highlight/monokai.css` `dist/plugin/highlight/monokai.css` `unresolved in the repository`: the `exports` of the package name the stylesheet, which the repository holds; TypeScript finds no module in a stylesheet
@@ -29300,3 +29300,18 @@ Shell scripts of the projects that were already pinned give their first edges.
 - `shaka-player` `+` `.github/workflows/shaka-bot-commands/main.sh:21` `.github/workflows/shaka-bot-commands/lib.sh`: shell scripts are read (feat/shell-uses, 7965f515)
 - `shaka-player` `+` `.github/workflows/shaka-bot-commands/main.sh:50` `.github/workflows/shaka-bot-commands/command-help.sh`: shell scripts are read (feat/shell-uses, 7965f515)
 - `shaka-player` `+` `.github/workflows/shaka-bot-commands/main.sh:51` `.github/workflows/shaka-bot-commands/command-test.sh`: shell scripts are read (feat/shell-uses, 7965f515)
+
+### A declaration file reads no bundler alias
+
+- `reveal.js` `-` `dist/plugin/highlight.d.ts:2` `js/index.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `+` `dist/plugin/highlight.d.ts:2` `dist/reveal.d.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `-` `dist/plugin/markdown.d.ts:1` `js/index.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `+` `dist/plugin/markdown.d.ts:1` `dist/reveal.d.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `-` `dist/plugin/math.d.ts:1` `js/index.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `+` `dist/plugin/math.d.ts:1` `dist/reveal.d.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `-` `dist/plugin/notes.d.ts:1` `js/index.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `+` `dist/plugin/notes.d.ts:1` `dist/reveal.d.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `-` `dist/plugin/search.d.ts:1` `js/index.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `+` `dist/plugin/search.d.ts:1` `dist/reveal.d.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `-` `dist/plugin/zoom.d.ts:1` `js/index.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does
+- `reveal.js` `+` `dist/plugin/zoom.d.ts:1` `dist/reveal.d.ts`: no bundler reads a declaration file, so the alias of `vite.config.ts` no longer counts for it, and the package's own `exports` give the built types, as TypeScript does

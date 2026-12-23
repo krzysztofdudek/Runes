@@ -259,7 +259,7 @@ export interface TsResolveDeps {
   /** Whether a declaration file of the repository declares the module `specifier` (`declare module 'virtual:x'`, or a pattern such as `'virtual:*'`). */
   declaresModule?(specifier: string): boolean;
   isFile?(repoRelPosix: string): boolean;
-  /** What the bundler configurations of the nearest directory at or above a file that holds any (`vite.config.*`, `webpack.config.*`, `babel.config.*`, `.babelrc`, `.babelrc.json`) make of a bare specifier imported from it: undefined when there is none or no alias of theirs matches; `{ kind: 'unknown' }` when an alias that may match cannot be read, or two of them disagree. */
+  /** What the bundler configurations of the nearest directory at or above a file that holds any (`vite.config.*`, `webpack.config.*`, `babel.config.*`, `.babelrc`, `.babelrc.json`) make of a bare specifier imported from it: undefined for a declaration file, which no bundler reads, when there is none or no alias of theirs matches; `{ kind: 'unknown' }` when an alias that may match cannot be read, or two of them disagree. */
   bundlerAlias?(spec: string, fromFile: string): AliasAnswer | undefined;
   /** Whether a package.json at or above a file declares the package `name` among its dependencies of any kind. */
   declaresDependency?(name: string, fromFile: string): boolean;
@@ -754,6 +754,8 @@ const OUTPUT_SOURCES: Array<{ suffix: string; declaration: boolean; ts: string[]
 const COMPILED_TS = /\.(?:ts|tsx|mts|cts)$/;
 const COMPILED_JS = /\.(?:js|jsx|mjs|cjs)$/;
 const DECLARATION_FILE = /\.d\.[cm]?ts$/;
+// What TypeScript takes for a declaration file beside those: `a.d.css.ts`, the types of a file of another language.
+const ARBITRARY_DECLARATION_FILE = /\.d\.[^/]*\.ts$/;
 
 // A declaration file (`.d.ts`, `.d.mts`, `.d.cts`) is probed right after the sources, the
 // way the compiler probes it: a type-only import of `./types` commonly names one.
@@ -1815,6 +1817,8 @@ export function makeTsResolveDeps(
     return table;
   };
   const bundlerAlias = (spec: string, fromFile: string): AliasAnswer | undefined => {
+    // No bundler reads a declaration file.
+    if (DECLARATION_FILE.test(fromFile) || ARBITRARY_DECLARATION_FILE.test(fromFile)) return undefined;
     for (const dir of ancestors(fromFile)) {
       const table = aliasesAt(dir);
       if (table !== undefined) return table.lookup(spec);
