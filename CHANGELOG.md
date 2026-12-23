@@ -36,7 +36,9 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **New edges from shell scripts.** A graph that passed may show new refusals: a script now depends on the scripts it loads and on the scripts and programs of the project that it runs. Declare those relations, or change the script.
 - **Expect many more uses without a file.** A tool that lists the uses it could not follow sees that list grow a lot, because most runs of a program in a script answer `unfollowed`: `./configure`, a program the script has just built, a file in a temporary folder.
 - **Pass a `FileView` when you read scripts.** To find a path Runes looks at the names of all files of the project. Without a view it reads every folder from the disk, build output included.
-<!-- Swift relations: what somebody must do goes here. -->
+- **New edges from Swift files.** A graph that passed may show new refusals: a `.swift` file now depends on the files whose types and macros it names, and on the modules it imports. Declare those relations, or change the code.
+- **Read what every Swift file declares before you ask for the uses of one.** Swift names types and never files, as C# and Kotlin do. A tool that keeps a list of such languages adds `swift` to it. Without that a consumer gets answers about that file alone.
+- **Check an edge from a class that inherits from a library.** A type nested in the library's class may have the name of one of yours. Runes then names yours. Writing the outer type, `NSView.Style`, avoids it.
 
 ### Added
 
@@ -58,7 +60,12 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - In a Vite project an address of a page that starts with `/` is found in the public folder or the root of the project, and a module script may leave out the ending of its file. Without Vite such an address answers `unfollowed`, because only the server knows where the site starts.
 - `embeddedViews` cuts a page into its scripts, styles and `style` attributes, so their `import`, `@import` and `url()` give edges. An import follows the import map of the page, or Vite's rules in a Vite project. To get these edges, parse each view besides the page and add all the uses up under the path of the page.
 - TypeScript: `templateUrl`, `styleUrl` and `styleUrls` of an Angular or Stencil `@Component` give edges.
-<!-- Swift relations: the entries go here. -->
+- Swift: types, extensions, nested types, aliases, property wrappers, macros, key paths of SwiftUI's environment and imports give edges, within a module and between modules, in the order the compiler looks a name up. [docs/languages/swift.md](docs/languages/swift.md) has the rules and the known limits.
+- Swift modules are read from `Package.swift`, which is never run. Two packages of one repository may hold a module of one name.
+- `onDiagnostic` tells of a target that `Package.swift` computes, as `config-unreadable`, and, with the new code `module-unknown`, of an Xcode, XcodeGen or Tuist project whose files no `Package.swift` puts in a module. In such files imports of the repository's packages are followed, and names two files may share are not.
+- In Swift a use of a function or a variable declared at the top of a file gives no edge, because the compiler picks by the types of the arguments. An `import func` or `import var` of one does.
+- In Swift a type of yours called like a name that a library's type brings, such as a `Body` in a `View` or an `Element` in a `Sequence`, gets no edge there. Write the module before the name, `Kit.Body`.
+- A large Swift project of 9,289 files gave 104,054 edges in 102 seconds with 1.2 GB of memory, on one computer.
 - Shell scripts give edges: `source` and `.`, `load` of bats, ShellCheck's `source=`, `install=` of a `PKGBUILD`, and the scripts and programs of the project that a script runs. [docs/languages/shell.md](docs/languages/shell.md) has the rules and the known limits.
 - A path in a script with an unknown start, `"$ROOT/lib/x.sh"`, gives an edge when exactly one file of the project ends in it. When several do, the use answers `ambiguous` and names them.
 - A bare name in a script, `. common.sh`, takes the file beside the script or at the root of the project, also when files of that name stand elsewhere. When both places hold one, the use answers `ambiguous`.
@@ -74,7 +81,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **Python: a source-root setting that cannot be followed stops the `src/` guess.** Examples are a `package-dir` that renames a directory, Poetry's `to`, a Hatch `sources` rewrite, or a path that leaves the project. Imports that depended on the guess answer `absent`, `unfollowed`.
 - **Rust: a dependency whose path starts at a `base` is not followed**, in `[dependencies]`, `[workspace.dependencies]` or `[patch]`. Its uses answer `absent`, `unfollowed`.
 - **Faster:** reading Java and Kotlin files, and resolving imports in a yarn 2+ workspace, take less processor time. The edges are the same.
-- The npm package is 4.6 MB packed and 43 MB unpacked; 1.2.0 was 3.6 MB and 35 MB.
+- The npm package is 4.7 MB packed and 43 MB unpacked; 1.2.0 was 3.6 MB and 35 MB.
 
 ### Fixed
 

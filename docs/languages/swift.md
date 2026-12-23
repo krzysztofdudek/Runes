@@ -1,50 +1,26 @@
 # Swift
 
-**(not built yet: every part of this page but [The language](#the-language).)** Runes 1.2.0 answers `null` for `.swift` and reads nothing from it.
+Runes reads in Swift files the types, the macros and the modules they name, and gives an edge to the file that declares each. Runes 1.2.0 answered `null` for `.swift` and read nothing from it.
 
 A Swift file names no other file. It names types, and in a working module one file declares each of them. Runes follows those names, in the order the compiler looks them up. Where the source does not say which file a name comes from, Runes gives no edge and says why.
 
-## The language
+This page says what a consumer does to get the edges, which module a file is in, what counts, which file each name leads to, and where the answer can be wrong or missing.
 
-| | Swift |
+## What a consumer does
+
+| To get | Do |
 |---|---|
-| id | `swift` |
-| ending | `.swift` |
-| display name | Swift |
-| grammar file | `tree-sitter-swift.wasm` |
-| comment nodes | `line_comment`, `block_comment` |
-| comment marks | `//`, `/*` |
+| any Swift | ship `swift` with the grammars. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first Swift file until it does** |
+| edges | read what every `.swift` file declares before asking for the uses of one, as for C#, Kotlin and Ruby. A consumer that reads one file alone gets answers about that file alone |
+| the same edges on every machine | pass a `FileView` that lists `Package.swift`, every `.swift` file, and the headers and module maps of C targets. A C target without its headers is a module Runes cannot read, and CodexBar loses 44 of its 5,405 pairs of files that way |
+| the reason for silence in an Xcode project | show `module-unknown` from `onDiagnostic` |
+| to know what a manifest hides | show `config-unreadable` from `onDiagnostic`: a target whose name or path `Package.swift` computes |
 
-`Package.swift` is a Swift file like any other. `.swiftinterface`, `.swift.gyb` and `.stencil` have no language: the first is written by the compiler and the other two are templates.
+A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` and the seventh argument, `within`, on. Without them every Swift use answers `unfollowed` or is read as if it stood at the top of its file.
 
-### The grammar
+`declarations()` gives one key per file, a record of all it states. The records of 3,526 files of firefox-ios take 2.5 MB, those of 8,967 files of apple-browsers 8 MB.
 
-`konomanoasa/tree-sitter-swift` at `70ca9d371a42e999799e8284645a886cde4ab0f0`, with `generate: true`, one patch and `sparseTable: true`.
-
-The patch, `patches/tree-sitter-swift-forms-and-versions.patch`, does three things:
-
-1. It reads six forms the grammar does not know: `@_documentation`, `@_lifetime`, `@_specialize`, `@specialized` and `@abi` with any words in their brackets, a name of one's own in `@available`, and `objectFormat` in `#if`.
-2. It reads a number with a small `e` (`1e-6`) in the head of an `if`, `while`, `guard`, `switch` or `for`.
-3. It reads `#if swift(…)` and `#if compiler(…)` as any other condition. The grammar decides these two by itself, as Swift 6.4.4 would, and gives a branch it turns down as one node of text, `inactive_code`, with no error. A rule would find nothing there, and a project in Swift 5 mode would be shown the wrong branch.
-
-What this costs: a branch written for a Swift this grammar does not know shows an `ERROR`. That is the truth about it, and it is seen. In 22 projects it is three files more, against 300 hidden branches that now read, 209 of them in swift-collections with 16,523 lines. And `@available(iOS, *)`, which the compiler refuses, reads without an error, because a name of one's own may stand there. The other 292 of the author's 294 cases pass; the two that do not are these two.
-
-**What the tree does not say.** Swift lets a project define operators and their precedence, so an expression with several operators is a flat list of operands and operators. Some sound forms still give an error, and a file with one is a damaged file, below:
-
-- `yield` alone in `mutate { &b }`;
-- `nonisolated(nonsending) @escaping` and `sending @escaping`;
-- `#available(_name, *)`;
-- an attribute before a `get` that has no body;
-- ``@available(`swift` 1.0)``, which also loses the declaration under it;
-- `#if` inside a branch of an `if` or a `switch` used as a value. After it the later members of a type read as declarations at the top of the file (one file of swift-testing, `ABI.EncodedIssue.swift`), which is why nothing a damaged file declares after its first error is taken for certain.
-
-**Long nested text.** Thousands of `(` one inside another, or of `/*` nobody closed, take the parser more than five seconds from 16 KB on. No file of the samples holds either. A consumer that reads files it does not know passes `progressCallback` with a budget, as for any grammar.
-
-### A smaller table
-
-As generated, the grammar takes 21.4 MB (0.95 MB packed), because 94 cells of 100 in its parse table are empty. tree-sitter has a second, sparse form of the same table and uses it for the smaller states. `sparseTable: true` in a pin's `source` moves every row but the first two there, in `parser.c`, after `generate` and before the build. The trees are the same, node by node, on 1,971 files; the file takes 4.9 MB (0.68 MB packed); parsing takes a fifth longer.
-
-The step is text in and text out, in the build recipe itself. It gives the same bytes on Linux and macOS. On Windows the recipe refuses every source build, this one too. A consumer that installs Runes from npm gets the built file. One that vendors Runes gets the step with `dist/grammars`, and needs what it needs today: the pinned `tree-sitter-cli`, or a filled cache.
+**Cost.** A large project of 9,289 files gave 104,054 edges in 102 seconds with 1.2 GB of memory, on one computer.
 
 ## Modules
 
@@ -94,7 +70,7 @@ A file that only Xcode, XcodeGen, Tuist, Bazel or CocoaPods puts in a module bel
 | `struct`, `class`, `enum`, `actor`, `protocol`, `typealias` in a file | the name |
 | the same, or an `associatedtype`, in a type | under the type |
 | the same in an `extension` | under the extended type, in the file of the extension, for a type of a library too |
-| `func`, `let`, `var` in a file | the name. It hides a type of another module; it gives no edge |
+| `func`, `let`, `var` in a file | the name. It hides a type of another module; a use of it gives no edge. `import func M.f` does, as every import of one declaration |
 | a method, a property, an `enum` case | a member of the type or of the extended type |
 | `macro` | the name, apart from the types |
 
@@ -210,15 +186,20 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 
 ## Known limits
 
-- **A damaged file whose own names are cut.** `struct Ord` for `struct Order` declares `Ord`, and nothing says that `Order` was there. And a brace missing in the first type of a type leaves the first type after it inside that one.
-- **A name through what a type parameter or an associated type must be.** In `extension P where Element: Q` a bare name is not looked up in `Q`, but `Element.Foo` is. Runes leads `Element.Foo` to the file of `Element`. So it does with `Self.Foo` in `extension P where Self == S`, where the compiler reads `Foo` in `S`.
-- **One name as two aliases of protocols.** Where a protocol and one it inherits both have an alias `Foo` and they differ, the compiler refuses the bare `Foo`, and for `Self.Foo` it goes by the names of the protocols. Runes takes the nearer.
-- **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. So it is in an extension of a library's type: in `extension SymbolGraph.Symbol` a bare `Snippet` is the library's `SymbolGraph.Symbol.Snippet`. It takes three things at once: a supertype or an extended type from outside, one name, and a use without a dot. swift-docc has it twice in 22,065 edges, and silence there would take 308 right ones away. Kotlin has the same limit.
-- **How the types of a library inherit from each other.** An alias the repository adds in `extension Sequence` is found in `Sequence` and in the types that name it as a supertype, and not in `extension Collection`. Nor does the source say whether a supertype from outside is a class or a protocol. An alias added to it is taken for a member of a protocol, so in the place of a type a `Mark` at the top of the module comes before it.
-- **An alias beside its type, imported in an `#if`.** A file imports two modules, one with `Lang` and one with `typealias Lang = M.Lang`, and the compiler takes the one imported first. Runes counts the imports of every branch of an `#if`, so where the first stands in a branch the compiler turns down, the edge leads to the other of the two files.
-- **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.
-- **The names a library's type may hide** come from a list and a table ([above](#what-a-type-from-outside-may-hide)). A name of another library's type that is not on the list, a parameter or an associated type, called like a type of the repository gives a wrong edge. A name of the list is `outside` in an extension of any type that is not on the table: in `extension Int` a bare `Body` is the repository's, and gives no edge. And a package may declare a protocol under a name of the table: a file that imports it takes the table's word.
-- **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. A rule "nobody uses this" cannot stand on these edges.
+A wrong edge or a missing one can come from these. None is reported by itself, so each says what to do.
+
+| Limit | What you can do |
+|---|---|
+| **A damaged file whose own names are cut.** `struct Ord` for `struct Order` declares `Ord`, and nothing says that `Order` was there. A brace missing in the first type of a type leaves the first type after it inside that one. | Ask `rootNode.hasError`, and check the edges around a file that has one. |
+| **A name through what a type parameter or an associated type must be.** In `extension P where Element: Q` a bare name is not looked up in `Q`, but the compiler looks `Element.Foo` up there. Runes leads `Element.Foo` to the file of `Element`. So it does with `Self.Foo` in `extension P where Self == S`, where the compiler reads `Foo` in `S`. | Write the type itself, `S.Foo`, or check the edge. |
+| **One name as two aliases of protocols.** Where a protocol and one it inherits both have an alias `Foo` and they differ, the compiler refuses the bare `Foo`, and for `Self.Foo` it goes by the names of the protocols. Runes takes the nearer. | Give the two aliases two names, or check the edge. |
+| **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. So it is in an extension of a library's type: in `extension SymbolGraph.Symbol` a bare `Snippet` is the library's `SymbolGraph.Symbol.Snippet`. It takes three things at once: a supertype or an extended type from outside, one name, and a use without a dot. swift-docc has it twice in 22,065 edges, and silence there would take 308 right ones away. Kotlin has the same limit. | Write the library's type with its outer type, `NSView.Style`. |
+| **How the types of a library inherit from each other.** An alias the repository adds in `extension Sequence` is found in `Sequence` and in the types that name it as a supertype, and not in `extension Collection`. Nor does the source say whether a supertype from outside is a class or a protocol. An alias added to it is taken for a member of a protocol, so in the place of a type a `Mark` at the top of the module comes before it. | Name the alias through the type that declares it, `Sequence.Mark`, or give it a name no other type has. |
+| **An alias beside its type, imported in an `#if`.** A file imports two modules, one with `Lang` and one with `typealias Lang = M.Lang`, and the compiler takes the one imported first. Runes counts the imports of every branch of an `#if`, so where the first stands in a branch the compiler turns down, the edge leads to the other of the two files. | Write the module before the name. |
+| **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`. | Write `SwiftUI.Color` or `Kit.Color`. |
+| **The names a library's type may hide** come from a list and a table ([above](#what-a-type-from-outside-may-hide)). A name of another library's type that is not on the list, a parameter or an associated type, called like a type of the repository gives a wrong edge. A package may declare a protocol under a name of the table: a file that imports it takes the table's word. | Check an edge to a type whose name a library's generic type or protocol may use. |
+| **A type of the repository called like such a name gets no edge there.** A `Body` in a `View`, an `Element` in a `Sequence`, or a name of the list in an extension of a type that is not on the table (`extension Int`): the source does not say whose it is. | Write the module before the name, `Kit.Body`, or declare the relation by hand. |
+| **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. | Do not write a rule "nobody uses this" on these edges. |
 
 ## Left out
 
@@ -240,13 +221,44 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 | resources (`Image("logo")`, `Bundle.module`), bridging headers, storyboards | rules of Xcode and not of the language. Runes knows no Objective-C and no asset catalogue. A class a header of the repository declares is `outside`, though its module gives an edge |
 | a name in a string: `NSClassFromString("App.Order")` | a string says nothing of what it is for |
 
-## What a consumer does
+## The language and its grammar
 
-| To get | Do |
+| | Swift |
 |---|---|
-| any Swift | ship `swift` with the grammars. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first Swift file until it does** |
-| edges | read what every `.swift` file declares before asking for the uses of one, as for C#, Kotlin and Ruby. A consumer that reads one file alone gets answers about that file alone |
-| the same edges on every machine | pass a `FileView` that lists `Package.swift`, every `.swift` file, and the headers and module maps of C targets. A C target without its headers is a module Runes cannot read, and CodexBar loses 44 of its 5,405 pairs of files that way |
-| the reason for silence in an Xcode project | show `module-unknown` from `onDiagnostic` |
+| id | `swift` |
+| ending | `.swift` |
+| display name | Swift |
+| grammar file | `tree-sitter-swift.wasm` |
+| comment nodes | `line_comment`, `block_comment` |
+| comment marks | `//`, `/*` |
 
-`declarations()` gives one key per file, a record of all it states. The records of 3,526 files of firefox-ios take 2.5 MB, those of 8,967 files of apple-browsers 8 MB.
+`Package.swift` is a Swift file like any other. `.swiftinterface`, `.swift.gyb` and `.stencil` have no language: the first is written by the compiler and the other two are templates.
+
+### The grammar
+
+`konomanoasa/tree-sitter-swift` at `70ca9d371a42e999799e8284645a886cde4ab0f0`, with `generate: true`, one patch and `sparseTable: true`.
+
+The patch, `patches/tree-sitter-swift-forms-and-versions.patch`, does three things:
+
+1. It reads six forms the grammar does not know: `@_documentation`, `@_lifetime`, `@_specialize`, `@specialized` and `@abi` with any words in their brackets, a name of one's own in `@available`, and `objectFormat` in `#if`.
+2. It reads a number with a small `e` (`1e-6`) in the head of an `if`, `while`, `guard`, `switch` or `for`.
+3. It reads `#if swift(…)` and `#if compiler(…)` as any other condition. The grammar decides these two by itself, as Swift 6.4.4 would, and gives a branch it turns down as one node of text, `inactive_code`, with no error. A rule would find nothing there, and a project in Swift 5 mode would be shown the wrong branch.
+
+What this costs: a branch written for a Swift this grammar does not know shows an `ERROR`. That is the truth about it, and it is seen. In 22 projects it is three files more, against 300 hidden branches that now read, 209 of them in swift-collections with 16,523 lines. And `@available(iOS, *)`, which the compiler refuses, reads without an error, because a name of one's own may stand there. The other 292 of the author's 294 cases pass; the two that do not are these two.
+
+**What the tree does not say.** Swift lets a project define operators and their precedence, so an expression with several operators is a flat list of operands and operators. Some sound forms still give an error, and a file with one is a damaged file, below:
+
+- `yield` alone in `mutate { &b }`;
+- `nonisolated(nonsending) @escaping` and `sending @escaping`;
+- `#available(_name, *)`;
+- an attribute before a `get` that has no body;
+- ``@available(`swift` 1.0)``, which also loses the declaration under it;
+- `#if` inside a branch of an `if` or a `switch` used as a value. After it the later members of a type read as declarations at the top of the file (one file of swift-testing, `ABI.EncodedIssue.swift`), which is why nothing a damaged file declares after its first error is taken for certain.
+
+**Long nested text.** Thousands of `(` or `#` in a row, and `/*` nobody closed, take the parser long, and four times as long for twice the text. Measured once: 16 KB of `(` took 3 s, 32 KB 11 s and 64 KB 48 s; `/*` took about half of that. No file of the samples holds such text. A consumer that reads files it does not know passes `progressCallback` with a budget, as for any grammar.
+
+### A smaller table
+
+As generated, the grammar takes 21.4 MB (0.95 MB packed), because 94 cells of 100 in its parse table are empty. tree-sitter has a second, sparse form of the same table and uses it for the smaller states. `sparseTable: true` in a pin's `source` moves every row but the first two there, in `parser.c`, after `generate` and before the build. The trees are the same, node by node, on 1,971 files; the file takes 4.9 MB (0.68 MB packed); parsing takes a fifth longer.
+
+The step is text in and text out, in the build recipe itself. It gives the same bytes on Linux and macOS. On Windows the recipe refuses every source build, this one too. A consumer that installs Runes from npm gets the built file. One that vendors Runes gets the step with `dist/grammars`, and needs what it needs today: the pinned `tree-sitter-cli`, or a filled cache.
