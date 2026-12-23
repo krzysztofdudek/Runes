@@ -379,10 +379,12 @@ function putTogether(records, world, passes) {
         const types = [];
         const values = [];
         let { outside, unfollowed } = flags;
-        const strangers = new Set(flags.strangers);
+        let strangers = new Set(flags.strangers);
         let stopped = false;
         const met = new Set();
         const protocols = [];
+        /** The nearest method of a value, named on the type: it is meant only when nothing of the type itself has the name. With what was known when it was met. */
+        let method;
         const visit = (id, aliases = true) => {
             steps++;
             const h = holders.get(id);
@@ -396,10 +398,18 @@ function putTogether(records, world, passes) {
             if (ask.values) {
                 for (const { file: declaredIn, member } of h.values.get(name) ?? []) {
                     steps++;
-                    if (ask.onType && member.kind === 'value' && !member.static)
+                    if (ask.on === 'type' && member.kind === 'value' && !member.static)
+                        continue;
+                    if (ask.on === 'value' && (member.static || member.kind === 'case'))
                         continue;
                     if (!visible(file, declaredIn, member.access, true))
                         continue;
+                    if (ask.on === 'type' && member.kind === 'func' && !member.static) {
+                        method ??= { id, values: [], outside, unfollowed, strangers: [...strangers] };
+                        if (method.id === id)
+                            method.values.push({ file: declaredIn, kind: 'func' });
+                        continue;
+                    }
                     values.push({ file: declaredIn, kind: member.kind });
                     found = true;
                 }
@@ -440,6 +450,12 @@ function putTogether(records, world, passes) {
         walk(roots.map((r) => r.id), true);
         if (types.length === 0 && values.length === 0 && !stopped && (ask.protocols || roots.some((r) => r.protocol)))
             walk(protocols, false);
+        if (method !== undefined && types.length === 0 && values.length === 0) {
+            values.push(...method.values);
+            ({ outside, unfollowed } = method);
+            strangers = new Set(method.strangers);
+            stopped = false;
+        }
         const out = { values: values.sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0)) };
         if (types.length === 1)
             out.type = types[0];
@@ -465,12 +481,12 @@ function putTogether(records, world, passes) {
             answers.set(key, made);
         return made;
     };
-    const member = (type, name, file, ask) => keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}${ask.onType ? 1 : 0}`, name, () => {
+    const member = (type, name, file, ask) => keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}${ask.on ?? ''}`, name, () => {
         const refs = deref(type);
         const roots = [...refs.types.map((t) => ({ id: t.id, protocol: t.kind === 'protocol' })), ...refs.library.map((written) => ({ id: libraryId(written), protocol: false }))];
         return search(roots, name, file, ask, { outside: refs.outside === true, strangers: refs.strangers, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
     });
-    const library = (written, name, file, onType = false) => keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}\0${onType ? 1 : 0}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true, onType }, { outside: false, unfollowed: false }));
+    const library = (written, name, file, on) => keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}\0${on ?? ''}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true, ...(on && { on }) }, { outside: false, unfollowed: false }));
     const paramsOf = (types) => new Set(types.flatMap((t) => t.declared.flatMap((d) => d.declaration.params)));
     const api = {
         unknown,

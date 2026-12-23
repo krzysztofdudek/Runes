@@ -110,7 +110,7 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 |---|---|---|
 | a type in the place of a type: `let o: Order`, `[Order]`, `any P`, `some P`, `class A: B`, `where T: P`, `as? Order`, `is Order`, `throws(E)`, a type argument, that of an extended type too (`extension [Order]`) | `'swift-type'` | the file of the type |
 | a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `#selector(Order.f)` | `'swift-value'` | the file of the type |
-| the same after `\`: `\Order.id` | `'swift-key-path'` | the file of the type |
+| the same after `\`: `\Order.id`, and in `#keyPath(Order.id)` and `#selector(getter: Order.id)` | `'swift-key-path'` | the file of the type |
 | each further name of a dotted one: `Outer.Inner`, `Order.empty` | as the first | the file that declares it: another extension of the type may. A member no file declares is `Order`'s own. `Order.$total`, the projected value of a property wrapper, is asked as `Order.total` |
 | `Self.x`: `Self.empty`, `Self.Row()`, in the place of a type too | as the first | the file that declares `x`, read as if the name of the type around stood there. `Self` alone gives nothing, and `Self.self` is `Self` alone: in an extension the line of the extension leads to the type already |
 | `extension Order` | `'swift-extended'` | the file of the type |
@@ -119,11 +119,14 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 | `#externalMacro(module: "M", type: "T")` | `'swift-declaration'`, written `M.T` | the file of `T` in the module `M` |
 | `import M`, with any attributes and access | `'swift-module'` | the module, when one owner holds all its files. Else `ambiguous`, with the files |
 | `import struct M.T`, any kind, `M.T` or `M::T` | `'swift-declaration'` | the file of the declaration |
-| `@Environment(\.act)`, `.environment(\.act, …)`, `.transformEnvironment(\.act)` | `'swift-environment'` | the file that adds `act` to `EnvironmentValues` |
+| `@Environment(\.act)`, `.environment(\.act, …)`, `.transformEnvironment(\.act)`, and the first name of a longer path, `\.act.x` | `'swift-environment'` | the file that adds `act` to `EnvironmentValues`, SwiftUI's or one the repository declares |
+| `@FocusedValue(\.card)`, `@FocusedBinding(\.card)`, `.focusedValue(\.card, …)`, `.focusedSceneValue(\.card, …)` | `'swift-environment'`, written `FocusedValues.card` | the same for `FocusedValues` |
 
 `M::T` is a dotted name whose first part can only be a module.
 
-**A member named on a type** is one of the type itself: a `static` or `class` member, a case, a type. A property of a value is none, so `Duration.seconds(60)` does not lead to a `var seconds` an extension adds. A method counts, because `Order.save` without a call is the method itself. After `\` a property of a value counts too. Where a type has a method of a value and a protocol of it a `static` one of the same name, Runes takes the type's, and the compiler takes the protocol's for a call.
+**A member named on a type** is one of the type itself: a `static` or `class` member, a case, a type. A property of a value is none, so `Duration.seconds(60)` does not lead to a `var seconds` an extension adds. A method counts, because `Order.save` without a call is the method itself. A `static` member of the same name comes before it, one of a superclass or a protocol too. That is right for a call, and wrong for the method itself with its value in the brackets, `Order.save(order)`.
+
+**After `\`** it is the other way round: a property or a method of a value counts, and a `static` member or a case does not. `\Order.Type.shared` names a member of the type, so it is read as `Order.shared`, a `'swift-value'`. `\Self.self` is `Self` alone.
 
 **Where a dotted name ends.** Its first 32 names are uses. In an expression it ends after the first member with a small letter, because what follows is a member of a value: `Order.shared.count` gives `Order` and `Order.shared`. `[Order].Row` in the place of a type gives `Swift.Array.Row` and `Order`. `import os.log` gives the module `os`. `@Environment(\EnvironmentValues.act)`, with the type written out, gives the dotted name and no `'swift-environment'`.
 
@@ -218,6 +221,9 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 - **An alias beside its type, imported in an `#if`.** A file imports two modules, one with `Lang` and one with `typealias Lang = M.Lang`, and the compiler takes the one imported first. Runes counts the imports of every branch of an `#if`, so where the first stands in a branch the compiler turns down, the edge leads to the other of the two files.
 - **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.
 - **The names a library's type may hide** come from a list and a table ([above](#what-a-type-from-outside-may-hide)). A name of another library's type that is not on the list, a parameter or an associated type, called like a type of the repository gives a wrong edge. A name of the list is `outside` in an extension of any type that is not on the table: in `extension Int` a bare `Body` is the repository's, and gives no edge. And a package may declare a protocol under a name of the table: a file that imports it takes the table's word.
+- **A type of the system the repository declares in one branch of an `#if`.** Where `#if os(Windows)` holds `typealias ssize_t = Int`, a use of `ssize_t` leads there on every system, because both branches count.
+- **The `where` of the extension a member comes from.** `extension P where Self: Q { static func one() }` adds `one` to every type that adopts `P`, also to one that is no `Q`. Where another extension has a `one` for it, the edge may lead to the wrong one of the two when one owner holds both files.
+- **An alias the compiler writes itself for an associated type.** In `struct Player: Identifiable { var id: Int64 }` nothing declares `Player.ID`. Runes leads it to the protocol of the repository that has an `ID`, else to `Player`, and so with `Self.ID`.
 - **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. A rule "nobody uses this" cannot stand on these edges.
 
 ## Left out

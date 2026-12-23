@@ -420,7 +420,7 @@ test('Self.x in a type, an extension, a type in a type, an extension of a protoc
 test('after extension and in the path of the environment', () => {
   const l = lookup([
     [A, record([decl('Order')])],
-    [B, record([], [ext('EnvironmentValues', { members: ['act'] }), ext('SwiftUI.EnvironmentValues', { members: ['tone'] })], { imports: imports('SwiftUI') })],
+    [B, record([], [ext('EnvironmentValues', { members: [{ name: 'act', static: false }] }), ext('SwiftUI.EnvironmentValues', { members: [{ name: 'tone', static: false }] })], { imports: imports('SwiftUI') })],
     [USE, importing('SwiftUI')],
   ]);
   assert.deepEqual(l.resolve('Order', 'swift-extended', USE, ''), files(A));
@@ -1003,6 +1003,47 @@ test('a member named on a type is the type\'s own, or a method; in a key path it
   assert.equal(value(l, 'Duration.seconds'), 'outside');
   assert.deepEqual(value(l, 'Duration.zero'), files(C));
   assert.deepEqual(l.resolve('Duration.seconds', 'swift-key-path', USE, ''), files(C));
+});
+
+// The answers are those of the index of swiftc 6.4.4.
+test('a key path names the member of a value and not the one of the type, nor a case', () => {
+  const l = lookup([
+    [A, record([decl('Order'), decl('Impl', 'struct', { supers: ['Kept'] }), decl('Kept', 'protocol')])],
+    [B, record([], [ext('Order', { members: [{ name: 'both', static: false }, { name: 'made', kind: 'func', static: false }] }), ext('Kept', { members: [{ name: 'mark', static: false }] }), ext('String', { members: [{ name: 'kp', static: false }] })])],
+    [C, record([], [ext('Order', { members: ['both', { name: 'made', kind: 'func' }] }), ext('Impl', { members: ['mark'] }), ext('String', { members: ['kp', 'count'] })])],
+    [USE, record()],
+  ]);
+  const path = (written) => l.resolve(written, 'swift-key-path', USE, '');
+  assert.deepEqual([path('Order.both'), path('Order.made'), path('Impl.mark'), path('String.kp')], [files(B), files(B), files(B), files(B)]);
+  assert.deepEqual([value(l, 'Order.both'), value(l, 'Impl.mark'), value(l, 'String.kp')], [files(C), files(C), files(C)]);
+  // `count` is the library's.
+  assert.equal(path('String.count'), 'outside');
+});
+
+test('a member of the type itself comes before a method of a value, wherever it is inherited from', () => {
+  const l = lookup([
+    [A, record([decl('Impl', 'struct', { supers: ['Kept'] }), decl('Kept', 'protocol'), decl('View', 'class', { supers: ['NSView'] })])],
+    [B, record([], [ext('Impl', { members: [{ name: 'go', kind: 'func', static: false }, { name: 'save', kind: 'func', static: false }, { name: 'both', kind: 'func', static: false }] }), ext('View', { members: [{ name: 'tap', kind: 'func', static: false }] })])],
+    [C, record([], [ext('Kept', { members: [{ name: 'go', kind: 'func' }, { name: 'save', kind: 'func', static: false }, { name: 'far', kind: 'func', static: false }] }), ext('Impl', { members: [{ name: 'both', kind: 'func' }] })])],
+    [USE, record()],
+  ]);
+  assert.deepEqual([value(l, 'Impl.go'), value(l, 'Impl.both')], [files(C), files(C)]);
+  assert.deepEqual([value(l, 'Impl.save'), value(l, 'Impl.far')], [files(B), files(C)]);
+  // What `NSView` may hold does not take the method away: it is the nearer one.
+  assert.deepEqual(value(l, 'View.tap'), files(B));
+});
+
+test('the environment is the one the repository declares, where it declares one the file sees', () => {
+  const l = lookup([
+    [A, record([decl('EnvironmentValues', 'struct', { members: [{ name: 'padding', static: false }] }), decl('FocusedValues')])],
+    [B, record([], [ext('EnvironmentValues', { members: [{ name: 'act', static: false }] }), ext('FocusedValues', { members: [{ name: 'card', static: false }] })])],
+    [USE, record()],
+  ]);
+  const env = (written) => l.resolve(written, 'swift-environment', USE, '');
+  assert.deepEqual([env('padding'), env('act'), env('FocusedValues.card')], [files(A), files(B), files(B)]);
+  const outside = lookup([[B, record([], [ext('FocusedValues', { members: [{ name: 'card', static: false }] })])], [USE, record()]]);
+  assert.deepEqual(outside.resolve('FocusedValues.card', 'swift-environment', USE, ''), files(B));
+  assert.equal(outside.resolve('card', 'swift-environment', USE, ''), 'outside');
 });
 
 test('Self.x takes no member of a value', () => {
