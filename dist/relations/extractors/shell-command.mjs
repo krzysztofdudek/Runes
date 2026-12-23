@@ -197,7 +197,7 @@ function shellScript(args) {
             else
                 return undefined;
         }
-        else if (text.length > 1 && (text.startsWith('-') || text.startsWith('+'))) {
+        else if (text.startsWith('-') || text.startsWith('+')) {
             if (/[cs]/.test(text))
                 return undefined;
             i += 1 + (text.match(/[oO]/g)?.length ?? 0);
