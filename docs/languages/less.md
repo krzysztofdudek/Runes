@@ -214,7 +214,7 @@ Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.
 | an address that Less puts together from strings or functions, as `e("url(a.png)")` or `%()` do | no use. No project read for this page writes it with `e()` | write `url()` |
 | a plugin with a file lookup of its own (`less-plugin-glob`, OpenUI5's `rootPaths`) | it may take any address elsewhere | check an edge of such a project against what the plugin gives |
 | a name of `@value` inside an address | the tools put its value there, and Runes does not | rename the value |
-| a run of thousands of `[;` | the runtime of the parser throws a `RuntimeError`, as PHP can. 9 KB of `[; ` is enough | parse in a process you can start again |
+| a run of thousands of `[;` | the parse rejects with `ERUNTIMEABORTED`, as PHP can. 9 KB of `[; ` is enough | parse in a process you can start again |
 
 ## Left out
 
