@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: every other use, and of the search what an asset address and a Sass load ask beyond the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). In both it reads what CSS Modules and Tailwind write (`composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config`, `@plugin`), and finds the script of the last two. An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
+The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads in both `@import`, `url()`, `src()` and `image-set()`, in a `.scss` file also what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`), and in both what CSS Modules and Tailwind write (`composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config`, `@plugin`), and finds the script of the last two. An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
@@ -33,14 +33,18 @@ The line of a use is the line its address starts on. For `from v` it is the line
 | Written | In | `callForm` |
 |---|---|---|
 | `@import "a.css"`, `@import url(a.css)`, `@import src("a.css")`, with any layer, scope, condition or media after it | CSS; in SCSS the forms Sass leaves in its output | `'style-import'` |
+| in SCSS, `@import "a.css"` or `@import url(a.css)`, the first of a list, `.css` at the end of the address and nothing but spaces before it | SCSS | `'style-import-css'` |
 | `@reference "a.css"` (Tailwind) | both | `'style-import'` |
 | `composes: x from "a.css"`, each `from` of a list | both | `'style-from'` |
 | `@value a from "a.css"`, and `from v` where `@value v: "a.css"` gives the name | both | `'style-from'` |
 | `:import("a.css") { }` | both | `'style-from'` |
 | `var(--x from "a.css")` | both | `'style-from'` |
 | `url(a.png)` in the value of any property, of `@font-face` or of another block | both | `'url'` |
-| `src("a.png")` and a bare string in `image-set()`, in the same places | both | `'url-string'` |
-| the same in a custom property, `--x: url(a.png)`, when the address has no scheme and starts with neither `/` nor `~` | both | `'computed'` |
+| the same right behind a bracket or another character than a space, a comma or a colon: `image-set(url(a.png) 1x)` | SCSS | `'url-nested'` |
+| `url(a.png)` where Sass holds a value beside a property: in a variable, a map, after `@return`, as the default of a parameter, among the arguments of `@include` and `@content`, in `with (…)` and in what `@each` goes through | SCSS | `'url-value'` |
+| the same right behind such a character: `@include m(url(a.png))` | SCSS | `'url-value-nested'` |
+| `src("a.png")` and a bare string in `image-set()`, in the same places; in SCSS also `URL(a.png)`, and a `url()` with a comment, a modifier or an escaped quote in or behind its string | both | `'url-string'` |
+| the same in a custom property, `--x: url(a.png)`, or in the `initial-value` of `@property`, when the address has no scheme and starts with neither `/` nor `~` | both | `'computed'` |
 | `@config "a.js"`, `@plugin "a"` (Tailwind) | both | `'style-tool'` |
 | `@use`, `@forward`, `meta.load-css()`, `meta.load()` | SCSS | `'sass-use'` |
 | `@import "a"`, each item of the list Sass loads itself | SCSS | `'sass-import'` |
@@ -61,6 +65,8 @@ The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dep
 
 - an empty address, `url(#id)`, `?x=1` alone, and `data:` (the content is in the address);
 - `from global`, `composes` without `from`, `@value p: "a.css"` that no `from p` reads, and `compose-with … from`: the tools know `compose-with` for the classes of the sheet alone;
+- an address of `url()` or `@import` that holds a name of `@value` as a whole word (`url(./a.png)` beside `@value a: red`): the tools put the value in its place;
+- in a `.scss` file, a `url()` in `@if`, `@debug`, `@warn` or `@error`, and a plain `@import` inside a rule or a block;
 - an address in a string (`content: "url(a.png)"`), in a selector, in a comment (a source map included), in the condition of `@supports` or `@container`, in `@namespace` and in `@-moz-document`;
 - a broken `url()`: with a space in an address without quotes, a comment in such an address or before a string, `var()`, or a second string. A comment after the string, `url("a.png" /* x */)`, and url modifiers, `integrity("…")`, do no harm;
 - `@source`, `@import … source("…")`, `@tailwind`, `@apply`: a pattern or a name, not a file;
@@ -95,7 +101,7 @@ For `'style-import'` and `'style-from'`. The first step that answers ends the se
 2. **The name.** `?` and `#` end it, except a `#` at the start, which step 6 reads. `%20` is a space. A `%` without two hex digits stays as written. A pattern (`*`) is `unfollowed`, and so is an address with a space at its start or end: a browser and webpack take the space off, postcss-import and esbuild do not.
 3. **Beside the sheet.** `./a.css`, `../a.css` and a bare `a.css` are joined to the sheet's folder: that very file, then the name with `.css` added. A path that climbs out of the repository is `outside`.
    - A bare address whose first name is also a package (`@import "ui"`, `@import "ui/a.css"`, `@reference "ui"`): Tailwind takes the package and the others the file. A package of the repository makes it `ambiguous`, a declared dependency `unfollowed`. When the package of the repository has no stylesheet for the address, Tailwind finds nothing and the file stands. When the package names one that is not there, the answer is `unfollowed`, because a build may write it. `tailwindcss` is always the package. `'style-from'` has no such exception.
-   - A bare address that an alias of step 6 takes to another file: `ambiguous`. Vite and esbuild ask the alias first, webpack and the browser the folder. The same holds for a relative address where an alias has a key such as `./part`.
+   - An alias of step 6 that takes the address too. Vite and webpack ask it for the address as written before they look in the folder, so the alias wins: `part/a.css` with the key `part`, and `./part/a.css` with the key `./part`. In one form they differ: for a bare `@import` webpack asks the folder first. An alias that leads to no file ends the search. Only css-loader still reads a bare name after `from` in the folder. Where both tools are configured, each knows its own aliases alone, and two different files are `ambiguous`. Without either tool, an alias of `paths` that takes a bare address to another file makes it `ambiguous`.
 4. **A folder.** Its `index.css`, or the stylesheet its `package.json` names in `style` or `main`. When two of them are there and differ: `ambiguous`. The same goes for a field `css`, which webpack alone reads, and for `exports` where neither `style` nor `main` is set, which Vite alone reads. A field that names a stylesheet which is not there makes the address `unfollowed`.
 5. **`/a.css` and `~/a.css`.** From the folder of the nearest Vite or webpack configuration at or above the sheet, and where there is none, from the folder of the nearest `package.json`: the file, the file with `.css`, the folder. Only the bundlers read such an address, so in a folder `style` goes before `main`, and `main` before `index.css`.
    - `/a.css`: Vite takes `public/a.css`, then an alias, then its root. webpack takes its root, then an alias. Without a configuration a file in the root and another in `public/` are `ambiguous`, and one in `public/` alone is `unfollowed`, because the project may not be Vite's.
@@ -114,20 +120,23 @@ A `_` is never added to a CSS name. That is Sass's habit.
 - An alias that cannot be read, such as a regular expression, may take an address that Runes finds beside the sheet or in a package.
 - `postcss-import` with a `resolve` of its own may take any address elsewhere. Runes keeps the file beside the sheet and the package.
 - In a package, esbuild reads `main` and never `style`, postcss-import reads no `exports`, and Tailwind takes `index.css` before `main`. Runes follows Vite and webpack.
+- esbuild takes no condition `style` for a `#` import, where Runes does.
 - webpack 5.114 applies the `paths` of a tsconfig by itself in a TypeScript project, before the packages. Runes reads no `paths` beside a webpack configuration.
 
 ## Which file an asset address names
 
 For `'url'` and `'url-string'`. Steps 1 and 2 as above, then:
 
-1. The exact file beside the sheet, with or without `./`. No ending is added and a folder is never a target. A bare address that an alias takes to another file is `ambiguous`: every bundler asks the alias first, and the browser knows none.
+1. The exact file beside the sheet, with or without `./`. No ending is added and a folder is never a target. An alias that takes the address too goes before that file, as in step 3 above.
 2. `/a.png`, `~/a.png`: step 5 above, for the exact file. For `/a.png` webpack asks an alias before its root, as Vite does.
-3. An alias, then a package of the repository: steps 6 and 7 above, for the exact file.
+3. An alias, then a package of the repository: steps 6 and 7 above, for the exact file. The conditions of `exports` are not those of a stylesheet. For a file of a `url()` Vite holds `import`, `browser`, `module`, `default` and the mode of the build, `development` or `production`; webpack with css-loader holds `browser`, `webpack`, `default` and the mode. Neither holds `style`. Each tool of the folder is read in each mode, and without a configuration both tools are. Two different files are `ambiguous`, and a reading that finds no file makes the address `unfollowed`.
 4. Nothing found: `outside` when the first name is a declared dependency, else `unfollowed`.
 
 The target needs no grammar: any file the `FileView` lists can be one.
 
-**A relative address in a custom property** names one file to the browser, which reads it where `var(--x)` stands, and another to the bundlers, which read it where `--x` is set. The answer is `unfollowed`; see "Left out".
+**A relative address in a custom property** names one file to the browser, which reads it where `var(--x)` stands, and another to the bundlers, which read it where `--x` is set. In the `initial-value` of `@property` Chrome counts it from the page, and the bundlers from the sheet. The answer is `unfollowed` for both; see "Left out".
+
+**Known limit.** Where a `;` is missing, as in `top: 0 background: url(a.png)`, a browser drops the whole declaration and the build tools refuse the sheet. Runes still gives the edge to `a.png`.
 
 ## Which file Sass loads
 
@@ -135,12 +144,12 @@ For `'sass-use'` and `'sass-import'`.
 
 1. `sass:math` and the other built-in modules are `outside`. An `@import` with `#{` in its path is `'computed'`: Sass would cut the path at the `#` and load a file the author did not mean.
 2. `\` reads as `/`, `?` and `#` end the path, `%61` is decoded.
-3. **Beside the file that loads,** by the lookup below. A path that climbs out of the repository is `outside`.
-4. **An alias** of Vite or webpack, then the lookup from there. One that cannot be read stops nothing.
-5. **A package of the repository,** one `~` or `pkg:` at the start taken off; `~/a` is no package. With `exports`: the first of the conditions `sass`, `style` and `default` in the order of the file, for the path and its spellings with an ending and a `_`; a path it does not list is `unfollowed`. Without: `sass`, `style`, `main` when it names a stylesheet, then the lookup of `index`; for a path, the lookup in the package's folder.
-6. **The load paths** below, in their order. Sass tries them for `./a` and `../a` too.
-7. **`/a`:** from the folder of the nearest Vite or webpack configuration at or above the file. Without one Sass means the root of the disk: `outside`.
-8. **Nothing found.** `outside` for a declared dependency, for a name after `~` or `pkg:` and for an address with any other scheme (`http:`, Hugo's `hugo:`). `unfollowed` for everything else: a path, `~/a`, and a bare name no `package.json` declares.
+3. **Beside the file that loads,** by the lookup below. A path that climbs out of the repository is `outside`. Where Sass finds nothing there, a configured Vite or webpack may still take a sheet, as the one the `package.json` of a folder names. When every configured tool takes the same one, that is the answer. Otherwise it is `unfollowed`. webpack asks an alias before it looks for such a sheet.
+4. **An alias** of Vite or webpack, then the lookup from there. One that cannot be read stops nothing. One that leads to no file does not end the search: both tools go on to the load paths, past the packages of that name. Neither tool takes a relative address of Sass through an alias, not even with a key such as `./part`. webpack reads `~/a` from the folder of its configuration first, and through an alias only when nothing is there. Vite knows only the alias, so with both tools a file in that folder makes it `unfollowed`. For any other address each of two configured tools goes by its own aliases alone: where they lead it to two files, as when one of them has the alias and the other takes a package of that name, it is `ambiguous`, and a tool that finds nothing does not contradict the other.
+5. **A package of the repository,** one `~` or `pkg:` at the start taken off; `~/a` is no package. With `exports`: the first of the conditions `sass`, `style` and `default` in the order of the file, for the path and its spellings with a `_` and an ending; a path it does not list is `unfollowed`, because Vite stops there and webpack goes on. The build tools add the conditions of their mode (`import`, `production`, `development` and the like): where one of them leads to another stylesheet, `ambiguous`. Without `exports`: `sass`, `style`, `main` when it names a stylesheet, then the lookup of `index`; for a path, the lookup in the package's folder. A field that names a sheet which is not there, or one without its ending, is `unfollowed`. Vite reads no `main`: when it takes the index instead, `ambiguous`. A package that has nothing for the address does not end the search: it goes on to the load paths, and a miss there is `unfollowed`.
+6. **The load paths** below, in their order. Sass tries them for `./a` and `../a` too. It searches them itself, so its own order holds there under every tool, and no `package.json` of a folder counts. A name a `package.json` declares as a dependency from outside the repository is `unfollowed` even when a load path holds it: Vite and webpack take the dependency first, and what it holds is not seen. A dependency that is the compiler itself (`sass`, `sass-embedded`, `node-sass`) holds no sheets and takes nothing.
+7. **`/a`:** from the folder of the nearest Vite or webpack configuration at or above the file. Without one Sass means the root of the disk: `outside`. A Vite configuration that sets `root` or `publicDir` leaves it `unfollowed`, as for CSS.
+8. **Nothing found.** `outside` for a declared dependency other than the compiler, for a name after `~` or `pkg:` and for an address with any other scheme (`http:`, Hugo's `hugo:`). `unfollowed` for everything else: a path, `~/a`, a name the compiler's package shares (`sass/utilities`), a name an alias may take, and a bare name no `package.json` declares.
 
 **The lookup at one place `P`:**
 
@@ -148,9 +157,13 @@ For `'sass-use'` and `'sass-import'`.
 - Otherwise the first of these groups that holds a file: `.sass` and `.scss`, each with and without `_`; `.css` with and without `_`; the same two groups for `P/index`.
 - `@import` asks at `P`, and again at `P/index`, first for the same names with `.import` before the ending. `@use` and `@forward` do not.
 - Two files in one group: `ambiguous`, with both. Sass refuses to compile that.
-- Under a Vite configuration the file must also be the one Vite takes, or the answer is `ambiguous` with both; where Vite finds none, it is `unfollowed`. Vite has an order of its own: `P.scss`, `P.sass`, `P.css`, then `index` in the folder `P` with the same three endings, then `_index` with them, and only then `_P` with them. So `a/_index.scss` beside `_a.scss` leads Vite to the folder and Sass to the partial. `.import` files mean nothing to Vite. In a folder whose `package.json` names a stylesheet in `sass` or `style`, Vite takes that one.
+- Under a Vite configuration the file must also be the one Vite takes, or the answer is `ambiguous` with both; where Vite finds none, it is `unfollowed`. This holds everywhere but on a load path. Vite has an order of its own: `P.scss`, `P.sass`, `P.css`, then `index` in the folder `P` with the same three endings, then `_index` with them, and only then `_P` with them. So `a/_index.scss` beside `_a.scss` leads Vite to the folder and Sass to the partial. `.import` files mean nothing to Vite. In a folder whose `package.json` names a stylesheet in `sass`, `style` or `exports`, Vite takes that one.
+- Under a webpack configuration the same holds for a place that webpack hands to Sass: through an alias, in a package and from the root. Beside the sheet Sass looks first, by its own order. webpack asks for `_P` and then for `P`, each with `.sass`, `.scss` and `.css` and then as a folder: the sheet its `package.json` names in `sass`, `style` or `main`, `_index`, `index`. So `_a.css` goes before `a.scss`. An alias for one whole name gets no `_`.
+- Without a configuration, a package may be built with either tool. The file must be the one that at least one of the two takes.
 
 A `.sass` file can be a target. It is not read: see "Left out".
+
+**An address one tool refuses.** Runes gives an edge for some addresses a configured tool does not compile: `pkg:` under Vite, and under webpack when the file has a `_`; `~` before a name under Vite; a package under Vite whose `main` alone names the sheet; a path of `exports` that matches only with an ending; `sass/a` on a load path under Vite when `sass` is installed. The edge does no harm. That tool takes no other file, so there is none the edge could hide, and the address may be written for another tool of the repository, such as Sass's own importer for `pkg:`.
 
 **Which `@import` Sass leaves to CSS:** `url(…)`, an address that ends in `.css` or starts with `http://`, `https://` or `//`, and an item with anything after its address (`screen`, `layer(x)`, `#{$m}`). Each item of a list is judged by itself. The keyword counts in lower case only: `@USE "a"` and `@Import "a"` load nothing. In a `.css` file every `@import` is plain CSS, also when Sass loads that file.
 
@@ -164,7 +177,7 @@ A `.sass` file can be a target. It is not read: see "Left out".
 | `angular.json`, which may hold comments and a comma after the last entry | `stylePreprocessorOptions.includePaths` in the build options of the project whose `root` holds the sheet, the longest `root` when several do; from the folder of `angular.json` |
 | a folder with a `Gemfile` and `app/assets/stylesheets` | that folder, as Rails gives it to Sass |
 
-The nearest folder at or above the sheet that sets any of them decides. JavaScript is read as text and never run, in the forms the alias reader takes: a string, which counts from the folder of the configuration, `path.resolve(__dirname, '…')`, `path.join(__dirname, '…')` and `fileURLToPath(new URL('…', import.meta.url))`. A list with anything else in it is not read, and a name that finds no file under it is `unfollowed`. Two configurations in one folder that lead to different files: `ambiguous`.
+The nearest folder at or above the sheet that sets any of them decides. JavaScript is read as text and never run, in the forms the alias reader takes: a string, which counts from the folder of the configuration, `path.resolve(__dirname, '…')`, `path.join(__dirname, '…')` and `fileURLToPath(new URL('…', import.meta.url))`. A list with anything else in it is not read, and a name that finds no file under it is `unfollowed`. The same goes for a list the file names a second time, as `dirs.push(…)` does, and for one with `importers` beside it, which Vite asks first. Two configurations in one folder that lead to different files: `ambiguous`.
 
 ### Addresses Sass leaves in its output
 
@@ -172,15 +185,24 @@ The nearest folder at or above the sheet that sets any of them decides. JavaScri
 
 | Form | Vite | Next.js | Angular | webpack without `resolve-url-loader`, Sass alone |
 |---|---|---|---|---|
-| `url()` in a value, a custom property included | the file | the file | the file | the starting sheet |
-| `@import "x.css"`, `@import url(x.css)` | the file | the starting sheet | the file for `url()` only | the starting sheet |
-| `@import url(x.scss)`, `@import "x" screen`, a string in `image-set()` or `src()`, `composes … from`, `@value … from` | the starting sheet | the starting sheet | the file for `url()` only | the starting sheet |
+| `'url'`, a custom property included | the file | the file | the file | the starting sheet |
+| `'url-nested'` | the file | the file | the starting sheet | the starting sheet |
+| `'url-value'` | the file | the place Sass gives the value | the file | the starting sheet |
+| `'url-value-nested'` | the file | the place Sass gives the value | the starting sheet | the starting sheet |
+| `'style-import-css'` | the file | the starting sheet | a string: the starting sheet; `url()`: the build fails | the starting sheet |
+| `'style-import'`, `'style-from'`, `'url-string'` | the starting sheet | the starting sheet | the starting sheet | the starting sheet |
 
-- A file whose name does not start with `_` can be compiled by itself: every form is read from the file. A `<style>` of a component is such a file.
-- In a partial, `url()` in a value is read from the file when the nearest configuration at or above it, among those of Vite, Next.js, Angular and webpack, is one of the first three. Otherwise it is `unfollowed`.
-- In a partial, every other form is `unfollowed`. The two forms of an asset have a `callForm` each for this rule alone.
+Asked of Vite 8.4.5, Next.js 16 with webpack and with Turbopack, Angular 21, and webpack 5.114.2 with sass-loader. Vite and Angular rewrite the text of a sheet before Sass reads it, each by its own search, so a small difference in the text decides. Next.js goes by Sass's source map: `b: a.$x` counts from the variable under webpack and from the use under Turbopack, `b: a.$x no-repeat` and the result of a function count from the use, and an argument of `@include` counts from the mixin. The older builder of Angular (`@angular-devkit/build-angular:browser`) and webpack with `resolve-url-loader` go by the source map too.
 
-**Known limit.** A sheet of another folder may load a file without a `_`. Where the table says "the starting sheet", the tool then reads the address from that other folder. Runes does not look for such a sheet, so the edge is wrong if a file of that name stands in both places. This is accepted: the other way is silence about every image of a project without Vite, Next.js or Angular.
+- **A file whose name does not start with `_`** can be compiled by itself: every form is read from the file. A `<style>` of a component is such a file. One exception: `'url-value'` and `'url-value-nested'` are `unfollowed` under a tool that goes by the source map, because an argument leads it to the folder of the mixin even from the starting sheet.
+- **In a partial**, a form is read from the file when every tool of the nearest folder with a configuration of Vite, Next.js, Angular or webpack reads it so by the table. Otherwise it is `unfollowed`. It is `unfollowed` too for a partial that lies under a load path of Vite, or beside such a list that cannot be read: Sass reads a load path itself, and Vite moves nothing back there.
+- **An address that does not count from a file at all** is answered in a partial as in any other sheet: `/a.png`, `~/a.png`, `~pkg/a.png`, and a bare name that is a package or an alias. Tools ask the folder of the sheet for some bare names first, so a file of that name beside the partial makes it `unfollowed`: one may stand beside the starting sheet too. No tool moves an address with `~`. A bare name that nothing in the repository holds is `unfollowed` there, unless a `package.json` declares it.
+
+**Known limit.** A partial found on a load path may itself load a file outside that folder. Vite moves nothing back there either, and Runes does not see how a partial was reached.
+
+**Known limit.** webpack reads `url(ui/a.png)` in a partial from the folder `ui` beside the starting sheet, where there is one, before the package `ui`. Runes sees only a folder beside the partial.
+
+**Known limit.** A sheet of another folder may load a file without a `_`. Where the table says "the starting sheet", the tool then reads the address from that other folder. Runes does not look for such a sheet, so the edge is wrong if a file of that name stands in both places. This is accepted: the other way is silence about every image of a project without Vite, Next.js or Angular. Seven open projects (Bootstrap, USWDS, Jellyfin, Mastodon, Nextcloud, Gutenberg, Element Plus) hold 1352 files without a `_`. Another folder loads 638 of them, those 638 give 6 such edges, and in none do both places hold the file.
 
 ## Which script Tailwind names
 
@@ -233,7 +255,7 @@ A stylesheet declares no keys, so nothing has to be read before it and a consume
 | a relative address in a custom property | an edge would need every `var()` of the repository: three kinds of keys, and a consumer that reads every stylesheet before it answers for one. A consumer that reads only a part of them would get a wrong edge. The 14 projects of the research hold about 100 such addresses, 86 of them in pdf.js |
 | `.pcss`, `.postcss` and `.sss` | their syntax depends on PostCSS plugins in a configuration Runes does not read, or on indentation, and no such file was measured. They can be targets |
 | load paths in `webpack.config.*` and `next.config.*` | the 15 projects of the research hold 31 webpack and 17 Next.js configurations, and none writes such a path out. GitLab computes its own. A missing name is `unfollowed` |
-| load paths of Parcel (`.sassrc`), Jekyll, Hugo, esbuild plugins, `SASS_PATH`, `--load-path` in a script and importers written in JavaScript | each is a format of its own for few addresses. Bulma's 71 come from `--load-path=..` in a script of `docs/package.json`. Gutenberg, Carbon and Nextcloud set paths this way too. A missing name is `unfollowed`, so nothing wrong is said |
+| load paths of Parcel (`.sassrc`), Jekyll, Hugo, esbuild plugins, `SASS_PATH`, `--load-path` in a script and importers written in JavaScript | each is a format of its own for few addresses. Bulma's 71 `sass/…` addresses come from `--load-path=..` in a script of `docs/package.json`, and stay `unfollowed` although Bulma declares `sass`. Gutenberg, Carbon and Nextcloud set paths this way too. A missing name is `unfollowed`, so nothing wrong is said |
 | a keyword or a module reached another way: `@\69mport`, `@us\65`, `sass:meta` forwarded by another file, `meta.apply()` | nobody in the research writes them. They give no use |
 | styles in Astro files, in templates of JavaScript (``css`…` ``) and in `styles` of an Angular component | Runes has no view of the first, and the others are strings of a script |
 | tsconfig `paths` in a Sass load | the research read how Angular does it and did not run it. Such a name is `unfollowed` |

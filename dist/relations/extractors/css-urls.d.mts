@@ -1,3 +1,3 @@
-import type { DetectedDep, ParsedFile } from './types.mjs';
+import { type DetectedDep, type ParsedFile } from './types.mjs';
 /** The addresses in values. */
-export declare function cssUrlUses(_file: ParsedFile): DetectedDep[];
+export declare function cssUrlUses(file: ParsedFile): DetectedDep[];

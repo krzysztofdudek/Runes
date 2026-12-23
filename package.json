@@ -83,6 +83,7 @@
   },
   "devDependencies": {
     "@types/node": "22.20.4",
+    "@willbooster/tree-sitter-bash": "2.1.9",
     "lawcheck": "0.1.0",
     "tree-sitter-cli": "0.27.2",
     "tree-sitter-go": "0.25.0",

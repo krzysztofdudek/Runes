@@ -301,7 +301,7 @@ function absoluteMatches(specifier, fromFile, ctx) {
         if (dir === ownParent || !namesake)
             probeRoot(dir, modulePath, parentPath, ctx, found);
     }
-    // A file finds its own project and its own package before what a project with a setuptools list or `find` installs from beside a `src/`: several services of one repository may each call their package `src`. Between other projects, a module two of them hold still binds no file.
+    // A file finds its own project and its own package before what another project with a setuptools list or `find` installs: several services of one repository may each call their package `src`. Between other projects, a module two of them hold still binds no file.
     const own = ownParent !== undefined || found.exact.size > 0 || found.parentModules.size > 0;
     if (!stdlibName) {
         // A discovered root that is also an ancestor root adds the same file of the same kind again: the sets keep one.

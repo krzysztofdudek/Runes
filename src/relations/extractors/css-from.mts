@@ -26,6 +26,30 @@ function segments(parts: readonly Node[]): Node[][] {
 
 const isWord = (node: Node | undefined, word: string): boolean => node?.type === 'plain_value' && node.text === word;
 
+/** The names one `@value` rule gives: those it takes from another file, or the one it defines. */
+function namesOf(rule: Node): string[] {
+  const parts = partsOf(rule).slice(1);
+  if (parts.length >= 3 && isWord(parts[parts.length - 2], 'from')) {
+    return segments(parts.slice(0, -2)).flatMap((segment) => {
+      const name = segment[segment.length - 1];
+      const words = name?.type === 'raw_group' ? segments(partsOf(name)).map((part) => part[part.length - 1]) : [name];
+      return words.flatMap((word) => (word === undefined ? [] : [word.text]));
+    });
+  }
+  const name = /^[-\w\u0080-\uffff]+/.exec(parts[0]?.text ?? '')?.[0];
+  return name === undefined ? [] : [name];
+}
+
+/** Every name `@value` gives in a sheet. */
+export function valueNames(file: ParsedFile): ReadonlySet<string> {
+  if (!/@value/i.test(file.content)) return new Set();
+  const rules = file.tree.rootNode.descendantsOfType('at_rule').filter((node) => node.firstChild?.text.toLowerCase() === '@value');
+  return new Set(rules.flatMap(namesOf));
+}
+
+/** Whether a tool puts the value of a name of `@value` into `text`: it replaces a whole word wherever one stands, in a string and in a `url()` too. */
+export const valueNamed = (names: { size: number; has(name: string): boolean }, text: string): boolean => names.size > 0 && (text.match(/\$?[\w-]+/g) ?? []).some((word) => names.has(word));
+
 /**
  * What CSS Modules and Tailwind write: `composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config` and `@plugin`.
  *
@@ -62,7 +86,7 @@ export function cssFromUses(file: ParsedFile): DetectedDep[] {
   };
 
   /** The tool puts the value of a name in place of the name inside a string too, so `"./a.css"` names another file where `@value a` stands. */
-  const rewritten = (node: Node): boolean => definitions.size > 0 && (node.text.match(/\$?[\w-]+/g) ?? []).some((word) => definitions.has(word));
+  const rewritten = (node: Node): boolean => valueNamed(definitions, node.text);
 
   /** The address after a `from`: a string, or what Sass works out. A name is not asked about here. */
   const written = (rest: readonly Node[]): Address | undefined => {
@@ -85,13 +109,10 @@ export function cssFromUses(file: ParsedFile): DetectedDep[] {
         const address = definitions.get(last!.text) ?? written([last!]);
         if (address !== undefined) loads.set(rule.startIndex, [address, last!.type === 'string' ? address.at : from!]);
       }
-      for (const segment of segments(parts.slice(0, -2))) {
-        const name = segment[segment.length - 1];
-        for (const word of name?.type === 'raw_group' ? segments(partsOf(name)).map((s) => s[s.length - 1]) : [name]) if (word !== undefined) definitions.set(word.text, undefined);
-      }
+      for (const name of namesOf(rule)) definitions.set(name, undefined);
       return;
     }
-    const name = /^[-\w\u0080-\uffff]+/.exec(parts[0]?.text ?? '')?.[0];
+    const [name] = namesOf(rule);
     if (name === undefined) return;
     const only = !gone && parts.length === 2 && parts[0]!.text === name ? last! : undefined;
     const address = only?.type !== 'string' ? definitions.get(only?.text ?? '') : rewritten(only) ? undefined : stringAddress(only);

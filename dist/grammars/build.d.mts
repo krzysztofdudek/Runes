@@ -8,7 +8,7 @@ export declare function loadGrammarManifest(): GrammarManifest;
 export interface BuildGrammarsOptions {
     /** Where `<wasmFile>` and its node-types.json are written. Created when missing. */
     outDir: string;
-    /** Language ids to build; every pin when absent. A name the manifest does not pin is an error. */
+    /** Language ids to build; every pin when absent. An id of the language table without a pin of its own name stands for the pin of its grammar file; any other name the manifest does not pin is an error. */
     only?: readonly string[];
     /** The manifest to build; the shipped one when absent. */
     manifest?: GrammarManifest;
@@ -48,7 +48,7 @@ export interface GrammarFileProblem {
     actual?: string;
 }
 /**
- * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes.
+ * Checks grammar files a consumer ships or loads against the manifest: every requested pin's WASM and node-types.json must exist in `dir` with the pinned sha256. Returns the problems; an empty list means the directory holds exactly the pinned bytes. An id in `only` that `buildGrammars` would refuse is an error here too.
  */
 export declare function verifyGrammarFiles(dir: string, options?: {
     only?: readonly string[];

@@ -152,9 +152,13 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
         const use = { specifier, fromFile, language, callForm };
         switch (callForm) {
             case 'style-import':
+            case 'style-import-css':
             case 'style-from':
                 return resolveCssPath(use, styleDeps);
             case 'url':
+            case 'url-nested':
+            case 'url-value':
+            case 'url-value-nested':
             case 'url-string':
                 return resolveCssUrl(use, styleDeps);
             case 'style-tool':
@@ -1256,30 +1260,31 @@ function findPattern(pattern) {
     const source = [...pattern].map((c) => (c === '*' ? '.*' : c === '?' ? '.' : c.replace(/[\\^$.|+(){}\]]/, '\\$&'))).join('');
     return new RegExp(`^${source}$`, 'su');
 }
-/** Whether setuptools, told `install`, puts the file at `belowDir`, a path below the project's directory, in the wheel: a listed module, or a file of an installed package. `isFile` answers for a path below that directory. */
+/** Whether the file at `belowDir`, a path below the project's directory, is installed when setuptools is told `install`: a listed module, or a file of a package that is listed or found, or that lies under one. A plain wheel leaves out the last kind, but an editable install and a wheel with package data hold it. What `exclude` names is not installed, wherever it lies. `isFile` answers for a path below that directory. */
 function setuptoolsInstalls(install, isFile) {
     const { packages = [], modules = [] } = install;
-    let holds;
+    let names;
+    let excludes = () => false;
     if ('namespaces' in packages) {
         const include = (packages.include ?? ['*']).flatMap((pattern) => findPattern(pattern) ?? []);
         const exclude = (packages.exclude ?? []).map(findPattern);
         // An `exclude` pattern nobody reads may leave out anything.
-        const readable = exclude.every((pattern) => pattern !== undefined);
-        holds = (pkg, dirs) => readable &&
-            pkg !== 'ez_setup' &&
-            include.some((pattern) => pattern.test(pkg)) &&
-            !exclude.some((pattern) => pattern.test(pkg)) &&
-            (packages.namespaces || dirs.every((_, i) => isFile(`${dirs.slice(0, i + 1).join('/')}/__init__.py`)));
+        excludes = (pkg) => pkg === 'ez_setup' || exclude.some((pattern) => pattern === undefined || pattern.test(pkg));
+        names = (pkg, dirs) => include.some((pattern) => pattern.test(pkg)) && (packages.namespaces || dirs.every((_, i) => isFile(`${dirs.slice(0, i + 1).join('/')}/__init__.py`)));
     }
     else
-        holds = (pkg) => packages.includes(pkg);
+        names = (pkg) => packages.includes(pkg);
+    const holds = (dirs) => {
+        const pkg = dirs.join('.');
+        return dirs.length > 0 && !excludes(pkg) && (names(pkg, dirs) || holds(dirs.slice(0, -1)));
+    };
     return (belowDir) => {
         const dirs = belowDir.split('/');
         const module = dirs.pop().replace(/\.py$/, '');
         const pkg = dirs.join('.');
         // A listed module brings the `__init__.py` of its own package.
         const listed = (name) => name === [...dirs, module].join('.') || (module === '__init__' && name.slice(0, Math.max(name.lastIndexOf('.'), 0)) === pkg);
-        return (dirs.length > 0 && holds(pkg, dirs)) || modules.some(listed);
+        return holds(dirs) || modules.some(listed);
     };
 }
 export function readPythonManifest(name, text) {
@@ -1810,20 +1815,21 @@ function makePythonProjectRoots(plain, isExcluded) {
                 const guess = isDir(src) ? src : dir;
                 const unfollowed = read.flatMap((m) => (m.unfollowed === undefined ? [] : [m.unfollowed]));
                 const moved = read.flatMap((m) => m.moved ?? []).map((m) => ({ name: m.name, ...(m.root === undefined ? {} : { root: under(m.root) }) }));
-                // Beside a `src/`, what setuptools is told stands in place of the guess: it installs nothing from `src/`, which is then not followed, and what it leaves out of the project's directory serves the project's own files alone. Two things nobody reads may say otherwise. A `setup.py` may map packages into `src/` with `package_dir`, and many do: then the guess stays, a name both directories hold is followed in neither, and one only the project's directory holds is not followed from outside the project. Behind a backend of the project's own nothing is known of what is installed: the same, and the guess too serves the project's own files alone, as a fixture's roots do.
-                const overSrc = configured.length === 0 && unfollowed.length === 0 && guess !== dir && told.length > 0;
+                // With no directory named, what setuptools is told is what it installs from the project's own, so what it leaves out serves the project's own files alone. Beside a `src/`, that stands in place of the guess: it installs nothing from `src/`, which is then not followed. Two things nobody reads may say otherwise. A `setup.py` may map packages into `src/` with `package_dir`, and many do: then the guess stays, a name both directories hold is followed in neither, and one only the project's directory holds is not followed from outside the project. Behind a backend of the project's own nothing is known of what is installed: the same, and the guess too serves the project's own files alone, as a fixture's roots do. Without a `src/` there is no second directory to hold back, and either of the two leaves the project's directory as it is.
+                const listed = configured.length === 0 && unfollowed.length === 0 && told.length > 0;
                 const ownBackend = read.some((m) => m.backend === 'own');
-                if (overSrc && (ownBackend || manifests.some((e) => e.name === 'setup.py'))) {
+                const unreadable = ownBackend || manifests.some((e) => e.name === 'setup.py');
+                const install = Object.assign({}, ...told);
+                const installs = () => setuptoolsInstalls(install, (below) => plain.isFile(rel(below)));
+                if (listed && guess !== dir && unreadable) {
                     const unclear = (plain.list(guess) ?? []).flatMap((e) => {
                         const name = e.kind === 'dir' ? e.name : e.name.endsWith('.py') ? e.name.slice(0, -3) : undefined;
                         return name !== undefined && (isDir(rel(name)) || plain.isFile(rel(`${name}.py`))) ? [name] : [];
                     });
                     found.push({ dir, roots: [guess], fixture: fixture || ownBackend, unclear, unfollowed: { guess, dirs: ownBackend ? [dir, guess] : [dir], names: [] } });
                 }
-                else if (overSrc) {
-                    const install = Object.assign({}, ...told);
-                    const nothing = [install.packages ?? [], install.modules ?? []].every((list) => Array.isArray(list) && list.length === 0);
-                    found.push({ dir, roots: nothing ? [] : [dir], fixture, named: true, unfollowed: { guess, dirs: [guess, dir], names: [] }, installs: setuptoolsInstalls(install, (below) => plain.isFile(rel(below))) });
+                else if (listed && !unreadable) {
+                    found.push({ dir, roots: [dir], fixture, named: true, ...(guess === dir ? {} : { unfollowed: { guess, dirs: [guess, dir], names: [] } }), installs: installs() });
                 }
                 else if (configured.length > 0)
                     found.push({ dir, roots: configured, fixture, named: true, moved });

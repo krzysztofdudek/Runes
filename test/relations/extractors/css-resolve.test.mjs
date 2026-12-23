@@ -38,6 +38,37 @@ describe('an address of composes and @value', () => {
   });
 });
 
+describe('an address of a Sass partial that may count from the sheet that loads it', () => {
+  const partial = (files, texts, specifier, callForm = 'url') => {
+    const view = listedFileView([...files, ...Object.keys(texts)], (path) => texts[path] ?? '');
+    const packages = makeTsResolveDeps(view);
+    return (callForm.startsWith('style-') ? resolveCssPath : (use, deps) => resolveCssAddress(use, deps, fileLookup(view)))({ specifier, fromFile: 'a/_x.scss', language: 'scss', callForm }, { files: view, packages, project: makeStyleProject(view, packages) });
+  };
+  const ui = { 'p/ui/package.json': '{"name":"ui"}', 'package.json': '{"name":"r","dependencies":{"far":"1"}}' };
+  it('is found when it does not count from a file at all', () => {
+    const files = ['p/ui/b.css', 'b.css', 'x/b.css', 'a/b.css'];
+    for (const form of ['url', 'url-string', 'style-import', 'style-from']) {
+      expect(partial(files, ui, '/b.css', form)).toEqual(file('b.css'));
+      expect(partial(files, ui, 'ui/b.css', form)).toEqual(file('p/ui/b.css'));
+      expect(partial(files, ui, '~ui/b.css', form)).toEqual(file('p/ui/b.css'));
+      expect(partial(files, { ...ui, ...webpack({ '@': 'x' }) }, '@/b.css', form)).toEqual(file('x/b.css'));
+    }
+  });
+  it('is not when a file beside the partial says that one may stand beside the other sheet', () => {
+    const files = ['p/ui/b.css', 'a/ui/b.css'];
+    for (const name of ['ui/b.css', '~ui/b.css']) for (const form of ['url-string', 'style-import', 'style-from']) expect(partial(files, ui, name, form)).toEqual(UNFOLLOWED);
+    expect(partial([...files, 'x/b.css'], webpack({ ui: 'x' }), 'ui/b.css')).toEqual(UNFOLLOWED);
+    // Next.js moves a url(), but not one with a ~.
+    expect(partial(files, { ...ui, 'next.config.mjs': '' }, 'ui/b.css')).toEqual(file('a/ui/b.css'));
+    expect(partial(files, { ...ui, 'next.config.mjs': '' }, '~ui/b.css')).toEqual(UNFOLLOWED);
+  });
+  it('is never followed when it is relative, or a name nothing here holds', () => {
+    for (const name of ['./b.css', '../a/b.css', '../../../b.css', 'b.css', 'none/b.css', '~none/b.css']) for (const form of ['url', 'style-import', 'style-from']) expect([name, form, partial(['a/b.css'], ui, name, form)]).toEqual([name, form, UNFOLLOWED]);
+    expect(partial([], { 'package.json': '{"imports":{"#b.css":"./b.css"}}', 'b.css': '' }, '#b.css', 'style-import')).toEqual(UNFOLLOWED);
+    expect(partial([], ui, 'far/b.css', 'style-import')).toEqual(OUTSIDE);
+  });
+});
+
 describe('an address with ~', () => {
   const files = ['src/b.css', 'other/b.css'];
   it('is an alias for it as written to Vite, and the name after it to webpack', () => {
@@ -59,11 +90,39 @@ describe('an address with ~', () => {
 
 describe('an address an alias takes', () => {
   it('names no other file when nothing is at the target', () => {
-    expect(repository(['a/p/b.css', 'src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(file('a/p/b.css'));
+    expect(repository(['a/p/b.css', 'src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(UNFOLLOWED);
     expect(repository(['src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(UNFOLLOWED);
   });
-  it('may be a relative one', () => {
-    expect(repository(['a/p/b.css', 'src/b.css'], vite({ './p': 'src' })).sheet('./p/b.css')).toEqual(split('a/p/b.css', 'src/b.css'));
+  it('goes before a folder beside the sheet, in webpack for all but a bare @import', () => {
+    const files = ['a/p/b.css', 'src/b.css'];
+    for (const [tool, ofImport] of [[vite({ p: 'src' }), 'src/b.css'], [webpack({ p: 'src' }), 'a/p/b.css']]) {
+      const { sheet, image } = repository(files, tool);
+      expect(sheet('p/b.css')).toEqual(file(ofImport));
+      expect(sheet('p/b.css', 'style-from')).toEqual(file('src/b.css'));
+      expect(image('p/b.css')).toEqual(file('src/b.css'));
+      expect(sheet('./p/b.css')).toEqual(file('a/p/b.css'));
+    }
+  });
+  it('may be a relative one, and then goes before the folder in both tools', () => {
+    const keys = { './p': 'src', '../q': 'src' };
+    for (const texts of [vite(keys), webpack(keys), { ...vite(keys), ...webpack(keys) }]) {
+      const { sheet, image } = repository(['a/p/b.css', 'q/b.css', 'src/b.css', 'a/p/c.css'], texts);
+      for (const address of ['./p/b.css', '../q/b.css']) for (const answer of [sheet(address), sheet(address, 'style-from'), image(address)]) expect(answer).toEqual(file('src/b.css'));
+      for (const answer of [sheet('./p/c.css'), sheet('./p/c.css', 'style-from'), image('./p/c.css')]) expect(answer).toEqual(UNFOLLOWED);
+    }
+  });
+  it('with no file at its target ends the search, but for css-loader with a bare name after from', () => {
+    const files = ['a/p/b.css'];
+    expect(repository(files, vite({ p: 'src' })).sheet('p/b.css', 'style-from')).toEqual(UNFOLLOWED);
+    expect(repository(files, webpack({ p: 'src' })).sheet('p/b.css', 'style-from')).toEqual(file('a/p/b.css'));
+    expect(repository(files, webpack({ p: 'src' })).image('p/b.css')).toEqual(UNFOLLOWED);
+  });
+  it('is one of its own tool alone where two are configured', () => {
+    const files = ['a/p/b.css', 'src/b.css', 'other/b.css', 's/b.css'];
+    expect(repository(files, { ...vite({ p: 'src' }), ...webpack() }).image('p/b.css')).toEqual(split('a/p/b.css', 'src/b.css'));
+    expect(repository(files, { ...vite({ p: 'src' }), ...webpack({ p: 'other' }) }).image('p/b.css')).toEqual(split('other/b.css', 'src/b.css'));
+    expect(repository(files, { ...vite({ '/s': 'src' }), ...webpack() }).image('/s/b.css')).toEqual(split('s/b.css', 'src/b.css'));
+    expect(repository(files, { ...vite({ '~s': 'src' }), ...webpack({ s: 'other' }) }).image('~s/b.css')).toEqual(split('other/b.css', 'src/b.css'));
   });
 });
 

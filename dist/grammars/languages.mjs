@@ -1,8 +1,11 @@
 /**
  * The language table: which file extensions a language owns, the grammar file it parses with, and the syntax-node types of its comments. The grammar pins themselves (repository, commit, sha256, how to build) live in grammars/manifest.json; this table only names the file a pin produces. Every `wasmFile` here is pinned in the manifest (a test checks it).
  *
- * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus Swift, CSS, SCSS, HTML, JSON, YAML and TOML. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
+ * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus Swift, CSS, SCSS, HTML, JSON, YAML, TOML, Bash and Zsh. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
  */
+function withAndWithoutDot(names) {
+    return names.flatMap((name) => [name, `.${name}`]);
+}
 // `commentTypes` and `commentDelimiters` were verified by parsing a sample with each grammar; they drive comment scanning (suppression markers, comment-based rules), so a wrong value silently breaks comment handling for that language.
 export const LANGUAGES = {
     typescript: { id: 'typescript', extensions: ['.ts', '.mts', '.cts'], wasmFile: 'tree-sitter-typescript.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['//', '/*'] },
@@ -55,6 +58,21 @@ export const LANGUAGES = {
     scss: { id: 'scss', extensions: ['.scss'], wasmFile: 'tree-sitter-scss.wasm', externalScanner: true, commentTypes: ['block_comment', 'inline_comment'], commentDelimiters: ['/*', '//'] },
     html: { id: 'html', extensions: ['.html', '.htm'], wasmFile: 'tree-sitter-html.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['<!--'] },
     toml: { id: 'toml', extensions: ['.toml'], fileNames: ['Cargo.lock', 'uv.lock', 'poetry.lock', 'pdm.lock', 'Pipfile'], wasmFile: 'tree-sitter-toml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
+    // `bash` stands for sh, dash, ksh and bats too. `zsh` parses with the same grammar and has an id of its own, because the grammar knows less of its syntax.
+    bash: {
+        id: 'bash',
+        extensions: ['.sh', '.bash', '.bats', '.ksh', '.command', '.ebuild', '.eclass'],
+        fileNames: [
+            ...withAndWithoutDot(['bashrc', 'bash_profile', 'bash_login', 'bash_logout', 'bash_aliases', 'bash_functions', 'kshrc', 'xinitrc', 'xsession']),
+            // Never `profile` without its dot: board data (ODB++) and settings files have that name too.
+            '.profile', '.envrc', 'PKGBUILD', 'APKBUILD',
+        ],
+        wasmFile: 'tree-sitter-bash.wasm',
+        externalScanner: true,
+        commentTypes: ['comment'],
+        commentDelimiters: ['#'],
+    },
+    zsh: { id: 'zsh', extensions: ['.zsh', '.zsh-theme'], fileNames: withAndWithoutDot(['zshenv', 'zprofile', 'zshrc', 'zlogin', 'zlogout']), wasmFile: 'tree-sitter-bash.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
 };
 export const EXTENSION_TO_LANGUAGE = Object.fromEntries(Object.values(LANGUAGES).flatMap((def) => def.extensions.map((ext) => [ext, def.id])));
 const FILE_NAME_TO_EXTENSION = new Map(Object.values(LANGUAGES).flatMap((def) => (def.fileNames ?? []).map((name) => [name, def.extensions[0] ?? ''])));
