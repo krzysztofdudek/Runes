@@ -64,6 +64,13 @@ function angularLists(projects, fromFile) {
     return holding.flatMap(({ root, paths }) => (root.replace(/\/$/, '').length === longest && paths !== undefined ? [paths] : []));
 }
 export function makeStyleProject(files, packages, report) {
+    // A Vite configuration says both what the aliases are and where Sass searches.
+    const configurations = new Map();
+    const configurationText = (file) => {
+        if (!configurations.has(file))
+            configurations.set(file, files.read(file));
+        return configurations.get(file);
+    };
     const sources = new Map();
     const sourcesAt = (dir) => {
         let found = sources.get(dir);
@@ -71,7 +78,7 @@ export function makeStyleProject(files, packages, report) {
             return found;
         const vite = TOOL_FILES.flatMap(([name, kind]) => {
             const file = joinRel(dir, name);
-            return kind === 'vite' && files.isFile(file) ? readViteLoadPaths(files.read(file) ?? '', dir) : [];
+            return kind === 'vite' && files.isFile(file) ? readViteLoadPaths(configurationText(file) ?? '', dir) : [];
         });
         const workspace = joinRel(dir, 'angular.json');
         const stylesheets = joinRel(dir, 'app/assets/stylesheets');
@@ -109,7 +116,7 @@ export function makeStyleProject(files, packages, report) {
             if (!files.isFile(file))
                 continue;
             tools.add(kind);
-            const text = files.read(file);
+            const text = configurationText(file);
             const read = text === undefined ? 'unknown' : readBundlerAliases(text, kind, dir);
             if (read === 'unknown')
                 lists.push('unknown');

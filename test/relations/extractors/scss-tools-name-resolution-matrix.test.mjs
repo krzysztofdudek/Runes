@@ -78,4 +78,40 @@ describe('SCSS: packages, load paths and build tools', () => {
   it('scss-dependency-and-load-path-silence', async () => {
     await runCase('scss-dependency-and-load-path-silence');
   });
+  it('scss-exports-hide-subpath-load-path-silence', async () => {
+    await runCase('scss-exports-hide-subpath-load-path-silence');
+  });
+  it('scss-folder-manifest-edge', async () => {
+    await runCase('scss-folder-manifest-edge');
+  });
+  it('scss-folder-manifest-no-tool-silence', async () => {
+    await runCase('scss-folder-manifest-no-tool-silence');
+  });
+  it('scss-load-path-beside-importer-silence', async () => {
+    await runCase('scss-load-path-beside-importer-silence');
+  });
+  it('scss-load-path-css-beside-partial-edge', async () => {
+    await runCase('scss-load-path-css-beside-partial-edge');
+  });
+  it('scss-load-path-import-only-edge', async () => {
+    await runCase('scss-load-path-import-only-edge');
+  });
+  it('scss-package-pattern-partial-edge', async () => {
+    await runCase('scss-package-pattern-partial-edge');
+  });
+  it('scss-package-without-sheet-load-path-edge', async () => {
+    await runCase('scss-package-without-sheet-load-path-edge');
+  });
+  it('scss-vite-package-main-beside-index-silence', async () => {
+    await runCase('scss-vite-package-main-beside-index-silence');
+  });
+  it('scss-webpack-alias-css-partial-silence', async () => {
+    await runCase('scss-webpack-alias-css-partial-silence');
+  });
+  it('scss-webpack-folder-manifest-edge', async () => {
+    await runCase('scss-webpack-folder-manifest-edge');
+  });
+  it('scss-webpack-tilde-slash-root-edge', async () => {
+    await runCase('scss-webpack-tilde-slash-root-edge');
+  });
 });

@@ -99,13 +99,19 @@ function angularLists(projects: LoadPathSources['angular'], fromFile: string): A
 }
 
 export function makeStyleProject(files: FileSource, packages: TsResolveDeps, report?: DiagnosticSink): StyleProject {
+  // A Vite configuration says both what the aliases are and where Sass searches.
+  const configurations = new Map<string, string | undefined>();
+  const configurationText = (file: string): string | undefined => {
+    if (!configurations.has(file)) configurations.set(file, files.read(file));
+    return configurations.get(file);
+  };
   const sources = new Map<string, LoadPathSources>();
   const sourcesAt = (dir: string): LoadPathSources => {
     let found = sources.get(dir);
     if (found !== undefined) return found;
     const vite = TOOL_FILES.flatMap(([name, kind]) => {
       const file = joinRel(dir, name);
-      return kind === 'vite' && files.isFile(file) ? readViteLoadPaths(files.read(file) ?? '', dir) : [];
+      return kind === 'vite' && files.isFile(file) ? readViteLoadPaths(configurationText(file) ?? '', dir) : [];
     });
     const workspace = joinRel(dir, 'angular.json');
     const stylesheets = joinRel(dir, 'app/assets/stylesheets');
@@ -140,7 +146,7 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
       const file = joinRel(dir, name);
       if (!files.isFile(file)) continue;
       tools.add(kind as 'vite' | 'webpack');
-      const text = files.read(file);
+      const text = configurationText(file);
       const read = text === undefined ? 'unknown' : readBundlerAliases(text, kind, dir);
       if (read === 'unknown') lists.push('unknown');
       else lists.push(...read);

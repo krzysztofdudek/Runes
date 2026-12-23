@@ -100,6 +100,21 @@ describe('the folders Sass searches', () => {
       expect(paths([], { 'vite.config.ts': text })).toEqual(['unknown']);
     }
   });
+  it('are unknown where something else may add to the list or go before it', () => {
+    for (const more of ["dirs.unshift('b');\n", 'fill(dirs);\n', 'dirs = more;\n']) expect(paths([], { 'vite.config.ts': vitePaths('dirs', `let dirs = ['a'];\n${more}`) })).toEqual(['unknown']);
+    expect(paths([], { 'vite.config.ts': vitePaths('dirs', "const dirs = ['a'].concat(more);\n") })).toEqual(['unknown']);
+    expect(paths([], { 'vite.config.ts': vitePaths('dirs.reverse()', "const dirs = ['a', 'b'];\n") })).toEqual(['unknown']);
+    for (const importer of ['importers: [mine]', 'importers', 'importer: mine']) {
+      expect(paths([], { 'vite.config.ts': `export default { css: { preprocessorOptions: { scss: { loadPaths: ['a'], ${importer} } } } };` })).toEqual(['unknown']);
+    }
+  });
+  it('are read from a configuration that is asked for its text once', () => {
+    const asked = [];
+    const view = listedFileView(['vite.config.ts'], (file) => (asked.push(file), vitePaths("['a']")));
+    const made = makeStyleProject(view, makeTsResolveDeps(view));
+    for (const from of ['a.scss', 'b/c.scss', 'b/d/e.scss']) expect([made.settingsFor(from).loadPaths, made.settingsFor(from).bundler.dir]).toEqual([[['a']], '']);
+    expect(asked).toEqual(['vite.config.ts']);
+  });
   it('are those of the project of angular.json that holds the sheet, the longest root first', () => {
     const options = (dir) => ({ build: { options: { stylePreprocessorOptions: { includePaths: [dir] } } } });
     const text = `// a comment\n${JSON.stringify({ projects: { a: { root: '', architect: options('all') }, b: { root: 'libs/b', targets: options('libs/b/styles') } } }).replace(/}$/, ',}')}`;

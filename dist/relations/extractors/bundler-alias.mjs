@@ -158,7 +158,7 @@ export function readBundlerAliases(text, kind, configDir) {
             lists.push([UNKNOWN_KEY]);
     return lists;
 }
-/** The `css.preprocessorOptions.scss.loadPaths` of a Vite configuration, as repository folders: one list for each place that writes it, `'unknown'` where the list or the way to it is not written out, or an entry climbs out of the repository. Empty: the file writes none. */
+/** The `css.preprocessorOptions.scss.loadPaths` of a Vite configuration, as repository folders: one list for each place that writes it, `'unknown'` where the list or the way to it is not written out, an entry climbs out of the repository, or an importer stands beside it. Empty: the file writes none. */
 export function readViteLoadPaths(text, configDir) {
     const tokens = tokenize(text);
     if (tokens === undefined)
@@ -195,6 +195,10 @@ export function readViteLoadPaths(text, configDir) {
     const pathOf = (read) => {
         return read.kind === 'path' ? read.path : undefined;
     };
+    const mentions = new Map();
+    for (const tok of tokens)
+        if (tok.t === 'id')
+            mentions.set(tok.v, (mentions.get(tok.v) ?? 0) + 1);
     return written.flatMap((i) => {
         const scss = parent[i];
         const options = scss === -1 ? -1 : parent[scss];
@@ -207,10 +211,19 @@ export function readViteLoadPaths(text, configDir) {
             return [];
         if (!placed || language !== 'scss' || !settled(scss, 'loadPaths') || !settled(options, 'scss') || !settled(css, 'preprocessorOptions') || !settled(config, 'css'))
             return ['unknown'];
+        // An importer of the project's own is asked before the load paths, and may take any name.
+        if (membersOf(tokens, close, scss).some((m) => m.key === 'importers' || m.key === 'importer'))
+            return ['unknown'];
         let at = i + 2;
-        if (tokens[at]?.t === 'id')
-            at = structure.named(structure.objects.get(config), tokens[at].v)?.at ?? at;
-        if (tokens[at]?.v !== '[' || (at === i + 2 && tokens[close[at] + 1]?.v !== ',' && tokens[close[at] + 1]?.v !== '}'))
+        if (tokens[at]?.t === 'id') {
+            const name = tokens[at].v;
+            // A list the file touches anywhere else, as `dirs.push(…)`, may hold more than its declaration shows.
+            const bound = mentions.get(name) === 2 && (tokens[at + 1]?.v === ',' || tokens[at + 1]?.v === '}') ? structure.named(structure.objects.get(config), name) : undefined;
+            if (bound === undefined || tokens[bound.at]?.v !== '[' || !structure.endsDeclaration(close[bound.at] + 1))
+                return ['unknown'];
+            at = bound.at;
+        }
+        else if (tokens[at]?.v !== '[' || (tokens[close[at] + 1]?.v !== ',' && tokens[close[at] + 1]?.v !== '}'))
             return ['unknown'];
         const list = segments(tokens, close, at).map(entry);
         return [list.every((dir) => dir !== undefined) ? list : 'unknown'];

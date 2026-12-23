@@ -1,10 +1,9 @@
 import path from 'node:path';
 import { joinRel } from '../file-view.mjs';
-import { splitPackageSpecifier } from './typescript-resolve.mjs';
-import { resolveStylePackage } from './style-package.mjs';
+import { joinUnder, matchSubpathKey, normalizeExports, splitPackageSpecifier } from './typescript-resolve.mjs';
+import { pickStyleTarget, resolveStylePackage } from './style-package.mjs';
+import { ENDING, partial, viteTakes, webpackTakes, webpackTakesInFolder } from './scss-tools-resolve.mjs';
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
-/** A name that is nothing but `.css` has no ending. */
-const ENDING = /(?<=[^/])\.(?:scss|sass|css)$/;
 const UNFOLLOWED = { miss: 'unfollowed' };
 const OUTSIDE = { miss: 'outside' };
 /** The path of an address as Sass reads it: a URL, so `\` is `/`, a query and a fragment end it, and `%61` is `a`. undefined: an escape that gives no character of a file name. */
@@ -52,11 +51,7 @@ export function lookupSass(files, place, folderOnly, importOnly) {
 }
 /** Packages that are the Sass compiler: they hold no sheets, so their name says nothing about an address. */
 const COMPILERS = new Set(['sass', 'sass-embedded', 'node-sass']);
-const VITE_ENDINGS = ['.scss', '.sass', '.css'];
-const partial = (place) => {
-    const slash = place.lastIndexOf('/') + 1;
-    return `${place.slice(0, slash)}_${place.slice(slash)}`;
-};
+const CONDITIONS = ['sass', 'style', 'default'];
 /** A folder is named by an address that ends in `/`, `.` or `..`. */
 const endsAsFolder = (name) => /(?:^|\/)\.{0,2}$/.test(name);
 /** The place an address names under a folder of the repository. undefined: it climbs out. */
@@ -64,90 +59,144 @@ function placeOf(folder, name) {
     const joined = path.posix.normalize(path.posix.join(folder, name)).replace(/\/$/, '');
     return joined === '..' || joined.startsWith('../') ? undefined : joined === '.' ? '' : joined;
 }
+const uses = ({ settings }, tool) => settings.bundler?.tools.includes(tool) === true;
+/** One answer from the file Sass takes and those the tools take. `known`: whether the tools are those of a configuration, or only the two a package may be built with, of which one that takes Sass's file is enough. */
+function agreed(sass, taken, known) {
+    if (taken.every((file) => file === sass) || (!known && sass !== undefined && (taken.includes(sass) || taken.every((file) => file === undefined))))
+        return sass === undefined ? undefined : { file: sass };
+    const files = new Set(sass === undefined ? taken : [sass, ...taken]);
+    if (files.has(null) || files.has(undefined))
+        return UNFOLLOWED;
+    const [file, ...others] = [...files];
+    return others.length === 0 ? { file: file } : { miss: { split: [file, ...others].sort() } };
+}
 /**
- * The file Vite takes at a place, by an order of its own: the name with each ending, then the folder (the sheet its `package.json` names, `index`, `_index`), and only then the partial. `.import` files mean nothing to it. null: the folder names a sheet that is not there.
+ * What stands beside the sheet: Sass's file, which under Vite must also be the one Vite takes. webpack leaves the place to Sass, and is asked only where Sass finds nothing.
  */
-function viteTakes(deps, place, folderOnly) {
-    const there = (candidates) => candidates.find((file) => deps.files.isFile(file));
-    if (ENDING.test(place))
-        return there([place, partial(place)]);
-    const own = folderOnly || place === '' ? [] : VITE_ENDINGS.map((ending) => `${place}${ending}`);
-    const beside = there(own);
-    if (beside !== undefined)
-        return beside;
-    const manifest = deps.packages.packageAt?.(place)?.manifest;
-    const named = [manifest?.sass, manifest?.style].find((value) => typeof value === 'string' && value !== '');
-    if (named !== undefined) {
-        const file = placeOf(place, named);
-        return file !== undefined && deps.files.isFile(file) ? file : null;
-    }
-    const index = ['index', '_index'].flatMap((name) => VITE_ENDINGS.map((ending) => joinRel(place, `${name}${ending}`)));
-    return there(index) ?? there(own.map(partial));
-}
-/** What stands at a place: Sass's file, which under Vite must also be the one Vite takes. */
-function at({ deps, settings, importOnly }, place, folderOnly) {
+function beside(load, place, folderOnly, aliased) {
+    const { deps, importOnly } = load;
     const found = lookupSass(deps.files, place, folderOnly, importOnly);
-    if (settings.bundler?.tools.includes('vite') !== true || (found !== undefined && !('file' in found)))
+    if (found !== undefined && !('file' in found))
         return found;
-    const vite = viteTakes(deps, place, folderOnly);
-    if (found === undefined)
-        return vite === undefined ? undefined : UNFOLLOWED;
-    if (vite === found.file)
-        return found;
-    return typeof vite === 'string' ? { miss: { split: [found.file, vite].sort() } } : UNFOLLOWED;
+    const taken = uses(load, 'vite') ? [viteTakes(deps, place, folderOnly)] : [];
+    if (found !== undefined || !uses(load, 'webpack'))
+        return agreed(found?.file, taken, true);
+    // webpack asks an alias before the folder, and Vite after it.
+    if (aliased)
+        return taken.every((file) => file === undefined) ? undefined : UNFOLLOWED;
+    return agreed(undefined, [...taken, webpackTakes(deps, spelled(place), importOnly)], true);
 }
-const answerOf = (found) => ('file' in found ? found : found.miss === 'nothing' ? UNFOLLOWED : { miss: found.miss });
-/** The keys of `exports` a path stands for: as written, and then by Sass's groups of endings and `_`. */
+/** The spellings of an address or a place in the order webpack asks them. */
+const spelled = (name) => (name.endsWith('.css') ? [name] : [partial(name), name]);
+/** What stands at a place that a tool hands to Sass (by an alias, in a package, from the root): the file Sass's order takes there, which must also be the one each tool takes. `places`: those webpack asks. */
+function handed(load, place, folderOnly, places = spelled(place)) {
+    const { deps, importOnly, settings } = load;
+    const found = lookupSass(deps.files, place, folderOnly, importOnly);
+    if (found !== undefined && !('file' in found))
+        return found;
+    const known = settings.bundler !== undefined;
+    const taken = [];
+    if (!known || uses(load, 'vite'))
+        taken.push(viteTakes(deps, place, folderOnly));
+    if (!known || uses(load, 'webpack'))
+        taken.push(webpackTakes(deps, places, importOnly));
+    return agreed(found?.file, taken, known);
+}
+/** The keys of `exports` a path stands for: as written and with `_`, and then by Sass's groups of endings. */
 function spellings(subpath) {
     if (subpath === '.')
         return [['.']];
-    if (ENDING.test(subpath))
-        return [[subpath], [partial(subpath)]];
-    const named = (ending) => [`${subpath}${ending}`, `${partial(subpath)}${ending}`];
-    return [[subpath], [...named('.sass'), ...named('.scss')], named('.css')];
+    const both = [subpath, partial(subpath)];
+    return ENDING.test(subpath) ? [both] : [both, both.flatMap((name) => [`${name}.sass`, `${name}.scss`]), both.map((name) => `${name}.css`)];
 }
 function packageAsk(load) {
     return {
-        conditions: ['sass', 'style', 'default'],
+        conditions: CONDITIONS,
         // The build tools add these to Sass's own, each by its mode.
         disputedConditions: ['import', 'require', 'module', 'webpack', 'production', 'development'],
         spellings,
         fields: ['sass', 'style', 'main'],
-        endings: VITE_ENDINGS,
+        endings: ['.scss', '.sass', '.css'],
         index: 'index',
         lookup: (place) => {
-            const found = at(load, place, false);
+            const found = handed(load, place, false);
             return found === undefined || 'file' in found ? found : found.miss === 'outside' ? undefined : { miss: found.miss };
         },
     };
 }
-/** The package of the repository a name leads into. undefined: none has that name. */
+/** The package of the repository a name leads into. undefined: none has that name. `'nothing'`: it holds no sheet for the address, and the search goes on. */
 function packaged(name, load) {
-    if (/^(?:[./]|~\/)/.test(name))
+    const { deps, importOnly, settings, use } = load;
+    const split = /^(?:[./]|~\/)/.test(name) ? undefined : splitPackageSpecifier(name);
+    const pkg = split === undefined ? undefined : deps.packages.packageNamed(split[0], use.fromFile);
+    if (split === undefined || pkg === undefined)
         return undefined;
-    const found = resolveStylePackage(name, load.use.fromFile, packageAsk(load), load.deps.files, load.deps.packages);
-    return found === undefined ? undefined : answerOf(found);
+    if (pkg === 'ambiguous')
+        return UNFOLLOWED;
+    const found = resolveStylePackage(name, use.fromFile, packageAsk(load), deps.files, { ...deps.packages, packageNamed: () => pkg });
+    const subpath = split[1];
+    const { exports } = pkg.manifest;
+    const listed = exports !== undefined && exports !== null;
+    // Vite stops at a path that `exports` does not list, and webpack goes on.
+    if ('miss' in found)
+        return found.miss !== 'nothing' ? { miss: found.miss } : listed && subpath !== '.' ? UNFOLLOWED : 'nothing';
+    // `exports` names the sheet of the package itself, and the lookup has asked the tools for a path in its folder.
+    if (listed === (subpath === '.'))
+        return found;
+    const known = settings.bundler !== undefined;
+    const taken = [];
+    if (listed) {
+        const target = (key) => {
+            const match = matchSubpathKey(normalizeExports(exports), key);
+            const to = match === undefined ? undefined : pickStyleTarget(match.value, CONDITIONS);
+            const place = to === undefined ? undefined : joinUnder(pkg.dir, to.split('*').join(match.captured ?? '*'));
+            return place === undefined ? [] : [place];
+        };
+        if (!known || uses(load, 'vite'))
+            taken.push(...target(subpath).map((place) => viteTakes(deps, place, false)));
+        if (!known || uses(load, 'webpack'))
+            taken.push(webpackTakes(deps, spelled(subpath).flatMap(target), importOnly));
+    }
+    else {
+        if (!known || uses(load, 'vite'))
+            taken.push(viteTakes(deps, pkg.dir, true));
+        if (!known || uses(load, 'webpack'))
+            taken.push(webpackTakesInFolder(deps, pkg.dir, importOnly));
+    }
+    // A tool that finds none here does not compile the load at all, so it takes no other file.
+    return agreed(found.file, taken.filter((file) => file !== undefined), known);
 }
-/** What the load paths hold, each configuration by its own list. A list that cannot be read finds nothing. */
+/** What each list of load paths gave for a name: the sheets of a project ask for the same few names again and again, and a miss asks every folder of the list. */
+const searched = new WeakMap();
+/** The first folder of a list that holds the name decides. */
+function onList(name, list, { deps, importOnly }) {
+    const answers = searched.get(list) ?? new Map();
+    searched.set(list, answers);
+    const key = `${importOnly ? '@import' : '@use'} ${name}`;
+    if (answers.has(key))
+        return answers.get(key);
+    let found;
+    for (const folder of list) {
+        const place = placeOf(folder, name);
+        found = place === undefined ? undefined : lookupSass(deps.files, place, endsAsFolder(name), importOnly);
+        if (found !== undefined)
+            break;
+    }
+    answers.set(key, found);
+    return found;
+}
+/** What the load paths hold, each configuration by its own list. Sass asks them itself, so its order holds under every tool. A list that cannot be read finds nothing. */
 function onLoadPaths(name, load) {
     const files = new Set();
     for (const list of load.settings.loadPaths) {
-        if (list === 'unknown')
+        const found = list === 'unknown' ? undefined : onList(name, list, load);
+        if (found === undefined)
             continue;
-        for (const folder of list) {
-            const place = placeOf(folder, name);
-            const found = place === undefined ? undefined : at(load, place, endsAsFolder(name));
-            if (found === undefined)
-                continue;
-            if ('file' in found)
-                files.add(found.file);
-            else if (typeof found.miss === 'string')
-                return UNFOLLOWED;
-            else
-                for (const file of found.miss.split)
-                    files.add(file);
-            break;
-        }
+        if ('file' in found)
+            files.add(found.file);
+        else if (typeof found.miss !== 'string')
+            for (const file of found.miss.split)
+                files.add(file);
     }
     if (files.size > 1)
         return { miss: { split: [...files].sort() } };
@@ -156,47 +205,60 @@ function onLoadPaths(name, load) {
     return undefined;
 }
 const declared = (name, load) => !COMPILERS.has(name) && load.deps.packages.declaresDependency?.(name, load.use.fromFile) === true;
+/** The places an alias gives the spellings webpack asks. An alias for one name takes none with a `_`. */
+const throughAlias = (name, { settings }) => spelled(name).flatMap((spelling) => {
+    const alias = settings.alias(spelling);
+    return alias?.kind === 'path' ? [alias.path] : [];
+});
 /**
  * An address beside the file that loads, then by an alias of the build tool, in a package of the repository and on the load paths. `aliases`: false for what an alias has handed on.
  */
 function search(written, load, aliases) {
     const { use, settings } = load;
     const folderOnly = endsAsFolder(written);
-    const beside = placeOf(path.posix.dirname(use.fromFile), written);
-    if (beside === undefined)
+    const place = placeOf(path.posix.dirname(use.fromFile), written);
+    if (place === undefined)
         return OUTSIDE;
-    const found = at(load, beside, folderOnly);
-    if (found !== undefined)
-        return found;
     const tilde = /^~(?!\/)/.test(written);
     const name = tilde ? written.slice(1) : written;
     // webpack takes the `~` off before it asks an alias.
     const alias = settings.alias(written) ?? (tilde ? settings.alias(name) : undefined);
+    const found = beside(load, place, folderOnly, aliases && alias !== undefined);
+    if (found !== undefined)
+        return found;
+    if (settings.bundler !== undefined && uses(load, 'webpack') && written.startsWith('~/')) {
+        const root = placeOf(settings.bundler.dir, written.slice(2));
+        const rooted = root === undefined ? undefined : handed(load, root, folderOnly);
+        // Vite knows only an alias for `~/`.
+        if (rooted !== undefined)
+            return uses(load, 'vite') ? UNFOLLOWED : rooted;
+    }
     if (aliases && settings.bundler !== undefined && alias !== undefined) {
         if (alias.kind === 'path')
-            return at(load, alias.path, folderOnly) ?? UNFOLLOWED;
+            return handed(load, alias.path, folderOnly, throughAlias(settings.alias(written) === undefined ? name : written, load)) ?? UNFOLLOWED;
         if (alias.kind === 'request')
             return search(alias.request, load, false);
     }
     const inPackage = packaged(name, load);
-    if (inPackage !== undefined)
+    if (inPackage !== undefined && inPackage !== 'nothing')
         return inPackage;
     const first = /^(?:[./]|~\/)/.test(name) ? undefined : splitPackageSpecifier(name)?.[0];
+    const foreign = inPackage === undefined && first !== undefined && declared(first, load);
     const loaded = tilde ? undefined : onLoadPaths(written, load);
     // Vite and webpack take a dependency that has the file before any load path, and what it holds is not seen.
     if (loaded !== undefined)
-        return first !== undefined && declared(first, load) ? UNFOLLOWED : loaded;
+        return foreign ? UNFOLLOWED : loaded;
     // An alias, or a `paths` of a tsconfig, may take the name where nothing was found.
-    if (alias !== undefined)
+    if (alias !== undefined || inPackage === 'nothing')
         return UNFOLLOWED;
-    return tilde || (first !== undefined && declared(first, load)) ? OUTSIDE : UNFOLLOWED;
+    return tilde || foreign ? OUTSIDE : UNFOLLOWED;
 }
 /** `/a`: the folder of the build tool's configuration, and without one the root of the disk. */
 function fromRoot(written, load) {
     const { settings } = load;
     const alias = settings.bundler === undefined ? undefined : settings.alias(written);
     if (alias?.kind === 'path')
-        return at(load, alias.path, endsAsFolder(written)) ?? UNFOLLOWED;
+        return handed(load, alias.path, endsAsFolder(written), throughAlias(written, load)) ?? UNFOLLOWED;
     if (alias?.kind === 'request')
         return search(alias.request, load, false);
     if (settings.bundler === undefined)
@@ -204,7 +266,7 @@ function fromRoot(written, load) {
     if (settings.bundler.movesRoot || written.startsWith('//'))
         return UNFOLLOWED;
     const place = placeOf(settings.bundler.dir, `.${written}`);
-    return (place === undefined ? undefined : at(load, place, endsAsFolder(written))) ?? UNFOLLOWED;
+    return (place === undefined ? undefined : handed(load, place, endsAsFolder(written))) ?? UNFOLLOWED;
 }
 /** The file a Sass load names (`sass-use`, `sass-import`): Sass's own order, and what the build tools add to it. */
 export function resolveScssLoad(use, deps) {
@@ -218,7 +280,9 @@ export function resolveScssLoad(use, deps) {
     if (written === undefined || written === '')
         return UNFOLLOWED;
     const load = { use, deps, settings: deps.project.settingsFor(use.fromFile), importOnly: use.callForm === 'sass-import' };
-    if (url)
-        return packaged(written, load) ?? OUTSIDE;
+    if (url) {
+        const found = packaged(written, load);
+        return found === undefined ? OUTSIDE : found === 'nothing' ? UNFOLLOWED : found;
+    }
     return written.startsWith('/') ? fromRoot(written, load) : search(written, load, true);
 }
