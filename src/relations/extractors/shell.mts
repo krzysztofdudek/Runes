@@ -294,7 +294,7 @@ function eventsOf(root: Node, context: Context): Events {
  * A branch or a process the walk stands in. Once closed, what it gave a name is unknown (`branch`) or gone (`process`).
  */
 interface Frame {
-  parent: Frame | undefined;
+  outer: Frame | undefined;
   closed?: 'branch' | 'process';
 }
 
@@ -306,19 +306,19 @@ interface Entry<T> {
 
 /** The values of names across branches and processes. A closed frame is not walked through: each entry is judged when it is read, so that nesting costs nothing twice. */
 class Scope<T> {
-  frame: Frame = { parent: undefined };
+  frame: Frame = { outer: undefined };
   private readonly entries = new Map<string, Entry<T>[]>();
 
   constructor(private readonly forgotten: (value: T, before: T | undefined) => T) {}
 
   open(): Frame {
-    this.frame = { parent: this.frame };
+    this.frame = { outer: this.frame };
     return this.frame;
   }
 
   close(frame: Frame, how: 'branch' | 'process'): void {
     frame.closed = how;
-    this.frame = frame.parent!;
+    this.frame = frame.outer!;
   }
 
   /** The open frame a closed one has ended in, and whether what it held is gone. */
@@ -327,13 +327,13 @@ class Scope<T> {
     let open = frame;
     while (open.closed !== undefined) {
       chain.push(open);
-      open = open.parent!;
+      open = open.outer!;
     }
     let gone = false;
     for (let i = chain.length - 1; i >= 0; i--) {
       gone ||= chain[i]!.closed === 'process';
       chain[i]!.closed = gone ? 'process' : 'branch';
-      chain[i]!.parent = open;
+      chain[i]!.outer = open;
     }
     return { open, gone };
   }

@@ -259,18 +259,18 @@ function eventsOf(root, context) {
 /** The values of names across branches and processes. A closed frame is not walked through: each entry is judged when it is read, so that nesting costs nothing twice. */
 class Scope {
     forgotten;
-    frame = { parent: undefined };
+    frame = { outer: undefined };
     entries = new Map();
     constructor(forgotten) {
         this.forgotten = forgotten;
     }
     open() {
-        this.frame = { parent: this.frame };
+        this.frame = { outer: this.frame };
         return this.frame;
     }
     close(frame, how) {
         frame.closed = how;
-        this.frame = frame.parent;
+        this.frame = frame.outer;
     }
     /** The open frame a closed one has ended in, and whether what it held is gone. */
     settle(frame) {
@@ -278,13 +278,13 @@ class Scope {
         let open = frame;
         while (open.closed !== undefined) {
             chain.push(open);
-            open = open.parent;
+            open = open.outer;
         }
         let gone = false;
         for (let i = chain.length - 1; i >= 0; i--) {
             gone ||= chain[i].closed === 'process';
             chain[i].closed = gone ? 'process' : 'branch';
-            chain[i].parent = open;
+            chain[i].outer = open;
         }
         return { open, gone };
     }
