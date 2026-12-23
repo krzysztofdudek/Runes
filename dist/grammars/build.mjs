@@ -187,7 +187,7 @@ const OPTIMIZER_OFF = /#ifdef _MSC_VER\n#pragma optimize\("", off\)\n#elif defin
 export function optimizeLexer(parserC, language) {
     const optimized = parserC.replace(OPTIMIZER_OFF, '');
     if (optimized === parserC || /#pragma [^\n]*optimize/.test(optimized)) {
-        throw new Error(`grammar ${language}: optimizedLexer does not find in this parser.c the lines with which tree-sitter turns the optimizer off, or finds more than those.`);
+        throw new Error(`grammar ${language}: optimizedLexer does not find in this parser.c the lines with which tree-sitter turns the optimizer off, or finds more than those. tree-sitter writes them for a lexer of more than 300 states alone: take the field out of the pin where there are none.`);
     }
     return optimized;
 }

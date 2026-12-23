@@ -2393,7 +2393,9 @@ export function assembleCsharpCandidates(extract, options = {}) {
     /** True when the reading `key` names a type this file keeps to itself, or a member of one (C#11 file-local types). Such a type is found at its lookup level, where it removes the public types of that level, so a candidate group ends there. A dotted key is read with each dot after a type boundary as the `+` of a nested type. */
     const fileLocal = new Set(extract.fileLocalTypes);
     // No reading of more names spells one, so a name of thousands of parts asks for its first few alone.
-    const longestFileLocal = Math.max(0, ...[...fileLocal].map((type) => type.split(/[.+]/).length));
+    let longestFileLocal = 0;
+    for (const type of fileLocal)
+        longestFileLocal = Math.max(longestFileLocal, type.split(/[.+]/).length);
     const isFileLocalReading = (key) => {
         const segments = key.split('.');
         for (let end = 1; end <= Math.min(segments.length, longestFileLocal); end++) {

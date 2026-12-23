@@ -1340,7 +1340,7 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
 }
 
 /** What can end a string, a here-document, `${…}` or `$((…))` that began above, or run a command inside one. */
-const WAY_OUT = /["'`}]|[$<>=]\(|\)\)/;
+const WAY_OUT = /["'`}]|[$<>=]\(|\$\{|\)\)/;
 
 const continues = (line: string): boolean => {
   let at = line.endsWith('\r') ? line.length - 1 : line.length;
@@ -1350,7 +1350,7 @@ const continues = (line: string): boolean => {
 };
 
 /**
- * Whether a word stands in a comment, told by the text alone, because a broken tree can read a comment as a command. On a line that starts with `#` and continues none, no shell runs a word in front of the first way out: the line is a comment, or it is text of what began above.
+ * Whether a word stands in a comment, told by the text alone, for a broken tree, which can read a comment as a command. On a line that starts with `#` and continues none, a shell runs no word in front of the first way out: the line is a comment, or it is text of what began above. An index and a pattern that go over lines end without one, and a tree without an error reads them right.
  */
 function commentReader(content: string): (at: number) => boolean {
   const starts: number[] = [];
@@ -1377,7 +1377,7 @@ function shellUsesOf(file: ParsedFile): DetectedDep[] {
   const root = file.tree.rootNode;
   const directive = sourceLines(root, file.content);
   const uses: DetectedDep[] = [];
-  const commented = commentReader(file.content);
+  const commented = root.hasError ? commentReader(file.content) : () => false;
   const add = ({ node, line }: ShellWord, paths: readonly ShellPath[]): void => {
     if (commented(node.startIndex)) return;
     const candidates: TargetHint[] = paths.map(({ specifier, callForm }) => ({ kind: 'path', specifier, callForm }));

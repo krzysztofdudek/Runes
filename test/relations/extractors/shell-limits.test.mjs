@@ -49,12 +49,20 @@ test('a line that starts with # and still runs a command keeps its use', async (
     'cat <<E\n# `./x.sh`\nE\n',
     'echo a\\\n#b; ./x.sh\n',
     'echo ${v:-a\n#}; ./x.sh\n',
+    'echo "a\n# ${ ./x.sh; }"\n',
+    'cat <<E\n# ${ ./x.sh; }\nE\n',
+    '[[ x != @(a|\n#b) ]] && ./x.sh\n',
+    'a[1\n#2]=3; ./x.sh\n',
   ])
     assert.deepEqual(await read(code), ['script-process x.sh'], code);
 });
 
+test('a broken file keeps a use that a string runs on a line that starts with #', async () => {
+  for (const line of ['echo "\n# ${ ./x.sh; }"', 'echo "\n# $(./x.sh)"']) assert.deepEqual(await read(damaged(line)), ['script-process x.sh'], line);
+});
+
 test('the comment lines of a long script are found in proportion to it', async () => {
-  const run = (n) => () => uses(`${'# a\n./x.sh\n'.repeat(n)}`, counted);
+  const run = (n) => () => uses(`${'# a\n./x.sh\n'.repeat(n)}${damaged(':')}`, counted);
   await assertLinear(run(500), run(4000));
   assert.equal((await read(`${'# a\n./x.sh\n'.repeat(500)}`)).length, 500);
 });

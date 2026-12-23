@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import * as TreeSitter from 'web-tree-sitter';
-import { csharpExtractor, extractCsharpRefs } from '@chrisdudek/runes/relations';
+import { assembleCsharpCandidates, csharpExtractor, extractCsharpRefs } from '@chrisdudek/runes/relations';
 import { outermostOfType } from '../../helpers/internal/relations.mjs';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
 
@@ -165,4 +165,11 @@ describe('csharp extractor — the work on one file', () => {
       assert.ok(typeReads / nodes <= 10, `${typeReads} type reads for ${nodes} nodes: ${(typeReads / nodes).toFixed(2)} per node`);
     });
   });
+});
+
+it('a file may keep more types to itself than a call takes arguments', async () => {
+  const code = 'namespace N;\nfile class Kept { }\npublic class A { Kept a; Shop.Order b; }\n';
+  const extract = await withParsedFile('a.cs', code, (tree) => extractCsharpRefs(parsedFile('a.cs', code, tree, 'csharp')));
+  const many = { ...extract, fileLocalTypes: [...extract.fileLocalTypes, ...range(200_000).map((i) => `N.C${i}`)] };
+  assert.deepEqual(assembleCsharpCandidates(many), assembleCsharpCandidates(extract));
 });
