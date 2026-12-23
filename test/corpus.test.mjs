@@ -86,6 +86,19 @@ describe('the corpus gate', () => {
     assert.match(r.out, /corpus verify: passed/);
   });
 
+  test('a clone made under other sparse patterns is fetched again, never read as it stands', () => {
+    manifest([{ ...fixture(), sparse: ['/app/'] }]);
+    try {
+      const narrow = corpus('verify');
+      assert.match(narrow.out, /1 files parsed/, narrow.out);
+    } finally {
+      manifest([fixture()]);
+    }
+    const whole = corpus('verify');
+    assert.equal(whole.code, 0, whole.out);
+    assert.match(whole.out, /3 files parsed/);
+  });
+
   test('an edge change the explanations do not cover fails verify and update, naming the file, the line and the target', () => {
     // The golden as an older resolver would have left it: one edge more, one edge fewer.
     writeFileSync(goldenFile(), `# runes corpus golden: fixture at ${commit}\napp/main.js:1\tlib/util.js\napp/main.js:3\tlib/util.js\n`);

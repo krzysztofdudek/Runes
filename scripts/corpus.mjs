@@ -178,6 +178,10 @@ function git(args, cwd, input) {
 /** The clone of one pinned commit, fetched once into the cache. A partial fetch lives under a temporary name and only a verified one is renamed into place, so an interrupted run leaves nothing that looks complete. Any failure is fatal: a repository that cannot be fetched is never skipped. */
 function fetchRepository(repo, cache) {
   const dir = path.join(cache, `${repo.id}@${repo.commit}`);
+  const patterns = path.join(dir, '.git', 'info', 'sparse-checkout');
+  const wanted = repo.sparse === undefined ? '' : `${repo.sparse.join('\n')}\n`;
+  // A clone holds the files of the patterns it was made under, and the cache is keyed by the commit alone.
+  if (existsSync(dir) && (existsSync(patterns) ? readFileSync(patterns, 'utf8') : '') !== wanted) rmSync(dir, { recursive: true, force: true });
   if (existsSync(path.join(dir, '.git'))) {
     const head = git(['rev-parse', 'HEAD'], dir).trim();
     if (head !== repo.commit) throw new CorpusError(`${dir}: HEAD is ${head}, not the pinned ${repo.commit}; the cache directory is damaged`);
