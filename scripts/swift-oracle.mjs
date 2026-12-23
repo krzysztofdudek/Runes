@@ -2,15 +2,79 @@
 //
 // An edge is right when something the compiler refers to on that line is declared in the file Runes names. A line the index holds nothing of (a branch this platform does not compile, a file no built target holds) is not judged. Any other edge is wrong. `import M` names a module and not a file, so it is not judged here.
 import { spawnSync } from 'node:child_process';
-import { cpSync, createReadStream, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { cpSync, createReadStream, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { createInterface } from 'node:readline';
-import { fileURLToPath } from 'node:url';
 
 export const SWIFT_IMAGE = 'swift:6.4.4';
-const DUMP = fileURLToPath(new URL('swift-index-dump.c', import.meta.url));
-const EXCUSED = fileURLToPath(new URL('../corpus/swift-excused.json', import.meta.url));
+/** `dump <index-store> <root/>`: every occurrence in every file under `<root>`, one line each: path, line, roles, kind, USR, name, apart by tabs. Built and run inside the Swift image, which holds indexstore.h and libIndexStore. */
+const DUMP_C = String.raw`#include <indexstore/indexstore.h>
+#include <stdio.h>
+#include <string.h>
+
+static indexstore_t store;
+static const char *root;
+static size_t rootlen;
+struct file { char path[4096]; };
+
+static bool occurrence(void *context, indexstore_occurrence_t found) {
+  struct file *file = context;
+  indexstore_symbol_t symbol = indexstore_occurrence_get_symbol(found);
+  unsigned line, column;
+  indexstore_occurrence_get_line_col(found, &line, &column);
+  indexstore_string_ref_t usr = indexstore_symbol_get_usr(symbol), name = indexstore_symbol_get_name(symbol);
+  printf("%s\t%u\t%llu\t%d\t%.*s\t%.*s\n", file->path, line, (unsigned long long)indexstore_occurrence_get_roles(found), (int)indexstore_symbol_get_kind(symbol), (int)usr.length, usr.data, (int)name.length, name.data);
+  return true;
+}
+
+static bool dependency(void *context, indexstore_unit_dependency_t found) {
+  struct file *file = context;
+  if (indexstore_unit_dependency_get_kind(found) != INDEXSTORE_UNIT_DEPENDENCY_RECORD) return true;
+  indexstore_string_ref_t path = indexstore_unit_dependency_get_filepath(found), name = indexstore_unit_dependency_get_name(found);
+  if (path.length < rootlen || strncmp(path.data, root, rootlen)) return true;
+  snprintf(file->path, sizeof file->path, "%.*s", (int)(path.length - rootlen), path.data + rootlen);
+  char record[4096];
+  snprintf(record, sizeof record, "%.*s", (int)name.length, name.data);
+  indexstore_error_t error = 0;
+  indexstore_record_reader_t reader = indexstore_record_reader_create(store, record, &error);
+  if (!reader) return true;
+  indexstore_record_reader_occurrences_apply_f(reader, file, occurrence);
+  indexstore_record_reader_dispose(reader);
+  return true;
+}
+
+static bool unit(void *context, indexstore_string_ref_t name) {
+  (void)context;
+  char unit_name[4096];
+  snprintf(unit_name, sizeof unit_name, "%.*s", (int)name.length, name.data);
+  indexstore_error_t error = 0;
+  indexstore_unit_reader_t reader = indexstore_unit_reader_create(store, unit_name, &error);
+  if (!reader) return true;
+  struct file file;
+  indexstore_unit_reader_dependencies_apply_f(reader, &file, dependency);
+  indexstore_unit_reader_dispose(reader);
+  return true;
+}
+
+int main(int count, char **args) {
+  if (count != 3) return 2;
+  indexstore_error_t error = 0;
+  root = args[2];
+  rootlen = strlen(root);
+  store = indexstore_store_create(args[1], &error);
+  if (!store) {
+    fprintf(stderr, "%s\n", indexstore_error_get_description(error));
+    return 1;
+  }
+  indexstore_store_units_apply_f(store, 0, 0, unit);
+  return 0;
+}
+`;
+
+/** Wrong edges that are known limits (docs/languages/swift.md, "Known limits"): by repository, the name written, the file Runes names, the number of edges and why. Another number, or a wrong edge that is not here, fails the run. */
+export const SWIFT_EXCUSED = [
+];
 
 /** The kinds of the index: `IndexSymbolKind` of indexstore.h. */
 const EXTENSION = 9;
@@ -34,7 +98,7 @@ export function swiftIndex(repoDir, swift) {
     rmSync(work, { recursive: true, force: true });
   };
   cpSync(repoDir, path.join(work, 'p'), { recursive: true, verbatimSymlinks: true });
-  cpSync(DUMP, path.join(work, 'dump.c'));
+  writeFileSync(path.join(work, 'dump.c'), DUMP_C);
   const script = [
     'set -e -o pipefail',
     'git config --global --add safe.directory "*"',
@@ -135,10 +199,6 @@ export function excuseSwift(id, wrong, excused) {
   return { findings, excused: [...taken.values()].reduce((n, sites) => n + sites.length, 0) };
 }
 
-export function readExcused(file = EXCUSED) {
-  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).excused : [];
-}
-
 export async function swiftOracle(repoDir, repo, result, findings, print) {
   if (!result.references.some((r) => r.language === 'swift')) return { checked: 0 };
   if (repo.swift === undefined) return { checked: 0 };
@@ -146,7 +206,7 @@ export async function swiftOracle(repoDir, repo, result, findings, print) {
   if (built.skipped !== undefined) return built;
   try {
     const judged = judgeSwift(await readSwiftIndex(built.dump), result.references);
-    const excused = excuseSwift(repo.id, judged.wrong, readExcused());
+    const excused = excuseSwift(repo.id, judged.wrong, SWIFT_EXCUSED);
     findings.push(...excused.findings);
     for (const [what, least, got] of [['right edges', repo.swift.right, judged.right], ['pairs of files', repo.swift.pairs, judged.pairs]]) {
       if (least !== undefined && got < least) findings.push({ oracle: 'swift', kind: 'recall-loss', from: repo.id, line: 0, subject: what, runes: String(got), answer: `at least ${least}` });
