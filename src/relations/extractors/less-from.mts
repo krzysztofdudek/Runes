@@ -1,7 +1,8 @@
 import type { Node } from 'web-tree-sitter';
-import { placeIn, SPACE, stringAtStart } from './css-less-shared.mjs';
+import { placeIn, valueNamed } from './css-less-shared.mjs';
 import { lessAddress, lessUse } from './less-text.mjs';
 import { walkValues, functionName } from './less-urls.mjs';
+import { isValueRule, lessValueNames, tokensFrom } from './less-value.mjs';
 import { lineReader, type Start } from './lines.mjs';
 import { single, type DetectedDep, type ParsedFile, type StyleCallForm } from './types.mjs';
 
@@ -26,39 +27,6 @@ function segments(parts: readonly Node[]): Node[][] {
 const isWord = (node: Node | undefined, word: string): boolean => node?.type === 'plain_value' && node.text === word;
 
 /**
- * The tokens of an at-rule from `at` to its `;`, comments left out; undefined when a `;` is missing, which Less refuses, or a block follows. The grammar gives a tree of errors for a list of names without parentheses, so the text is read. Each scan stops at the next `@value`, so all of them together read the file once.
- */
-function tokensFrom(text: string, at: number): Array<[string, number]> | undefined {
-  const tokens: Array<[string, number]> = [];
-  let depth = 0;
-  let i = at;
-  while (i < text.length) {
-    const char = text[i]!;
-    if (SPACE.has(char)) i++;
-    else if (char === '/' && (text[i + 1] === '*' || text[i + 1] === '/')) {
-      const close = text[i + 1] === '*' ? text.indexOf('*/', i + 2) : text.indexOf('\n', i + 2);
-      i = close === -1 ? text.length : close + (text[i + 1] === '*' ? 2 : 1);
-    } else if (char === '"' || char === "'") {
-      const read = stringAtStart(text.slice(i));
-      if (read === undefined) return undefined;
-      tokens.push([text.slice(i, i + read[1]), i]);
-      i += read[1];
-    } else if (char === ';' && depth === 0) return tokens;
-    else if (char === '{' || char === '}' || text.startsWith('@value', i)) return undefined;
-    else if (char === '(' || char === ')' || char === ',' || char === ';') {
-      depth += char === '(' ? 1 : char === ')' ? -1 : 0;
-      tokens.push([char, i++]);
-    } else {
-      let end = i + 1;
-      while (end < text.length && !SPACE.has(text[end]!) && !'"\'(),;{}'.includes(text[end]!) && !(text[end] === '/' && text[end + 1] === '*')) end++;
-      tokens.push([text.slice(i, end), i]);
-      i = end;
-    }
-  }
-  return undefined;
-}
-
-/**
  * What CSS Modules and Tailwind write: `composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config`.
  *
  * Less writes these out and the tools read its output, so a variable in the address is one Less works out, and a string behind `~` loses its quotes and names no file.
@@ -72,6 +40,9 @@ export function lessFromUses(file: ParsedFile): DetectedDep[] {
   const top = new Set(root.children.flatMap((child) => (child.isError ? child.children : [child])).map((child) => child.startIndex));
   const strings = new Map<number, Node>();
   const values: Node[] = [];
+  const names = lessValueNames(file);
+  /** The tool puts the value of a name in place of the name inside a string too, in `composes` and `:import()` as `css-from.mts` has it. */
+  const rewritten = (rest: readonly Node[]): boolean => rest.length === 1 && rest[0]!.type === 'string_value' && valueNamed(names, rest[0]!.text);
 
   const computed = (text: string, at: Start, callForm: FromForm): void => {
     if (VARIABLE.test(text)) out.push(single({ kind: 'path', specifier: text, callForm: 'computed' }, 'import', lineOf(at)));
@@ -98,7 +69,8 @@ export function lessFromUses(file: ParsedFile): DetectedDep[] {
     for (const segment of segments(parts)) {
       // The first name may be `from` itself.
       const at = segment.findIndex((part, i) => i > 0 && isWord(part, 'from'));
-      if (at > 0) written(segment.slice(at + 1), 'style-from');
+      const rest = segment.slice(at + 1);
+      if (at > 0 && !rewritten(rest)) written(rest, 'style-from');
     }
   };
 
@@ -115,7 +87,7 @@ export function lessFromUses(file: ParsedFile): DetectedDep[] {
     if (selector?.type !== 'pseudo_class_selector' || !/^:import\((?!\s)/.test(selector.text)) return;
     const args = selector.namedChildren.find((child) => child.type === 'arguments');
     const parts = args === undefined ? [] : partsOf(args);
-    if (parts.length === 1) written(parts, 'style-from');
+    if (parts.length === 1 && !rewritten(parts)) written(parts, 'style-from');
   };
 
   /** `@reference` counts anywhere, `@config` at the top of the sheet alone, as Tailwind takes them; both need their `;`. */
@@ -144,7 +116,7 @@ export function lessFromUses(file: ParsedFile): DetectedDep[] {
       case 'at_rule':
       case 'postcss_statement': {
         const keyword = node.firstChild?.text ?? '';
-        if (keyword === '@value') values.push(node);
+        if (isValueRule(node)) values.push(node);
         else if (keyword === '@reference' || keyword === '@config') tailwind(node, keyword);
         break;
       }

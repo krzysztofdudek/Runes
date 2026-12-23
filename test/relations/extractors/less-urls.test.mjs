@@ -14,7 +14,7 @@ describe('url() in a Less file', () => {
   table([
     ['in a property, a variable, a map and a detached ruleset', '@a: url(a.png);\n@m: { k: url(b.png); };\n@d: { .x { p: url(c.png) } };\n.y { p: url(d.png) !important }', ['1 url a.png', '2 url b.png', '3 url c.png', '4 url d.png']],
     ['in the arguments of a call and in a default', '.m(url(a.png));\n#ns.m(@x: url(b.png));\n.n(@p: url(c.png)) {}', ['1 url a.png', '2 url b.png', '3 url c.png']],
-    ['under a function, two in one value, several lines', '.a { p: e(url(a.png)) url("b.png"),\n url(\n c.png\n ) }', ['1 url a.png', '1 url b.png', '3 url c.png']],
+    ['under a function, two in one value, several lines', '.a { p: f(url(a.png)) url("b.png"),\n url(\n c.png\n ) }', ['1 url a.png', '1 url b.png', '3 url c.png']],
     ['with a merge and in a property made by interpolation', '.a { p+: url(a.png); q+_: url(b.png); @{n}: url(c.png) }', ['1 url a.png', '1 url b.png', '1 url c.png']],
     ['not in a selector, a condition, a guard or a namespace', 'a[href^="url(a)"] {}\n@media (min-width: url(b)) {}\n@supports (p: url(c)) {}\n@namespace svg url(d);\n.m() when (iscolor(url(e))) {}', []],
     ['not in an @import, a plugin or a string', '@import url(a.less);\n.a { p: "url(b.png)"; q: e("url(c.png)") }', []],
@@ -28,7 +28,9 @@ describe('url() in a Less file', () => {
     ['escapes read as in CSS', '.a { p: url("\\61 .png") }', ['1 url a.png']],
     ['in a custom property, relative only there', '.a { --x: url(a.png); --y: url(/b.png); --z: url(~p/c.png); --w: url(https://x/d); --v: url(#e) }', ['1 computed a.png', '1 url /b.png', '1 url ~p/c.png', '1 url https://x/d']],
     ['in initial-value', '@property --x { initial-value: url(a.png); }\n.b { p: url(b.png) }', ['1 computed a.png', '2 url b.png']],
-    ['a name of @value is not replaced', '@value a: red;\n.x { p: url(./a.png) }', ['2 url ./a.png']],
+    ['not where the address holds a name of @value, which the tool replaces', '@value a: red;\n@value b, c as d from "./v.css";\n.x { p: url(./a.png) url(d.png); q: image-set("a.png" 1x); r: ~"url(a.svg)"; s: url(c.png) }', ['3 url c.png']],
+    ['not turned into text or dropped by a function', '.a { p: e(url(a.png)) isurl(url(b.png)) length(url(c.png) url(d.png)) escape(~"url(f.png)") ISDEFINED(url(g.png)); q: %("%s", url(h.png)); r: replace("x", "x", url(i.png)); s: replace("x", url(j.png), "y"); t: %(\'%s\', ~"url(k.png)") x }', []],
+    ['where the function may write a url()', '@v: %("%s", url(a.png));\n@f: ~"%s";\n.a { p: %(~"%s", url(b.png)); q: e(%("%s", url(c.png))); r: %(@f, url(d.png)); s: replace(~"x", "x", url(e.png)); t: e(~"url(f.png)"); u: extract(url(g.png), 1); w: if((true), url(h.png)); x: min(url(i.png)); y: -x-e(url(j.png)) }', ['1 url a.png', '3 url b.png', '3 url c.png', '3 url d.png', '3 url e.png', '3 url f.png', '3 url g.png', '3 url h.png', '3 url i.png', '3 url j.png']],
     ['under a broken block', '.a { p: url(a.png)\n', ['1 url a.png']],
   ]);
 });

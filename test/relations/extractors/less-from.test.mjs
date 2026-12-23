@@ -59,6 +59,13 @@ describe('@reference and @config in a Less file', () => {
   ]);
 });
 
+describe('a name of @value in an address', () => {
+  table([
+    ['gives no use in composes and :import, wherever the name is given', ':import("./a.css") {}\n.x { composes: p from "./b.css", q from "./c.css" }\n@value a: red;\n@value b from "./v.css";', ['2 style-from ./c.css', '4 style-from ./v.css']],
+    ['counts in var(), @value from, @reference and @config, as in CSS', '@value a: red;\n@value x from "./a.css";\n.x { c: var(--y from "./a.css") }\n@reference "./a.css";\n@config "./a.js";', ['2 style-from ./a.css', '3 style-from ./a.css', '4 style-import ./a.css', '5 style-tool ./a.js']],
+  ]);
+});
+
 describe('a long sheet', () => {
   const sizes = [
     ['of @value without ;', (n) => '@value a from "b"\n'.repeat(n)],

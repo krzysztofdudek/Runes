@@ -11,6 +11,7 @@ describe('Less name resolution: addresses in values, CSS Modules and Tailwind', 
   it('less-url-custom-property-silence', () => runCase('less-url-custom-property-silence'));
   it('less-url-data-silence', () => runCase('less-url-data-silence'));
   it('less-url-escaped-string-edge', () => runCase('less-url-escaped-string-edge'));
+  it('less-url-formatted-silence', () => runCase('less-url-formatted-silence'));
   it('less-url-fragment-silence', () => runCase('less-url-fragment-silence'));
   it('less-url-in-detached-ruleset-edge', () => runCase('less-url-in-detached-ruleset-edge'));
   it('less-url-in-line-comment-silence', () => runCase('less-url-in-line-comment-silence'));
@@ -29,5 +30,6 @@ describe('Less name resolution: addresses in values, CSS Modules and Tailwind', 
   it('less-url-variable-silence', () => runCase('less-url-variable-silence'));
   it('less-value-from-edge', () => runCase('less-value-from-edge'));
   it('less-value-from-touching-edge', () => runCase('less-value-from-touching-edge'));
+  it('less-value-name-in-address-silence', () => runCase('less-value-name-in-address-silence'));
   it('less-value-over-lines-edge', () => runCase('less-value-over-lines-edge'));
 });
