@@ -114,7 +114,7 @@ function surroundings() {
             const around = parent?.holds ?? 'html';
             const starts = name === 'svg' || name === 'math';
             const language = starts && (around === 'html' || (name === 'svg' && parent.name === 'annotation-xml')) ? name : around;
-            const context = { language, picture: parent?.picture ?? false };
+            const context = { language, picture: parent?.picture ?? false, inert: parent?.inert ?? false };
             if (tag === 'void_element' || (tag === 'self_closing_tag' && language !== 'html'))
                 return context;
             const encoded = name === 'annotation-xml' && ['text/html', 'application/xhtml+xml'].includes(keyword(attributes, 'encoding'));
@@ -124,7 +124,8 @@ function surroundings() {
             if (!places.has(name))
                 places.set(name, []);
             places.get(name).push(open.length);
-            open.push({ name, language, holds, picture, reach: walled ? open.length : (parent?.reach ?? 0) });
+            const inert = context.inert || (language === 'html' && (name === 'template' || name === 'noscript'));
+            open.push({ name, language, holds, picture, inert, reach: walled ? open.length : (parent?.reach ?? 0) });
             return context;
         },
         end(name) {
@@ -147,6 +148,8 @@ function elementUses(file, parts) {
     const uses = [];
     const lineOf = lineReader(file.content);
     const around = surroundings();
+    // Whether a `<base href>` of the page stands before what is read now.
+    let based = false;
     // A browser drops a tag that the file ends in.
     const lastClosed = file.content.lastIndexOf('>');
     // Up to here a browser reads text where the reader reads tags.
@@ -181,13 +184,15 @@ function elementUses(file, parts) {
         }
         const { addresses, callForm } = loads(element, attributes, context);
         const hidden = inside(tag.startIndex);
+        if (element === 'base' && context.language === 'html' && !context.inert && !hidden && attributes.has('href'))
+            based = true;
         for (const address of addresses) {
             const written = address.specifier.replace(/[\t\n\r]/g, '');
             const template = address.filled === true || isTemplateAddress(address.specifier);
             if (!address.filled && (NO_FILE.test(written) || (!template && /^[#?]/.test(written))))
                 continue;
             const computed = template || address.unread === true || hidden || inside(address.startIndex);
-            uses.push(single({ kind: 'path', specifier: address.specifier, callForm: computed ? 'computed' : callForm }, 'import', lineOf(address)));
+            uses.push(single({ kind: 'path', specifier: address.specifier, callForm: computed ? 'computed' : based ? 'page-base' : callForm }, 'import', lineOf(address)));
         }
     };
     const cursor = file.tree.walk();

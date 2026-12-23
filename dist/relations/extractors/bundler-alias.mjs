@@ -244,6 +244,71 @@ export function viteMovesRoot(text) {
         return (before === '{' || before === ',') && (after === ':' || after === ',' || after === '}');
     });
 }
+/** The names a Vite configuration goes by, in the order Vite looks for them. */
+export const VITE_CONFIG_FILES = ['js', 'mjs', 'ts', 'cjs', 'mts', 'cts'].map((ext) => `vite.config.${ext}`);
+/**
+ * The `root` and `publicDir` of a Vite configuration, read from its text without running it: keys of the configuration object itself, each a plain string (`root` from the folder of the configuration, `publicDir` from the root), one of the path forms of an alias replacement, or `__dirname`. undefined: one of them is, or may be, written another way, or the configuration objects of the file do not agree.
+ */
+export function readViteFolders(text, configDir) {
+    const tokens = tokenize(text);
+    if (tokens === undefined)
+        return undefined;
+    const { close, open, parent } = brackets(tokens);
+    const structure = configurationObjects(tokens, close, open, parent);
+    if (structure === 'unknown')
+        return undefined;
+    // `config.root = …` after the object is written. `this.root` is a plugin's own.
+    const assigned = tokens.some((tok, i) => {
+        if (tok.v !== 'root' && tok.v !== 'publicDir')
+            return false;
+        const end = tokens[i + 1]?.v === ']' ? i + 2 : i + 1;
+        const member = tokens[i - 1]?.v === '[' || (tokens[i - 1]?.v === '.' && tokens[i - 2]?.v !== 'this');
+        return member && tokens[end]?.v === '=' && tokens[end + 1]?.v !== '=';
+    });
+    if (assigned)
+        return undefined;
+    const env = {
+        kind: 'vite',
+        configDir,
+        pathImported: tokens.some((tok) => tok.t === 'str' && (tok.v === 'path' || tok.v === 'node:path')),
+        rootSet: false,
+        dirnameDeclared: tokens.some((tok, i) => tok.t === 'id' && tok.v === '__dirname' && declares(tokens, close, parent, i)),
+    };
+    const folder = ({ value, end, shorthand }, from) => {
+        if (shorthand)
+            return undefined;
+        const tok = tokens[value];
+        let read;
+        if (end === value + 1 && tok.t === 'str') {
+            if (tok.v.startsWith('/') || tok.v.includes('\\') || /^[A-Za-z]:/.test(tok.v))
+                return undefined;
+            read = joinInside(from, tok.v);
+        }
+        else if (end === value + 1 && tok.v === '__dirname' && !env.dirnameDeclared)
+            return configDir;
+        else
+            read = replacementOf(tokens, close, value, end, env);
+        return read.kind === 'path' ? read.path : undefined;
+    };
+    const foldersOf = (config) => {
+        const members = membersOf(tokens, close, config);
+        if (members === undefined)
+            return undefined;
+        const spread = members.findLastIndex((m) => m.spread);
+        const [rootAt, publicAt] = ['root', 'publicDir'].map((key) => members.findIndex((m) => !m.spread && m.key === key));
+        // A spread may write either key, unless the key is written after it.
+        if (spread >= 0 && (rootAt < spread || publicAt < spread))
+            return undefined;
+        const root = rootAt < 0 ? configDir : folder(members[rootAt], configDir);
+        if (root === undefined)
+            return undefined;
+        const publicDir = publicAt < 0 ? path.posix.join(root, 'public') : folder(members[publicAt], root);
+        return publicDir === undefined ? undefined : { root, publicDir };
+    };
+    const read = [...structure.objects.keys()].map(foldersOf);
+    const first = read.length === 0 ? { root: configDir, publicDir: path.posix.join(configDir, 'public') } : read[0];
+    return read.every((each) => each !== undefined && each.root === first?.root && each.publicDir === first.publicDir) ? first : undefined;
+}
 /** What the aliases make of a bare specifier: the first entry that matches decides, an entry with an unreadable key matches anything, and undefined is no match. */
 export function applyBundlerAliases(spec, entries) {
     for (const entry of entries) {

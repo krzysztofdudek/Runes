@@ -30,6 +30,17 @@ export declare function readBundlerAliases(text: string, kind: BundlerKind, conf
 export declare function readViteLoadPaths(text: string, configDir: string): Array<string[] | 'unknown'>;
 /** Whether a Vite configuration may set `root` or `publicDir`, which move what an address from `/` starts at: the word stands as a key, a shorthand or an assigned member, or the text cannot be read. */
 export declare function viteMovesRoot(text: string): boolean;
+/** The names a Vite configuration goes by, in the order Vite looks for them. */
+export declare const VITE_CONFIG_FILES: readonly string[];
+/** The folders a Vite project is served from, as repository paths (`''` the root of the repository). */
+export interface ViteFolders {
+    root: string;
+    publicDir: string;
+}
+/**
+ * The `root` and `publicDir` of a Vite configuration, read from its text without running it: keys of the configuration object itself, each a plain string (`root` from the folder of the configuration, `publicDir` from the root), one of the path forms of an alias replacement, or `__dirname`. undefined: one of them is, or may be, written another way, or the configuration objects of the file do not agree.
+ */
+export declare function readViteFolders(text: string, configDir: string): ViteFolders | undefined;
 /** What the aliases make of a bare specifier: the first entry that matches decides, an entry with an unreadable key matches anything, and undefined is no match. */
 export declare function applyBundlerAliases(spec: string, entries: AliasEntry[]): AliasAnswer | undefined;
 /** More alias lists than any configuration writes by hand: a file with more is not read, so a crafted one cannot make each import slow. */
