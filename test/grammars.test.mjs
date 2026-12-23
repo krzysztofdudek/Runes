@@ -42,9 +42,9 @@ describe('the shipped manifest', () => {
     assert.equal(manifest.runtime.wasmSha256, sha(readFileSync(require.resolve('web-tree-sitter/web-tree-sitter.wasm'))));
   });
 
-  test('pins the union of the two family grammar sets: 16 shared languages, 7 more, the two stylesheet ones and HTML', () => {
+  test('pins the union of the two family grammar sets: 16 shared languages, 7 more, the two stylesheet ones, HTML and Swift', () => {
     const shared = ['typescript', 'tsx', 'javascript', 'python', 'go', 'rust', 'java', 'csharp', 'c', 'cpp', 'php', 'ruby', 'json', 'kotlin', 'yaml', 'toml'];
-    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css', 'html'];
+    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css', 'html', 'swift'];
     assert.deepEqual(manifest.grammars.map((g) => g.language), [...shared, ...more]);
   });
 
@@ -69,7 +69,7 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 10);
+    assert.equal(named.size, 11);
   });
 
   test('every pin has its licence text in grammars/licenses/, and no other file is there', () => {
@@ -78,7 +78,6 @@ describe('the shipped manifest', () => {
     const text = (language) => readFileSync(path.join(dir, `${language}.txt`), 'utf8');
     for (const g of manifest.grammars) {
       assert.match(text(g.language), /Permission is hereby granted, free of charge/, g.language);
-      if (g.license !== undefined) assert.ok(existsSync(path.join(shippedGrammarsDir(), g.license.file)), `${g.language}: ${g.license.file}`);
     }
     for (const language of ['typescript', 'tsx']) {
       assert.match(text(language), /Copyright \(c\) 2017 Max Brunsfeld/, `${language}: tree-sitter-typescript`);
@@ -88,6 +87,25 @@ describe('the shipped manifest', () => {
     assert.match(text('groovy'), /hold no licence file[\s\S]*Copyright \(c\) Amaan Qureshi\n/);
     assert.ok(text('groovy').endsWith(text('java')), 'groovy: tree-sitter-java, whose grammar it extends');
     assert.match(text('html'), /Copyright \(c\) 2014 Max Brunsfeld[\s\S]*Copyright © WHATWG[\s\S]*BSD 3-Clause License/, 'html: the table of character references its scanner carries');
+  });
+
+  test('every pin names its licence: the SPDX expression of the text in its file', () => {
+    const other = { html: 'MIT AND BSD-3-Clause', swift: 'MIT AND Unicode-3.0' };
+    for (const g of manifest.grammars) assert.deepEqual(g.license, { spdx: other[g.language] ?? 'MIT', file: `licenses/${g.language}.txt` }, g.language);
+    const swift = readFileSync(path.join(shippedGrammarsDir(), 'licenses', 'swift.txt'), 'utf8');
+    assert.match(swift, /^MIT License\n\nCopyright \(c\) 2026 konomanoasa\n[\s\S]*\n\nUNICODE LICENSE V3\n[\s\S]*Copyright © 1991-2026 Unicode, Inc\./);
+  });
+
+  test('Swift is generated from one commit of its source with one patch and the sparse table, and its note says what the patch gives up', () => {
+    const swift = byLanguage.get('swift');
+    assert.equal(swift.repo, 'https://github.com/konomanoasa/tree-sitter-swift');
+    assert.equal(swift.commit, '70ca9d371a42e999799e8284645a886cde4ab0f0');
+    assert.equal(swift.cli, '0.27.2');
+    assert.equal(swift.abi, 15);
+    assert.equal(swift.wasmFile, 'tree-sitter-swift.wasm');
+    assert.deepEqual(swift.source, { kind: 'source', dir: '.', generate: true, sparseTable: true, patches: ['patches/tree-sitter-swift-forms-and-versions.patch'] });
+    assert.deepEqual(swift.sha256, { wasm: '6f1e19692950e42f6850dceb1cfb48ec32e1d41ddf0098c47e4f4804d41c7825', nodeTypes: '5632030901b4f79b4767889f8a8eeb0de276d2b75339b3f999b051a50b522191' });
+    assert.match(swift.note, /gives up[\s\S]*@available\(iOS, \*\)/);
   });
 
   test('CSS and SCSS are two files of one commit: SCSS as the repository stands, CSS generated with one patch', () => {
@@ -105,7 +123,7 @@ describe('the shipped manifest', () => {
     assert.equal(typeof css.note, 'string');
   });
 
-  test('HTML is built from one commit of its source with two patches, and its note carries the licence and the old-tree warning', () => {
+  test('HTML is built from one commit of its source with two patches, and its note carries the old-tree warning', () => {
     const html = byLanguage.get('html');
     assert.equal(html.repo, 'https://github.com/WillBooster/tree-sitter-html');
     assert.equal(html.commit, '825bd9b4eaa24429b1d0a178dc83819615b3bc62');
@@ -114,7 +132,7 @@ describe('the shipped manifest', () => {
     assert.equal(html.wasmFile, 'tree-sitter-html.wasm');
     assert.deepEqual(html.source, { kind: 'source', dir: '.', generate: true, patches: ['patches/tree-sitter-html-standard-runtime.patch', 'patches/tree-sitter-html-comments.patch'] });
     assert.deepEqual(html.sha256, { wasm: '4ff4cf8317a9086494e9f0a1acdab89d2bbd006653522ee6044de62102f20c88', nodeTypes: '4ca298450d5e98a3cfb13c1025498de749ef9e6fb09356e0a20a9dac7d27e469' });
-    assert.match(html.note, /MIT, Copyright \(c\) 2014 Max Brunsfeld/);
+    assert.doesNotMatch(html.note, /Licen[cs]e/);
     assert.match(html.note, /old tree/);
   });
 
@@ -608,6 +626,17 @@ describe('the language table', () => {
     assert.equal(getLanguageDisplayName('html'), 'HTML');
     assert.deepEqual(LANGUAGES.html.commentTypes, ['comment']);
     assert.deepEqual(LANGUAGES.html.commentDelimiters, ['<!--']);
+  });
+
+  test('.swift is Swift; .swiftinterface and .gyb have no language', () => {
+    assert.equal(getLanguageForExtension('.swift'), 'swift');
+    assert.equal(getLanguageForExtension('.SWIFT'), 'swift');
+    assert.equal(languageOfPath('Package.swift'), 'swift');
+    for (const name of ['a.swiftinterface', 'a.swift.gyb', 'a.gyb']) assert.equal(languageOfPath(name), null, name);
+    assert.equal(getLanguageDisplayName('swift'), 'Swift');
+    assert.deepEqual(LANGUAGES.swift.commentTypes, ['line_comment', 'block_comment']);
+    assert.deepEqual(LANGUAGES.swift.commentDelimiters, ['//', '/*']);
+    assert.equal(LANGUAGES.swift.externalScanner, true);
   });
 
   test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {

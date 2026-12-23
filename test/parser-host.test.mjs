@@ -33,6 +33,7 @@ describe('every grammar of the language table', () => {
     // A `//` in a .css file is no comment: the browser reads the start of a rule.
     { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
     { ext: '.html', lang: 'html', src: '<!DOCTYPE html>\n<!-- c -->\n<p>x</p>\n', comments: 1 },
+    { ext: '.swift', lang: 'swift', src: '// line\n/* block /* nested */ */\nfunc main() {}\n', comments: 2 },
   ];
 
   it('the cases cover the whole table', () => {
@@ -444,6 +445,96 @@ describe('what the stylesheet grammars read (docs/languages/stylesheets.md)', ()
   }
 });
 
+describe('what the Swift grammar reads', () => {
+  const parse = (src, read) => host.withParsedFile('a.swift', src, (tree) => read(tree.rootNode));
+  const words = (root) => {
+    const found = [];
+    const open = [root];
+    while (open.length > 0) {
+      const node = open.pop();
+      if (node.childCount === 0) found.push(node.text);
+      else open.push(...node.children);
+    }
+    return found;
+  };
+  const clean = (src) => parse(src, (root) => {
+    assert.equal(root.hasError, false, root.toString());
+    assert.deepEqual(root.descendantsOfType('inactive_code'), []);
+    return words(root);
+  });
+
+  const FORMS = [
+    ['@_documentation', '@_documentation(visibility: private)\nfunc f() {}\n'],
+    ['@_lifetime', '@_lifetime(borrow x)\nfunc f(x: Int) {}\n'],
+    ['@_specialize', '@_specialize(exported: true, where T == Int)\nfunc f<T>(t: T) {}\n'],
+    ['@specialized', '@specialized(where T == Int)\nfunc f<T>(t: T) {}\n'],
+    ['@abi', '@abi(func g())\nfunc f() {}\n'],
+    ['a name of one\'s own in @available', '@available(FoundationPreview, *)\nfunc f() {}\n'],
+    ['objectFormat in #if', '#if objectFormat(ELF)\nfunc f() {}\n#endif\n'],
+  ];
+  for (const [name, src] of FORMS) {
+    it(`reads ${name}`, async () => {
+      assert.ok((await clean(src)).includes('f'));
+    });
+  }
+
+  for (const head of ['if x < 1e-6 {\n  }', 'while x > 1e-6 {\n  }', 'guard x > 1e-6 else { return }', 'switch x * 1e-6 {\n  default: break\n  }', 'for y in stride(from: 0, to: x, by: 1e-6) {\n  }']) {
+    it(`reads 1e-6 in ${head.split(' ')[0]}`, async () => {
+      const src = `func f(x: Double) {\n  ${head}\n}\n`;
+      await clean(src);
+      await parse(src, (root) => assert.deepEqual(root.descendantsOfType('floating_point_literal').map((node) => node.text), ['1e-6']));
+    });
+  }
+
+  for (const condition of ['swift(>=6.0)', 'compiler(<5)']) {
+    it(`reads both branches of #if ${condition}`, async () => {
+      const found = await clean(`#if ${condition}\nstruct Newer {}\n#else\nstruct Older {}\n#endif\n`);
+      assert.ok(found.includes('Newer') && found.includes('Older'), found.join(' '));
+    });
+
+    it(`gives an error for broken text in a branch of #if ${condition}`, async () => {
+      await parse(`#if ${condition}\nstruct ) ] {\n#endif\n`, (root) => {
+        assert.equal(root.hasError, true);
+        assert.deepEqual(root.descendantsOfType('inactive_code'), []);
+      });
+    });
+  }
+
+  const SOURCE = '// a\nimport Foundation\n/* b */\nstruct Card {\n  var title: String\n}\n';
+  for (const [name, src] of [['CRLF', SOURCE.replaceAll('\n', '\r\n')], ['lone CR', SOURCE.replaceAll('\n', '\r')], ['a byte order mark', `\uFEFF${SOURCE}`]]) {
+    it(`reads ${name}`, async () => {
+      await parse(src, (root) => {
+        assert.equal(root.hasError, false, root.toString());
+        assert.equal(root.descendantsOfType('line_comment').length, 1);
+        assert.equal(root.descendantsOfType('block_comment').length, 1);
+        assert.ok(words(root).includes('Card'));
+      });
+    });
+  }
+
+  it('finds no comment in a string or a regular expression', async () => {
+    const src = 'let a = "// no /* no */"\nlet b = """\n  // no\n  /* no */\n  """\nlet c = #"// no"#\nlet d = /\\/\\/ no/\nlet e = 1 // yes\n';
+    await parse(src, (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.deepEqual(root.descendantsOfType(['line_comment', 'block_comment']).map((node) => node.text), ['// yes']);
+    });
+  });
+
+  for (const [name, src] of [['nested brackets', '('.repeat(8192)], ['blank lines after an error', `let = )\n${'\n'.repeat(8192)}`]]) {
+    it(`can be stopped while it reads ${name}`, async () => {
+      let calls = 0;
+      const stop = { progressCallback: () => ++calls === 5 };
+      await assert.rejects(host.withParsedFile('a.swift', src, () => {}, undefined, stop), { code: 'EPARSESTOPPED' });
+      assert.equal(calls, 5);
+    });
+  }
+
+  it('reads a chain of 10,000 calls', async () => {
+    const found = await clean(`let x = a${'.f()'.repeat(10000)}\n`);
+    assert.equal(found.filter((word) => word === 'f').length, 10000);
+  });
+});
+
 describe('failure isolation', () => {
   it('a parse that traps the grammar scanner fails only on that parser: the file is retried on a fresh one, the poisoned parser leaves the cache, the next file parses', async () => {
     // A grammar's external scanner can trap on one pathological input (tree-sitter-ruby on a 256+ character heredoc delimiter did), and the trap leaves that parser unusable: every later parse on it throws. The pinned Ruby grammar no longer traps, so the trap is simulated: the first parser the runtime makes throws on every parse.
@@ -500,8 +591,8 @@ describe('failure isolation', () => {
   });
 
   it('an extension no language owns is refused', async () => {
-    await assert.rejects(host.withParsedFile('foo.swift', 'let x = 1', () => {}), /no parser for extension/);
-    assert.throws(() => host.grammarWasmHash('.swift'), /no grammar for extension/);
+    await assert.rejects(host.withParsedFile('foo.swiftinterface', 'let x = 1', () => {}), /no parser for extension/);
+    assert.throws(() => host.grammarWasmHash('.swiftinterface'), /no grammar for extension/);
   });
 });
 

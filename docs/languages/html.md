@@ -1,6 +1,6 @@
 # HTML
 
-**(not built yet: most uses of a page.)** Runes parses `.html` and `.htm` and reads from them what their elements load, the table "What is a use" below, each from the folder of the page: a `<base href>` is not read yet, and an address that starts with `/` is `unfollowed`. Runes 1.2.0 answered `null` for `.html`. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
+**(not built yet: most uses of a page.)** Runes parses `.html` and `.htm` and reads from them what their elements load, the table "What is a use" below, and what templates of other tools pull in, the table of the section on templates, each from the folder of the page: a `<base href>` is not read yet, and an address that starts with `/` is `unfollowed`. Runes 1.2.0 answered `null` for `.html`. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
 
 What Runes reads in an HTML file, which file each address leads to, and what a consumer does to get it. Runes gives an edge where the browser loads a file and the page itself says which one. Where only the server or another tool knows, it says that it does not know.
 
@@ -42,19 +42,31 @@ The official grammar makes up elements from the text of a `<textarea>` on 380 of
 
 | Written in the file | Answer |
 |---|---|
-| an address with a sign of another tool in it | one use, `unfollowed`. The signs: `{{`, `{%`, `<%`, `<?`, `${`, `@{`, `#{`, `~{`, `[[`, `%NAME%` with three capital letters or more (`%CE%` is a piece of an encoded Greek letter), and `@` at the start |
+| an address with a sign of another tool in it | one use, `unfollowed`. The signs: `{{`, `{%`, `<%`, `<?`, `${`, `@{`, `#{`, `~{`, `[[`, `%NAME%` with three capital letters or more (`%CE%` is a piece of an encoded Greek letter, and so is the start of `%A9ABC%` in `%C3%A9ABC%20.png`), and `@` at the start |
+| a `srcset` or an `imagesrcset` with a sign anywhere in its value | one use, `unfollowed`, with the whole value as its `specifier`, on the line the value starts on. It is not cut, and none of its parts is read: the commas and white space inside a sign are not the ones a browser cuts at |
 | `{% extends … %}`, `{% include … %}`, `{% import … %}`, `{% from … %}` in the text | one use, `unfollowed`, with the tag as its `specifier` |
-| `{{ template "…" }}`, `{{ partial "…" }}`, `{{ partialCached "…" }}`, `{{ block "…" }}` in the text, with `-` inside the braces or without | the same, when a quote, a backquote, `$` or `(` follows the word. Django's `{{ block.super }}` and Angular's `{{ template.title }}` are values and no use |
-| `th:replace`, `th:insert`, `th:include` | the same, with the value as its `specifier` |
+| `{{ template "…" }}`, `{{ block "…" }}` in the text, with `-` inside the braces or without | the same, when a quote, a backquote, `$` or `(` follows the word. Django's `{{ block.super }}` and Angular's `{{ template.title }}` are values and no use |
+| `partial` and `partialCached` of Hugo, anywhere inside the braces: `{{ partial "…" . }}`, `{{ with partial "…" . }}`, `{{ $v := partial "…" . }}`, `{{ return (partial "…" .) }}` | the same, one use for each pair of braces, when a quote, a backquote, `$` or `(` follows the word. Not in a string of the template, and not as a field (`.partial`) |
+| `th:replace`, `th:insert`, `th:include`, and the same as `data-th-replace`, `data-th-insert`, `data-th-include` | the same, with the value as its `specifier` |
+| an element or an attribute that starts inside a comment or the braces of a template: `{# <img src="x.png"> #}`, `{% trans "see src=x.png" %}` | its address is `unfollowed`, whatever it looks like. An attribute of the same name outside the braces goes before it |
+| a tag that pulls in a file, inside a comment of the template | no use |
 | any other address, `src="../b/x.png"` | read as in a page |
 
-The last line is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. The review of this design read 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl): of 2183 addresses 284 reach a file, 283 of them right. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance. The one wrong edge is of this kind: PaperMod, a Hugo theme, writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file.
+The comments are `{# … #}`, `{% comment %} … {% endcomment %}`, `{{/* … */}}`, `{{!-- … --}}`, `{{-- … --}}`, `<%-- … --%>`, `<#-- … -->`, `{* … *}`, `@* … *@` and `#* … *#`; the braces are `{{ … }}`, `{% … %}`, `<% … %>` and `<? … ?>`. A mark that nothing closes is text and hides nothing. What stands between two tags, as in `{% if a %}<img src="x.png">{% endif %}`, is text of the page.
+
+The last line of the table is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. The review of this design read 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl): of 2183 addresses 284 reach a file, 283 of them right. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance. The one wrong edge is of this kind: PaperMod, a Hugo theme, writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file.
+
+**Known limits of the signs:**
+
+- A quote inside a sign ends the value for the reader, so `title="{% trans "a" %} <img src='x.png'>"` holds an element for the reader and only text for a browser. Its address is followed.
+- What Smarty, Velocity, Blade and Razor write in the middle of an address (`{$x}`, `$x`, `{!! $x !!}`, `a/@x`) is no sign. Such an address finds no file, because no folder has that name, unless `..` leaves the folder again: `{$x}/../a.png` reads as `a.png`.
+- A plain name that holds a sign, such as `@2x.png`, `[[slug]].html` or `%TEMP%.png`, is `unfollowed`. `./@2x.png` is followed.
 
 **How a consumer learns that a file was read in part:** the tree has an error (`rootNode.hasError`), or the file gives uses that answer `unfollowed`. A page with an error still gives the uses the tree shows: an error is no reason to pass a page over. Some legal pages report one (a `<p>` left open at the end of the file, `a <3`, `<br/ >`), and with `<html><body><p>b` the whole tree is one error node. Its elements are read all the same. The reader reports an error in 24 of the 12 088 pages and in 147 of the 1801 other files.
 
 ## What is a use
 
-The line of a use is the line its address starts on, so each address of a `srcset` has its own. When an attribute stands twice, the first counts.
+The line of a use is the line its address starts on, so each address of a `srcset` has its own, but for one that a template fills in. When an attribute stands twice, the first counts.
 
 | Element | Attribute | Counts when |
 |---|---|---|

@@ -1,7 +1,7 @@
 /**
  * The language table: which file extensions a language owns, the grammar file it parses with, and the syntax-node types of its comments. The grammar pins themselves (repository, commit, sha256, how to build) live in grammars/manifest.json; this table only names the file a pin produces. Every `wasmFile` here is pinned in the manifest (a test checks it).
  *
- * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus CSS, SCSS, HTML, JSON, YAML and TOML. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
+ * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus Swift, CSS, SCSS, HTML, JSON, YAML and TOML. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
  */
 // `commentTypes` and `commentDelimiters` were verified by parsing a sample with each grammar; they drive comment scanning (suppression markers, comment-based rules), so a wrong value silently breaks comment handling for that language.
 export const LANGUAGES = {
@@ -48,6 +48,7 @@ export const LANGUAGES = {
         commentDelimiters: ['//', '/*'],
     },
     kotlin: { id: 'kotlin', extensions: ['.kt', '.kts'], wasmFile: 'tree-sitter-kotlin.wasm', externalScanner: true, commentTypes: ['line_comment', 'block_comment'], commentDelimiters: ['//', '/*'] },
+    swift: { id: 'swift', extensions: ['.swift'], wasmFile: 'tree-sitter-swift.wasm', externalScanner: true, commentTypes: ['line_comment', 'block_comment'], commentDelimiters: ['//', '/*'] },
     yaml: { id: 'yaml', extensions: ['.yaml', '.yml'], wasmFile: 'tree-sitter-yaml.wasm', externalScanner: true, commentTypes: ['comment'], commentDelimiters: ['#'] },
     // A `//` in a .css file is no comment: the grammar shows an `inline_comment`, and a browser reads the start of a rule. So CSS leaves it out.
     css: { id: 'css', extensions: ['.css'], wasmFile: 'tree-sitter-css.wasm', externalScanner: true, commentTypes: ['block_comment'], commentDelimiters: ['/*'] },
