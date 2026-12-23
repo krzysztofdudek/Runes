@@ -1,5 +1,5 @@
 import type { Node } from 'web-tree-sitter';
-import { lessAddress, lessUse, type LessAddress } from './less-text.mjs';
+import { lessAddress, lessUrlInString, lessUse, type LessAddress } from './less-text.mjs';
 import { lineReader } from './lines.mjs';
 import { single, type DetectedDep, type ParsedFile } from './types.mjs';
 
@@ -58,8 +58,12 @@ export function lessUrlUses(file: ParsedFile): DetectedDep[] {
   };
   walkValues(file.tree.rootNode, (node, inValue) => {
     if (node.type === 'declaration' && isCustom(node)) custom.push(node.endIndex);
-    if (node.type !== 'call_expression' || !inValue) return true;
+    if (!inValue || (node.type !== 'call_expression' && node.type !== 'string_value')) return true;
     while (custom.length > 0 && custom[custom.length - 1]! <= node.startIndex) custom.pop();
+    if (node.type === 'string_value') {
+      add(lessUrlInString(node), 'url', custom.length > 0);
+      return true;
+    }
     const name = functionName(node);
     const inCustom = custom.length > 0;
     if (name === 'url') {

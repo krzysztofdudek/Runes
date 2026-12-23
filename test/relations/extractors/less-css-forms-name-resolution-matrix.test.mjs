@@ -10,7 +10,7 @@ describe('Less name resolution: addresses in values, CSS Modules and Tailwind', 
   it('less-tailwind-reference-edge', () => runCase('less-tailwind-reference-edge'));
   it('less-url-custom-property-silence', () => runCase('less-url-custom-property-silence'));
   it('less-url-data-silence', () => runCase('less-url-data-silence'));
-  it('less-url-escaped-string-silence', () => runCase('less-url-escaped-string-silence'));
+  it('less-url-escaped-string-edge', () => runCase('less-url-escaped-string-edge'));
   it('less-url-fragment-silence', () => runCase('less-url-fragment-silence'));
   it('less-url-in-detached-ruleset-edge', () => runCase('less-url-in-detached-ruleset-edge'));
   it('less-url-in-line-comment-silence', () => runCase('less-url-in-line-comment-silence'));

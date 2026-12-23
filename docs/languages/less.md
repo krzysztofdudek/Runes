@@ -85,6 +85,8 @@ The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dep
 
 `specifier` is the address as the file writes it. In the four `less-` forms nothing is decoded, because Less decodes nothing there: `\61` and `%20` name files with these characters in their names. In the other forms the escapes are read as in CSS. A `'computed'` hint is always `unfollowed`. `@import`, `@plugin` and `url` count in lower case only: Less refuses `@Import "a"` and `URL(a.png)`.
 
+**A string behind `~` that is one whole `url(…)`,** as `~"url(a.png)"` or `~'url("@{d}/a.png")'`, is that `url()`, in lower case: Less writes it without the quotes, and the tools load the file. It counts where a `url()` counts, with the form `'url'`, or `'computed'` when `@{…}` or `${…}` stands in it.
+
 **An `@import` counts wherever it stands.** Less reads every import before it works anything out. So one in a mixin nobody calls, behind `when (false)`, in a rule, in `@media` or in an unused detached ruleset loads its file too. It also counts under an `ERROR` node.
 
 **Which `@import` Less leaves in its output:**
@@ -102,7 +104,7 @@ Such an import counts only at the top level of the file, after rules as well, be
 
 - an empty address, `url(#id)`, `?x=1` alone, and `data:`;
 - anything in a comment. `//` opens one inside a value too: in `a: 1px, //"q"; @import "b";` the import is part of the comment. `//@magento_import` is a comment;
-- an address in a string: `content: "url(a.png)"`, `~"url(a.png)"`;
+- an address in a string: `content: "url(a.png)"`, `e("url(a.png)")`, `~"url(a.png) no-repeat"`. One string is different, the one under this list;
 - a string behind `~` in `composes`, `@value`, `:import`, `var(… from …)`, `image-set()`, `src()`, `@reference` or `@config`: Less writes it without its quotes, and no tool loads it;
 - a `url()` in a selector, in the condition of an at-rule or in `@namespace`;
 - a broken `url()`, as in CSS: one with a space inside an address without quotes, for one;
@@ -209,6 +211,7 @@ Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.
 | a loaded sheet, in the rows of the last table that say "the starting sheet" | the tool reads the address from another folder. The edge is wrong if a file of that name stands in both places. In 21 projects with 2,558 sheets, 1,439 of which a sheet of another folder loads, these forms have 2 relative addresses, and both lead to a file beside the sheet | write the address through an alias, or write `url()` |
 | a project that runs `lessc` without `--rewrite-urls=all` | `url()` and `data-uri()` count from the starting sheet. In 32 projects 3417 relative addresses lead to a file beside the sheet and 15 only to one beside the starting sheet | set `rewriteUrls` |
 | a `.css` file that a Less sheet of another folder loads with `inline` | webpack and Angular read its addresses from the starting sheet, and Runes from the file, as in every `.css` file | load it with `less` in place of `inline` |
+| an address that Less puts together from strings or functions, as `e("url(a.png)")` or `%()` do | no use. No project read for this page writes it with `e()` | write `url()` |
 | a plugin with a file lookup of its own (`less-plugin-glob`, OpenUI5's `rootPaths`) | it may take any address elsewhere | check an edge of such a project against what the plugin gives |
 | a name of `@value` inside an address | the tools put its value there, and Runes does not | rename the value |
 | a run of thousands of `[;` | the runtime of the parser throws a `RuntimeError`, as PHP can. 9 KB of `[; ` is enough | parse in a process you can start again |
