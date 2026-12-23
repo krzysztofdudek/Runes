@@ -24,8 +24,8 @@ const PER_LANGUAGE = {
   python: 114,
   ruby: 38,
   rust: 207,
-  scss: 137,
-  typescript: 193,
+  scss: 139,
+  typescript: 194,
 };
 
 test('the catalogue holds these cases of each language', () => {

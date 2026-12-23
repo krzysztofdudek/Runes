@@ -10654,6 +10654,7 @@ scripts/babel/__tests__/transform-lazy-jsx-import-test.js:14	packages/react/jsx-
 scripts/babel/__tests__/transform-lazy-jsx-import-test.js:20	packages/react/jsx-runtime.js
 scripts/babel/transform-react-version-pragma.js:3	scripts/babel/getComments.js
 scripts/babel/transform-test-gate-pragma.js:5	scripts/babel/getComments.js
+scripts/bench/benchmarks/hacker-news/style.css:43	scripts/bench/benchmarks/hacker-news/grayarrow.gif
 scripts/bench/runner.js:11	scripts/bench/build.js
 scripts/bench/runner.js:14	scripts/bench/stats.js
 scripts/bench/runner.js:15	scripts/bench/server.js

@@ -696,6 +696,7 @@ src/views/dashboard/graphs/Bar.vue:26	src/views/dashboard/graphs/components/Lege
 src/views/dashboard/graphs/Bar.vue:27	src/store/modules/app.ts
 src/views/dashboard/graphs/Bar.vue:28	src/constants/data.ts
 src/views/dashboard/graphs/Card.vue:36	src/types/dashboard.ts
+src/views/dashboard/graphs/EndpointList.vue:233	src/views/dashboard/graphs/style.scss
 src/views/dashboard/graphs/EndpointList.vue:65	src/store/modules/selectors.ts
 src/views/dashboard/graphs/EndpointList.vue:68	src/types/dashboard.ts
 src/views/dashboard/graphs/EndpointList.vue:69	src/types/selector.ts
@@ -706,6 +707,7 @@ src/views/dashboard/graphs/EndpointList.vue:73	src/router/index.ts
 src/views/dashboard/graphs/EndpointList.vue:74	src/hooks/useDashboardsSession.ts
 src/views/dashboard/graphs/EndpointList.vue:75	src/types/dashboard.ts
 src/views/dashboard/graphs/EndpointList.vue:76	src/views/dashboard/graphs/components/ColumnGraph.vue
+src/views/dashboard/graphs/InstanceList.vue:263	src/views/dashboard/graphs/style.scss
 src/views/dashboard/graphs/InstanceList.vue:84	src/store/modules/selectors.ts
 src/views/dashboard/graphs/InstanceList.vue:85	src/store/modules/dashboard.ts
 src/views/dashboard/graphs/InstanceList.vue:86	src/types/dashboard.ts
@@ -724,6 +726,7 @@ src/views/dashboard/graphs/Line.vue:34	src/utils/is.ts
 src/views/dashboard/graphs/Line.vue:35	src/store/modules/app.ts
 src/views/dashboard/graphs/Line.vue:36	src/store/modules/dashboard.ts
 src/views/dashboard/graphs/Line.vue:37	src/constants/data.ts
+src/views/dashboard/graphs/ServiceList.vue:306	src/views/dashboard/graphs/style.scss
 src/views/dashboard/graphs/ServiceList.vue:76	src/types/dashboard.ts
 src/views/dashboard/graphs/ServiceList.vue:77	src/store/modules/selectors.ts
 src/views/dashboard/graphs/ServiceList.vue:78	src/store/modules/dashboard.ts
@@ -1013,9 +1016,11 @@ src/views/dashboard/related/profile/components/SpanTree.vue:61	src/views/dashboa
 src/views/dashboard/related/profile/components/SpanTree.vue:62	src/views/dashboard/data.ts
 src/views/dashboard/related/profile/components/Stack/Container.vue:44	src/store/modules/profile.ts
 src/views/dashboard/related/profile/components/Stack/Container.vue:47	src/views/dashboard/related/profile/components/Stack/Item.vue
+src/views/dashboard/related/profile/components/Stack/Container.vue:78	src/views/dashboard/related/profile/components/Stack/profile.scss
 src/views/dashboard/related/profile/components/Stack/Index.vue:27	src/views/dashboard/related/profile/components/Stack/Container.vue
 src/views/dashboard/related/profile/components/Stack/Item.vue:53	src/store/modules/app.ts
 src/views/dashboard/related/profile/components/Stack/Item.vue:54	src/constants/data.ts
+src/views/dashboard/related/profile/components/Stack/Item.vue:74	src/views/dashboard/related/profile/components/Stack/profile.scss
 src/views/dashboard/related/profile/components/TaskList.vue:107	src/store/modules/selectors.ts
 src/views/dashboard/related/profile/components/TaskList.vue:108	src/store/modules/profile.ts
 src/views/dashboard/related/profile/components/TaskList.vue:109	src/types/profile.ts
@@ -1058,6 +1063,7 @@ src/views/dashboard/related/topology/config/Settings.vue:163	src/hooks/useExpres
 src/views/dashboard/related/topology/config/Settings.vue:164	src/types/dashboard.ts
 src/views/dashboard/related/topology/config/Settings.vue:165	src/types/topology.ts
 src/views/dashboard/related/topology/config/Settings.vue:166	src/views/dashboard/related/topology/config/Metrics.vue
+src/views/dashboard/related/topology/pod/InstanceMap.vue:181	src/views/dashboard/related/topology/style.scss
 src/views/dashboard/related/topology/pod/InstanceMap.vue:37	src/types/topology.ts
 src/views/dashboard/related/topology/pod/InstanceMap.vue:38	src/store/modules/topology.ts
 src/views/dashboard/related/topology/pod/InstanceMap.vue:39	src/store/modules/dashboard.ts
@@ -1081,6 +1087,7 @@ src/views/dashboard/related/topology/pod/Sankey.vue:23	src/types/topology.ts
 src/views/dashboard/related/topology/pod/Sankey.vue:24	src/types/dashboard.ts
 src/views/dashboard/related/topology/pod/Sankey.vue:25	src/store/modules/app.ts
 src/views/dashboard/related/topology/pod/Sankey.vue:26	src/constants/data.ts
+src/views/dashboard/related/topology/service/HierarchyMap.vue:189	src/views/dashboard/related/topology/style.scss
 src/views/dashboard/related/topology/service/HierarchyMap.vue:39	src/types/topology.ts
 src/views/dashboard/related/topology/service/HierarchyMap.vue:40	src/store/modules/topology.ts
 src/views/dashboard/related/topology/service/HierarchyMap.vue:41	src/store/modules/dashboard.ts
@@ -1150,6 +1157,7 @@ src/views/dashboard/related/trace/components/D3Graph/utils/d3-trace-tree.ts:22	s
 src/views/dashboard/related/trace/components/D3Graph/utils/d3-trace-tree.ts:23	src/utils/color.ts
 src/views/dashboard/related/trace/components/D3Graph/utils/helper.ts:18	src/types/trace.ts
 src/views/dashboard/related/trace/components/D3Graph/utils/trace-table.ts:18	src/types/trace.ts
+src/views/dashboard/related/trace/components/Table/TableContainer.vue:163	src/views/dashboard/related/trace/components/Table/table.scss
 src/views/dashboard/related/trace/components/Table/TableContainer.vue:59	src/types/trace.ts
 src/views/dashboard/related/trace/components/Table/TableContainer.vue:60	src/views/dashboard/related/trace/components/Table/TableItem.vue
 src/views/dashboard/related/trace/components/Table/TableContainer.vue:61	src/views/dashboard/related/trace/components/Table/data.ts
@@ -1163,6 +1171,7 @@ src/views/dashboard/related/trace/components/Table/TableItem.vue:158	src/views/d
 src/views/dashboard/related/trace/components/Table/TableItem.vue:159	src/views/dashboard/data.ts
 src/views/dashboard/related/trace/components/Table/TableItem.vue:160	src/types/trace.ts
 src/views/dashboard/related/trace/components/Table/TableItem.vue:161	src/utils/color.ts
+src/views/dashboard/related/trace/components/Table/TableItem.vue:297	src/views/dashboard/related/trace/components/Table/table.scss
 src/views/dashboard/related/trace/components/TraceList/Filter.vue:100	src/store/modules/app.ts
 src/views/dashboard/related/trace/components/TraceList/Filter.vue:101	src/store/modules/selectors.ts
 src/views/dashboard/related/trace/components/TraceList/Filter.vue:102	src/utils/timeFormat.ts
