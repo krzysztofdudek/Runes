@@ -182,8 +182,10 @@ function putTogether(records, world, passes) {
         if (module === undefined)
             return false;
         const sight = world.sight(file, module);
+        if (sight === 'testable')
+            return true;
         if (access === 'internal')
-            return sight === 'testable';
+            return false;
         if (sight === undefined && !(member && world.loads(file, module)))
             return false;
         return access === 'public' || world.packageOf(declaredIn) === world.packageOf(file);

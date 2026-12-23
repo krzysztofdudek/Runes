@@ -178,7 +178,9 @@ test('a public type of a module is seen only where the module is imported, a pac
   assert.deepEqual(seen(of(...entries), other), []);
   assert.deepEqual(seen(of(...entries), testing), ['Open', 'Shared', 'Hidden']);
   assert.deepEqual(seen(of(...entries), lib), ['Open', 'Shared', 'Hidden', 'Mine']);
-  assert.deepEqual(seen(lookup(makeSwiftTypes, entries, { packageOf: (file) => file === lib ? 'q' : 'p' }), use), ['Open']);
+  const apart = lookup(makeSwiftTypes, entries, { packageOf: (file) => file === lib ? 'q' : 'p' });
+  assert.deepEqual(seen(apart, use), ['Open']);
+  assert.deepEqual(seen(apart, testing), ['Open', 'Shared', 'Hidden'], '@testable shows what is of another package too');
 });
 
 test('two imported modules that add a type of one name make the answer ambiguous', () => {

@@ -65,7 +65,7 @@ test('step 1: an extension of A.B opens B and not A', () => {
   assert.deepEqual(type(l, 'Item', C, 'extension API.V2'), files(A));
 });
 
-test('step 1: a supertype from outside does not end the search, and hides its parameter names', () => {
+test('step 1: a supertype from outside does not end the search', () => {
   const l = lookup([
     [A, record([decl('Place'), decl('Element')])],
     [B, record([decl('extension Card+Place')], [ext('Card')])],
@@ -74,8 +74,26 @@ test('step 1: a supertype from outside does not end the search, and hides its pa
   ]);
   assert.deepEqual(type(l, 'Place', C, 'Card+Found'), files(B));
   assert.deepEqual(type(l, 'Frame', D, 'Panel'), files(C), 'the types the repository added to it');
-  assert.deepEqual(type(l, 'Element', D, 'Panel'), 'outside');
   assert.deepEqual(type(l, 'Element', D), files(A));
+});
+
+test('step 1: a name a supertype from outside may declare is outside, and unfollowed where the repository has a type of it the file sees', () => {
+  const l = lookup([
+    [CORE, record([pub('ID'), decl('Key')])],
+    [A, record([decl('Element'), decl('Value', 'struct', { access: 'private' })])],
+    [B, record([decl('Row', 'struct', { supers: ['Sequence'] }), decl('Row+Body', 'struct', { supers: ['View'] }), decl('Out'), decl('Out+Index'), decl('Out+In', 'struct', { supers: ['Collection'] })], [], { imports: imports('Core') })],
+    [C, record([decl('Box', 'struct', { params: ['Element'] }), decl('Box+It', 'struct', { supers: ['IteratorProtocol'] })])],
+  ]);
+  assert.deepEqual(type(l, 'Element', B, 'Row'), 'unfollowed');
+  assert.deepEqual(value(l, 'Element', B, 'Row'), 'unfollowed');
+  assert.deepEqual(type(l, 'Element.Part', B, 'Row'), 'unfollowed');
+  assert.deepEqual(type(l, 'ID', B, 'Row'), 'unfollowed', 'in a module the file imports');
+  assert.deepEqual(type(l, 'Index', B, 'Out+In'), 'unfollowed', 'in a type further out');
+  assert.deepEqual(type(l, 'Body', B, 'Row'), files(B), 'the own member comes before');
+  assert.deepEqual(type(l, 'Success', B, 'Row'), 'outside', 'no type of the name');
+  assert.deepEqual(type(l, 'Value', B, 'Row'), 'outside', 'one the file does not see');
+  assert.deepEqual(type(l, 'Key', B, 'Row'), 'outside', 'nor this one');
+  assert.deepEqual(type(l, 'Element', C, 'Box+It'), 'outside', 'a type parameter further out');
 });
 
 test('step 1: in an extension of a type from outside, what the repository added, then the parameter names', () => {
@@ -141,6 +159,44 @@ test('step 4, case 59: an @_exported import in one file counts for the module, a
     [USE, record()],
   ]);
   assert.deepEqual(value(l, 'Order'), files(CORE));
+});
+
+test('steps 3 and 4: a module that declares the name hides what it passes on', () => {
+  const MID = 'Sources/Net/Mid.swift';
+  const l = lookup([
+    [CORE, record([pub('Row'), pub('Only'), pub('Tone', 'enum', { members: [{ name: 'gold', kind: 'case', access: 'public' }] })])],
+    [KIT, record([pub('Row'), pub('Tone'), decl('Only')], [], { imports: [{ path: 'Core', attributes: ['_exported'] }, { path: 'Foundation.Row', kind: 'struct', attributes: ['_exported'] }] })],
+    [OTHER, record([pub('Row')], [], exported('Core.Row', 'struct'))],
+    [MID, record([], [], exported('Kit'))],
+    [USE, importing('Kit')],
+    [A, importing('Other')],
+    [B, importing('Net')],
+    [C, importing('Kit', 'Core')],
+  ]);
+  assert.deepEqual(type(l, 'Row'), files(KIT));
+  assert.deepEqual(value(l, 'Tone.gold'), files(KIT), 'the member of the hidden one is not asked');
+  assert.deepEqual(type(l, 'Kit.Row'), files(KIT));
+  assert.deepEqual(type(l, 'Only'), files(CORE), 'a type the file does not see hides nothing');
+  assert.deepEqual(type(l, 'Row', A), files(OTHER), 'one name passed on alone too');
+  assert.deepEqual(type(l, 'Row', B), files(KIT), 'further on too');
+  assert.deepEqual(type(l, 'Row', C), ambiguous(CORE, KIT), 'the file imports the hidden module itself');
+});
+
+test('step 3: an import of one name leads through what the module passes on', () => {
+  const l = lookup([
+    [CORE, record([pub('Row'), pub('Part', 'func')])],
+    [KIT, record([], [], { imports: [{ path: 'Core', attributes: ['_exported'] }, { path: 'Foundation', attributes: ['_exported'] }] })],
+    [OTHER, record([pub('Row'), pub('URL'), pub('Part')])],
+    [NET, record([], [], exported('Core.Row', 'struct'))],
+    [USE, record([], [], { imports: [scoped('Kit.Row'), scoped('Kit.URL'), scoped('Kit.Part', 'func'), ...imports('Other')] })],
+    [B, importing('Net')],
+  ]);
+  assert.deepEqual(type(l, 'Row'), files(CORE));
+  assert.deepEqual(type(l, 'URL'), 'outside', 'nobody in the repository declares it there');
+  assert.deepEqual(type(l, 'Part'), files(OTHER), 'a function is no type');
+  assert.deepEqual(value(l, 'Part'), 'unfollowed');
+  assert.deepEqual(type(l, 'Net.Row', B), files(CORE), 'one name passed on, written with the module');
+  assert.deepEqual(l.resolve('Kit.Row', 'swift-declaration', USE, ''), files(CORE));
 });
 
 test('step 4, case 61: a type that cannot be seen hides nothing', () => {
@@ -371,6 +427,313 @@ test('two files of one owner and of two: all files are answered, owners are not 
 test('names written with backticks that hold a dot or a colon', () => {
   const l = lookup([[A, record([decl('a\\.b')])], [USE, record()]]);
   assert.deepEqual(type(l, 'a\\.b'), files(A));
+});
+
+test('step 1: two parts of A & B with one name are ambiguous, and an extended type that cannot be told ends the search', () => {
+  const l = lookup([
+    [CORE, record([pub('Kind')])],
+    [OTHER, record([pub('Kind')])],
+    [A, record([decl('P', 'protocol'), decl('P+Item', 'associatedtype'), decl('Both', 'typealias', { alias: ['P', 'Q'] }), decl('Row')])],
+    [B, record([decl('Q', 'protocol'), decl('Q+Item', 'associatedtype'), decl('Card', 'struct', { supers: ['Both'] })])],
+    [C, record([decl('Both2', 'typealias', { alias: ['P', 'Q'] })], [ext('Kind', { members: ['one'] }), ext('Both2', { members: ['size'] })], { imports: imports('Core', 'Other') })],
+  ]);
+  assert.deepEqual(value(l, 'Item', B, 'Card'), ambiguous(A, B));
+  assert.deepEqual(value(l, 'Item', C, 'extension Both2'), ambiguous(A, B));
+  assert.deepEqual(value(l, 'Card.Item.x', B), ambiguous(A, B));
+  assert.deepEqual(type(l, 'Row', C, 'extension Kind'), 'unfollowed');
+  assert.deepEqual(value(l, 'Self.one', C, 'extension Kind'), 'unfollowed');
+  assert.deepEqual(value(l, 'Self.size', C, 'extension Both2'), files(C));
+  assert.deepEqual(value(l, 'Self.Item', C, 'extension Both2'), files(A, B));
+});
+
+test('step 1: a value the repository adds to a type from outside hides nothing in the place of a type', () => {
+  const l = lookup([[A, record([decl('Row')])], [B, record([], [ext('Color', { members: ['Row'] })])]]);
+  assert.deepEqual(type(l, 'Row', B, 'extension Color'), files(A));
+  assert.deepEqual(value(l, 'Row', B, 'extension Color'), 'unfollowed');
+});
+
+test('step 5 asks the types around one after the other', () => {
+  const l = lookup([[A, record([decl('P', 'protocol'), decl('extension P+Mark', 'typealias', { alias: ['Int'] })], [ext('P')])], [B, record([decl('Out', 'struct', { supers: ['P'] }), decl('Out+In')])]]);
+  assert.deepEqual(type(l, 'Mark', B, 'Out+In'), files(A));
+});
+
+test('step 4: of two imports a member picks also by a nested type, and a function of the name beside a type is not told', () => {
+  const l = lookup([
+    [CORE, record([pub('Tone'), pub('Tone+Part'), pub('Mix')])],
+    [OTHER, record([pub('Tone'), pub('Mix', 'func')])],
+    [USE, importing('Core', 'Other')],
+  ]);
+  assert.deepEqual(value(l, 'Tone.Part'), files(CORE));
+  assert.deepEqual(value(l, 'Mix'), 'unfollowed');
+  assert.deepEqual(type(l, 'Mix'), files(CORE));
+});
+
+test('step 3: what an import of the name alone finds is not touched by what other imports open', () => {
+  const l = lookup([
+    [CORE, record([pub('Row')])],
+    [OTHER, record([pub('Row', 'func')], [], { damaged: true, unseen: ['Row'] })],
+    [KIT, record([], [], { damaged: true, unseen: ['Row'], ...exported('Core.Row', 'struct') })],
+    [USE, record([], [], { imports: [scoped('Core.Row'), ...imports('Other')] })],
+    [A, importing('Kit')],
+    [B, record([], [], { imports: [scoped('Foundation.Row'), scoped('Core.Row')] })],
+    [C, record([], [], { imports: [scoped('Kit.Row')] })],
+    [D, record([], [], { imports: [scoped('Kit.Row'), scoped('Core.Row')] })],
+  ]);
+  assert.deepEqual(type(l, 'Row'), files(CORE));
+  assert.deepEqual(value(l, 'Row'), files(CORE));
+  assert.deepEqual(type(l, 'Row', A), 'unfollowed', 'Kit may declare one of its own');
+  assert.deepEqual(type(l, 'Kit.Row', A), 'unfollowed');
+  assert.deepEqual(type(l, 'Row', B), 'unfollowed', 'from outside and from the repository');
+  assert.deepEqual(type(l, 'Row', C), 'unfollowed');
+  assert.deepEqual(type(l, 'Row', D), 'unfollowed');
+});
+
+test('an import of a path without a kind opens the module, and one of a name in a module without files is unfollowed', () => {
+  const l = lookup([
+    [CORE, record([pub('Row')])],
+    [OTHER, record([pub('Gone')])],
+    [USE, importing('Core.Part')],
+    [A, record([], [], { imports: [scoped('Net.Gone'), ...imports('Other')] })],
+  ]);
+  assert.deepEqual(type(l, 'Row'), files(CORE));
+  assert.deepEqual(type(l, 'Gone', A), 'unfollowed');
+});
+
+test('@testable of the file stays when the module is passed on too, and counts in no other file', () => {
+  const testable = (path, ...more) => ({ path, attributes: ['testable', ...more] });
+  const l = lookup([
+    [CORE, record([decl('Low'), pub('High')])],
+    [KIT, record([], [], exported('Core'))],
+    [USE, record([], [], { imports: [testable('Core'), ...imports('Kit')] })],
+    [A, record([], [], { imports: [testable('Core', '_exported')] })],
+    [B, record()],
+  ]);
+  assert.deepEqual(type(l, 'Low'), files(CORE));
+  assert.deepEqual(type(l, 'Low', A), files(CORE));
+  assert.deepEqual(type(l, 'High', B), files(CORE));
+  assert.deepEqual(type(l, 'Low', B), 'outside');
+});
+
+test('a member another module adds is seen once a file of the module imports it, and in a file of no target only by its own import', () => {
+  const l = lookup([
+    [CORE, record([pub('Theme')])],
+    [KIT, record([], [ext('Theme', { members: [{ name: 'dark', access: 'public' }] })], { imports: imports('Core') })],
+    [OTHER, importing('Core')],
+    [USE, importing('Core')],
+    [A, importing('Kit')],
+    ['App/a/A.swift', importing('Kit')],
+    ['App/b/B.swift', importing('Core')],
+  ]);
+  assert.deepEqual(value(l, 'Theme.dark'), files(KIT));
+  assert.deepEqual(value(l, 'Theme.dark', OTHER), files(CORE), 'no file of Other imports Kit');
+  assert.deepEqual(value(l, 'Theme.dark', 'App/b/B.swift'), files(CORE));
+});
+
+test('two modules of one name: a name only one of them has is not told, unless it is imported alone', () => {
+  const [ONE, TWO, X, Y] = ['a/Sources/Core/A.swift', 'b/Sources/Core/B.swift', 'use/x.swift', 'use/y.swift'];
+  const l = lookup([[ONE, record([pub('Row'), pub('Row+In'), pub('make', 'func')])], [TWO, record([pub('Mix', 'macro')])], [X, importing('Core')], [Y, record([], [], { imports: [scoped('Core.Row')] })]], {
+    manifests: { 'a/Package.swift': manifest(['Core']), 'b/Package.swift': manifest(['Core']) },
+  });
+  assert.deepEqual(type(l, 'Row', X), ambiguous(ONE));
+  assert.deepEqual(type(l, 'Row', Y), files(ONE));
+  assert.deepEqual(type(l, 'Core.Row.In', X), ambiguous(ONE));
+  assert.deepEqual(type(l, 'Core::Row', X), ambiguous(ONE));
+  assert.deepEqual(l.resolve('Core.make', 'swift-declaration', X, ''), ambiguous(ONE));
+  assert.deepEqual(type(l, 'Core.Gone', X), 'unfollowed');
+  assert.deepEqual(l.resolve('Core.Mix', 'swift-macro', X, ''), files(TWO));
+});
+
+test('a dotted name for a supertype or an extended type is never the type before its last name', () => {
+  const l = lookup([
+    [A, record([decl('Order'), decl('Order+Row'), decl('Panel', 'class', { supers: ['NSView'] })])],
+    [B, record([decl('Row')], [ext('Order.Gone')])],
+    [C, record([decl('Card', 'class', { supers: ['Order.Gone'] })])],
+    [D, record([], [ext('Panel.Style', { members: ['flat'] })])],
+    [USE, record()],
+  ]);
+  assert.deepEqual(type(l, 'Order.Gone'), files(A), 'a use leads to what is known');
+  assert.deepEqual(type(l, 'Order.Gone.Row'), 'unfollowed');
+  assert.deepEqual(type(l, 'Panel.Style.Row'), 'outside');
+  assert.deepEqual(type(l, 'Row', B, 'extension Order.Gone'), 'unfollowed');
+  assert.deepEqual(type(l, 'Row', C, 'Card'), 'unfollowed');
+  assert.deepEqual(type(l, 'Row', D, 'extension Panel.Style'), files(B));
+});
+
+test('what the repository adds to a type from outside is found when the type is imported by its name, or passed on', () => {
+  const l = lookup([
+    [CORE, record([], [], exported('Foundation.Date', 'struct'))],
+    [KIT, record([], [], exported('Foundation'))],
+    [A, record([decl('extension Date+Span')], [ext('Date', { members: ['start'] })], { imports: [scoped('Foundation.Date')] })],
+    [USE, importing('Core', 'Kit')],
+  ]);
+  assert.deepEqual(value(l, 'Date.start', A), files(A));
+  assert.deepEqual(type(l, 'Date.Span', A), files(A));
+  assert.deepEqual(value(l, 'Date.start'), files(A));
+  assert.deepEqual(value(l, 'Core.Date.start'), files(A));
+  assert.deepEqual(value(l, 'Kit.Date.start'), files(A));
+  assert.deepEqual(value(l, 'Date.now', A), 'outside');
+  assert.deepEqual(value(l, 'Date', A), 'outside');
+});
+
+test('what the repository adds to a type from outside along a dotted name', () => {
+  const l = lookup([
+    [A, record([decl('extension Date+Span')], [ext('Date', { members: ['start'], unseen: ['Lost'] }), ext('Date.Span', { members: ['week'] })])],
+    [CORE, record([pub('extension URL+Part')], [ext('URL')])],
+    [OTHER, record([pub('extension URL+Part')], [ext('URL')])],
+    [USE, importing('Core', 'Other')],
+  ]);
+  assert.deepEqual(value(l, 'Date.Span.week'), files(A));
+  assert.deepEqual(value(l, 'Date.start.x'), 'unfollowed', 'a member through a value');
+  assert.deepEqual(type(l, 'Date.start'), 'outside', 'a value is no type');
+  assert.deepEqual(value(l, 'Date.Lost'), 'unfollowed');
+  assert.deepEqual(type(l, 'URL.Part'), ambiguous(CORE, OTHER));
+});
+
+test('the own module by its name, a module nobody imports and a target that is not known', () => {
+  const computed = `${manifest(['App', 'Core'])}package.targets.append(.target(name: "Gen", path: root + "/Gen"))\n`;
+  const l = lookup([[CORE, record([pub('Row')])], [A, record([decl('Row')])], [USE, importing('Gen')], [B, record([decl('Out'), decl('Out+Row')])]], { manifests: { 'Package.swift': computed } });
+  assert.deepEqual(type(l, 'App.Row', B, 'Out'), files(A));
+  assert.deepEqual(value(l, 'Core.Row', B), 'outside');
+  assert.deepEqual(type(l, 'Gen.Row'), 'unfollowed');
+  assert.deepEqual(type(l, 'Gen::Row'), 'unfollowed');
+  assert.deepEqual(l.resolve('Gen.Row', 'swift-declaration', USE, ''), 'unfollowed');
+  assert.deepEqual(l.resolve('Gen.Row', 'swift-macro', USE, ''), 'unfollowed');
+  assert.deepEqual(l.resolve('Row', 'swift-macro', USE, ''), 'unfollowed');
+  assert.deepEqual(l.resolve('Row', 'swift-declaration', USE, ''), 'unfollowed', 'no module is written');
+  assert.deepEqual(l.resolve('Row', 'swift-other', USE, ''), 'unfollowed', 'no form anybody knows');
+});
+
+test('a declaration form is read as its module sees it, and an empty module may hold it', () => {
+  const l = lookup([
+    [CORE, record([decl('helper', 'func'), decl('Impl'), decl('Impl+In')])],
+    [KIT, record([], [], exported('Core'))],
+    [USE, record()],
+  ]);
+  const declaration = (written) => l.resolve(written, 'swift-declaration', USE, '');
+  assert.deepEqual(declaration('Core.helper'), files(CORE));
+  assert.deepEqual(declaration('Core.helper.x'), 'unfollowed');
+  assert.deepEqual(declaration('Core.Impl.In'), files(CORE));
+  assert.deepEqual(declaration('Net.Impl'), 'unfollowed');
+  const l2 = lookup([[CORE, record([pub('Row'), pub('go', 'func')])], [USE, importing('Core')]]);
+  assert.deepEqual(value(l2, 'Core.go'), 'unfollowed', 'a function gives no edge');
+  assert.deepEqual(type(l2, 'Core.go'), 'outside', 'and is no type');
+});
+
+test('macros: the own module first, by the module, two of one name, a damaged file, a file in no target', () => {
+  const l = lookup([
+    [CORE, record([pub('Mix', 'macro'), pub('Low', 'macro'), pub('Two', 'macro')])],
+    [OTHER, record([pub('Two', 'macro'), decl('Hid', 'macro')], [], { damaged: true, unseen: ['Lost'] })],
+    [A, record([decl('Low', 'macro')])],
+    [USE, importing('Core', 'Other')],
+    [B, record([], [], { imports: [scoped('Core.Row')] })],
+    [KIT, record([pub('Low', 'macro')])],
+    ['App/a/A.swift', record([decl('Far', 'macro')])],
+    ['App/b/B.swift', importing('Core')],
+  ]);
+  const macro = (written, file = USE) => l.resolve(written, 'swift-macro', file, '');
+  assert.deepEqual(macro('Low'), files(A));
+  assert.deepEqual(macro('Core.Low'), files(CORE));
+  assert.deepEqual(macro('Core::Low'), files(CORE));
+  assert.deepEqual(macro('App.Low'), files(A));
+  assert.deepEqual(macro('Kit.Low'), 'outside', 'not imported');
+  assert.deepEqual(macro('Foundation.Low'), 'outside');
+  assert.deepEqual(macro('Two'), ambiguous(CORE, OTHER));
+  assert.deepEqual(macro('Hid'), 'outside');
+  assert.deepEqual(macro('Lost'), 'unfollowed');
+  assert.deepEqual(macro('Mix', B), 'outside', 'an import of one name opens no macro');
+  assert.deepEqual(macro('Far', 'App/a/A.swift'), files('App/a/A.swift'));
+  assert.deepEqual(macro('Far', 'App/b/B.swift'), 'unfollowed');
+  assert.deepEqual(macro('Mix', 'App/b/B.swift'), files(CORE));
+});
+
+test('files in no target that declare one name: each its own', () => {
+  const l = lookup([['App/a/A.swift', record([decl('Row')])], ['App/b/B.swift', record([decl('Row')])], [A, record([decl('Kind')])], [B, record([decl('Kind')])]]);
+  assert.deepEqual(type(l, 'Row', 'App/a/A.swift'), files('App/a/A.swift'));
+  assert.deepEqual(type(l, 'Row', 'App/b/B.swift'), files('App/b/B.swift'));
+  assert.deepEqual(type(l, 'Kind', A), files(A, B), 'in a module both are its');
+});
+
+test('an attribute the lookup of types stops at is no macro, and a damaged extension of the environment', () => {
+  const l = lookup([[CORE, record([pub('Kept')])], [OTHER, record([pub('Kept')])], [A, record([decl('Kept', 'macro')], [ext('EnvironmentValues', { unseen: ['act'] })])], [USE, importing('Core', 'Other')]]);
+  assert.deepEqual(l.resolve('Kept', 'swift-attribute', USE, ''), ambiguous(CORE, OTHER));
+  assert.deepEqual(l.resolve('act', 'swift-environment', USE, ''), 'unfollowed');
+});
+
+test('a module without a Swift file that is there may declare anything', () => {
+  const l = lookup([[USE, importing('Core')], [A, record()]], { extra: ['Sources/Core/notes.txt'] });
+  assert.deepEqual(type(l, 'Thing'), 'unfollowed');
+  assert.deepEqual(type(l, 'Core.Thing'), 'unfollowed');
+  assert.deepEqual(type(l, 'Core::Thing'), 'unfollowed');
+  assert.deepEqual(type(l, 'Thing', A), 'outside');
+  assert.deepEqual(l.resolve('Core', 'swift-module', USE, ''), 'unfollowed');
+});
+
+test('modules that pass each other on end the search', () => {
+  const l = lookup([[CORE, record([pub('Row')], [], exported('Kit'))], [KIT, record([], [], exported('Core'))], [USE, importing('Kit')]]);
+  assert.deepEqual(type(l, 'Row'), files(CORE));
+  assert.deepEqual(type(l, 'Gone'), 'outside');
+  assert.deepEqual(l.resolve('Gone', 'swift-macro', USE, ''), 'outside');
+});
+
+test('a module imported whole and by one name opens as a whole, one name alone opens no macro and names no other target', () => {
+  const computed = `${manifest(['App', 'Core', 'Kit', 'Other'])}package.targets.append(.target(name: "Gen", path: root + "/Gen"))\n`;
+  const l = lookup([
+    [CORE, record([pub('Row'), pub('Mix', 'macro')])],
+    [KIT, record([], [], exported('Core'))],
+    [USE, record([], [], { imports: [scoped('Core.Row'), ...imports('Core', 'Foundation')] })],
+    [A, record([], [], { imports: [scoped('Kit.Row'), scoped('Gen.Part')] })],
+    [B, record([], [], { imports: [scoped('Foundation.Row'), scoped('Kit.Row', 'func')] })],
+    ['Sources/Core/go.swift', record([pub('Part', 'func')])],
+    [C, record([], [], { imports: [scoped('Foundation.Part'), scoped('Core.Part', 'func'), ...imports('Other')] })],
+    [OTHER, record([pub('Part')], [], exported('Core.Row', 'struct'))],
+    [D, importing('Other')],
+  ], { manifests: { 'Package.swift': computed } });
+  const macro = (name, file) => l.resolve(name, 'swift-macro', file, '');
+  assert.deepEqual(macro('Mix', USE), files(CORE));
+  assert.deepEqual(macro('Gone', USE), 'outside');
+  assert.deepEqual(macro('Mix', A), 'outside');
+  assert.deepEqual(macro('Mix', D), 'outside', 'nor does one name passed on');
+  assert.deepEqual(type(l, 'Part', A), 'unfollowed');
+  assert.deepEqual(type(l, 'Other', A), 'outside');
+  assert.deepEqual(type(l, 'Part', C), 'outside', 'the function is no type');
+  assert.deepEqual(type(l, 'Gen.Row', USE), 'unfollowed');
+});
+
+test('several modules of one name pass on what they pass on as doubtfully, and a sure way to one of them counts', () => {
+  const [ONE, FAR, MID, TWO, X, Y] = ['a/Sources/Core/A.swift', 'a/Sources/Far/F.swift', 'a/Sources/Mid/M.swift', 'b/Sources/Core/B.swift', 'use/x.swift', 'use2/y.swift'];
+  const make = (order) => lookup([[ONE, record([pub('Row')], [], exported('Far'))], [FAR, record([pub('Away')])], [MID, record([], [], exported('Core'))], [TWO, record()], [X, importing('Core')], [Y, importing(...order)]], {
+    manifests: { 'a/Package.swift': manifest(['Core', 'Far', 'Mid']), 'b/Package.swift': manifest(['Core']) },
+  });
+  for (const order of [['Core', 'Mid'], ['Mid', 'Core']]) {
+    const l = make(order);
+    assert.deepEqual(type(l, 'Away', X), ambiguous(FAR));
+    assert.deepEqual(type(l, 'Row', Y), files(ONE));
+  }
+});
+
+test('a name written with its module: access holds, further names are read on, a module nobody imports says nothing', () => {
+  const l = lookup([
+    [CORE, record([pub('Order'), decl('Low')])],
+    ['Sources/Core/b/Line.swift', record([pub('extension Order+Line')], [ext('Order')])],
+    [KIT, record([], [], { damaged: true, unseen: ['Lost'] })],
+    [USE, importing('Core')],
+    [A, record([decl('extension Date+Span')], [ext('Date', { members: ['start'] })])],
+  ]);
+  assert.deepEqual(type(l, 'Core.Order.Line'), files('Sources/Core/b/Line.swift'));
+  assert.deepEqual(type(l, 'Core.Low'), 'outside');
+  assert.deepEqual(type(l, 'Kit.Lost'), 'outside');
+  assert.deepEqual(value(l, 'Foundation::Date.start'), files(A));
+});
+
+test('files in no target: a macro is the own one, and a type one of them adds to a type of a module is its', () => {
+  const l = lookup([[CORE, record([pub('Order')])], [NO_A, record([decl('Mix', 'macro'), decl('extension Order+Line')], [ext('Order')], { imports: imports('Core') })], [NO_B, record([decl('Mix', 'macro')])], [NO_USE, importing('Core')]]);
+  assert.deepEqual(l.resolve('Mix', 'swift-macro', NO_A, ''), files(NO_A));
+  assert.deepEqual(type(l, 'Order.Line', NO_USE), files(NO_A));
+});
+
+test('Self.x where the extended name has a type in each branch of an #if and none has x', () => {
+  const l = lookup([[A, record([decl('One'), decl('Two'), decl('Both', 'typealias', { alias: ['One'] }), decl('Both', 'typealias', { alias: ['Two'] })])], [C, record([], [ext('Both')])]]);
+  assert.deepEqual(value(l, 'Self.Gone.x', C, 'extension Both'), 'unfollowed');
 });
 
 test('the same answers whatever was asked before and however the files are ordered', () => {
