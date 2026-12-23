@@ -21,7 +21,8 @@ describe('source and .', () => {
     ['. "$(dirname "$0")/x.sh"', ['1 script-file x.sh']],
     ['. "$ROOT/lib/x.sh"', ['1 script-part lib/x.sh']],
     ['. "$f"', ['1 computed "$f"']],
-    ['source -p lib x.sh', ['1 computed x.sh']],
+    ['source -p lib x.sh\nsource -p', ['1 computed x.sh']],
+    ['source -- -x.sh', ['1 script-process -x.sh']],
     ['source', []],
     ['source <(cat x.sh)', []],
     ['source -x y.sh', []],
@@ -64,6 +65,12 @@ describe('words that run another command', () => {
     ['timeout 5 ./x.sh', ['1 script-process x.sh']],
     ['timeout -k 5 -s KILL --foreground -v 10 ./x.sh', ['1 script-process x.sh']],
     ['timeout --kill-after=5 --signal KILL -- 10 ./x.sh', ['1 script-process x.sh']],
+    ['nice - ./x.sh', []],
+    ['sudo --stdin=a ./x.sh', []],
+    ['sudo "${X:=a}" ./x.sh\nenv $(z a=b) ./x.sh\nenv `z a=b` ./x.sh', []],
+    ['env -i bash {}/x.sh', ['1 script-process {}/x.sh']],
+    ['toString -x ./x.sh', []],
+    ['\\time source x.sh', []],
     ['nice ./x.sh\nnice -n 5 ./y.sh\nnice -10 ./z.sh\nnice --adjustment=5 ./w.sh', ['1 script-process x.sh', '2 script-process y.sh', '3 script-process z.sh', '4 script-process w.sh']],
     ['nohup ./x.sh &', ['1 script-process x.sh']],
     ['exec ./x.sh\nexec -c -l -a name ./y.sh\nexec 3>&1', ['1 script-process x.sh', '2 script-process y.sh']],
@@ -74,9 +81,11 @@ describe('words that run another command', () => {
     ['xargs -I {} -r -t -x bash x.sh {}', ['1 script-process x.sh']],
     ['xargs -I % bash lib/%\nxargs -i sh {}', ['1 computed lib/%', '2 computed {}']],
     ['xargs -0I % bash lib/%\nxargs -rI% bash lib/%\nxargs -0i sh {}\nxargs -tix sh a/x.sh\nxargs --replace sh {}\nxargs --replace=x sh a/x.sh', ['1 computed lib/%', '2 computed lib/%', '3 computed {}', '4 computed a/x.sh', '5 computed {}', '6 computed a/x.sh']],
+    ['xargs --null -I % bash lib/%\nxargs --replace= sh {}\nxargs -I', ['1 computed lib/%', '2 computed {}']],
     ['xargs --max-args 1 --replace={} --no-run-if-empty ./x.sh', ['1 script-process x.sh']],
     ['sudo env A=1 nice -n 5 timeout 5 ./x.sh', ['1 script-process x.sh']],
     ['/usr/bin/env bash x.sh\n/usr/bin/sudo ./y.sh', ['1 script-process x.sh', '2 script-process y.sh']],
+    ['~/bin/bash x.sh\n/opt/$V/bin/bash x.sh\ntools/bash x.sh', ['1 script-process x.sh', '2 script-process x.sh', '3 script-process tools/bash']],
     ['sudo source x.sh\nenv . x.sh\nxargs source x.sh\nnohup . x.sh\nexec source x.sh', []],
     ['run ./x.sh', []],
   ]);
@@ -108,6 +117,14 @@ describe('what is no use', () => {
   table([
     ['grep x.sh\nx.sh', []],
     ['/usr/bin/x.sh a\n~/bin/x.sh b\n"$HOME/bin/x.sh"\n/bin/bash', []],
+    ['a/ b\n../.. c\n"$X/lib/.." d\n"$X/./" e', []],
+    // A quote nobody closed puts lines into one word.
+    ["a/b'\nc\n' d\n$(x)/b'\nc\n' d", []],
+    ['$(x)/b\\\nc d\n"$(\nx)/b" d', ['1 computed $(x)/b\\\nc', '3 computed "$(\nx)/b"']],
+    ['deno x.js\ncat x.js', []],
+    // The `/` stands inside an expansion.
+    ['${X:-a/b}$(y)\n$((4/2))$(y)', []],
+    ['$(x)/y\n"$(x)/y"\n$(x)"a/y"', ['1 computed $(x)/y', '2 computed "$(x)/y"', '3 computed $(x)"a/y"']],
     ['$CC a.c\n"$1" b\n"${CMD[@]}"\n$(which x)\n$X.sh\n$(cat d/f)\n"$0" again\nB=/bin/bash\n$B x.sh\n$SUDO ./x.sh ', []],
     ['S=sudo\n$S ./x.sh', []],
     // zsh sets `$1` so, and the grammar reads a command: the `/` stands inside `$( )`.
@@ -140,7 +157,7 @@ describe('a function of the file named like a word Runes knows', () => {
     ['source() { :; }\nbuiltin source x.sh\ncommand source y.sh', ['2 script-process x.sh', '3 script-process y.sh']],
   ]);
   describe('in bats', () => {
-    table([['run() { :; }\n@test "t" {\n  run ./x.sh\n}', []]], 'app/a.bats');
+    table([['@test "t" {\n  run source ./x.sh\n}', ['2 script-process x.sh']], ['run() { :; }\n@test "t" {\n  run ./x.sh\n}', []]], 'app/a.bats');
   });
   // zsh needs no `;` before the brace, and the grammar gives an error for that.
   describe('in zsh', () => {
@@ -156,6 +173,8 @@ describe('a loop of zsh over a list in brackets', () => {
     ['for f (a/x.sh b/y.sh) source $f', ['1 computed $f']],
     ['for f (a/x.sh $(./y.sh)) :', ['1 script-process y.sh']],
     ['f=a/x.sh\nfor f (b/y.sh) :\nsource $f', ['3 computed $f']],
+    // The first line of many plugins, which gives `$0` a value.
+    ['0="${${(M)0:#/*}:-$PWD/$0}"\n0=a/x.sh', []],
     ['for f (a/x.sh) { : }\n(./y.sh)', ['2 script-process y.sh']],
   ], 'app/a.zsh');
 });

@@ -723,9 +723,9 @@ export function makeResolver(deps) {
             return outcome.kind === 'resolved' && !takesCall(hint, files, language, fromFile) ? { kind: 'absent' } : outcome;
         }
         // Path axis (PHP/Java/TS/JS/Py/Go/Rust/C/C++): resolution maps to AT MOST ONE file,
-        // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The one
-        // exception is Java's miss fallback into the shared JVM namespace, where a duplicate
-        // declaration or a split package IS an ambiguity.
+        // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The two
+        // exceptions are Java's miss fallback into the shared JVM namespace, where a duplicate
+        // declaration or a split package IS an ambiguity, and a shell path that several files fit.
         const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
         if (!file) {
             const fallback = jvmOutcome(hint, language, true, fromFile);

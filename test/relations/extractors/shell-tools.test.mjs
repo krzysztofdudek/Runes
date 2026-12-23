@@ -13,6 +13,12 @@ describe("ShellCheck's line", () => {
     ['# shellcheck source=lib/x.sh\n. "$X"', [`2 ${both}`]],
     ['# shellcheck disable=SC1090 source=lib/x.sh # why\n. "$X"', [`2 ${both}`]],
     ['# shellcheck source="lib/x.sh"\n# shellcheck disable=SC1091\n. "$X"', [`3 ${both}`]],
+    ["# shellcheck source='lib/x.sh'\n. \"$X\"", [`2 ${both}`]],
+    ['# shellcheck disable=SC1090\n# see source=lib/x.sh\n. "$X"', ['3 computed "$X"']],
+    ['. "$Y"\n# shellcheck source=lib/x.sh\n. "$X"', ['1 computed "$Y"', `3 ${both}`]],
+    ['# shellcheck source=lib/x.sh\n! . "$X"\n# shellcheck source=lib/x.sh\n(. "$X")', [`2 ${both}`, `4 ${both}`]],
+    ['if a; then\n  :\n  # shellcheck source=lib/x.sh\nfi; . "$X"', ['4 computed "$X"']],
+    ['case a in\n  # shellcheck source=lib/x.sh\n  a) . "$X" ;;\nesac\n{ :\n  # shellcheck source=lib/x.sh\n  . "$X"; }', [`3 ${both}`, `7 ${both}`]],
     ['# shellcheck source=lib/x.sh\r\n. "$X"\r\n', [`2 ${both}`]],
     ['# shellcheck source=lib/x.sh\n[ -f y ] && . "$X"', [`2 ${both}`]],
     ['# shellcheck source=lib/x.sh\nif true; then\n  . "$X"\n  source "$Y"\nfi\n. "$Z"', [`3 ${both}`, '4 script-process lib/x.sh | computed "$Y"', '6 computed "$Z"']],
@@ -73,6 +79,9 @@ describe('install= of a PKGBUILD', () => {
     ['install=\ninstall=()\nsource=(x.patch)\nchangelog=x.log\nother=x.install', []],
     ['install=x make', []],
   ], 'app/PKGBUILD');
+  describe('in a path of Windows', () => {
+    table([['install=x.install', ['1 script-file x.install']]], 'app\\PKGBUILD');
+  });
   describe('by the name alone', () => {
     table([['install=x.install', []]], 'app/APKBUILD');
   });

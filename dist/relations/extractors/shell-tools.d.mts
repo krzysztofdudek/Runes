@@ -6,7 +6,7 @@ import type { ShellCommand, ShellWord } from './shell.mjs';
 export declare function sourceLines(root: Node, content: string): (at: number) => string | undefined;
 /** The path a `source=` line names, counted from the folder the shell stands in. */
 export declare function sourcePath(command: ShellCommand, source: string): ShellPath;
-/** Whether the command reads a file with `source` or `.` of the shell itself. */
+/** Whether a command with a use is `source` or `.`. */
 export declare function isSource(command: ShellCommand, bats: boolean): boolean;
 /** `load x` of bats: the word, and its two readings, `x.bash` and then `x`. */
 export declare function loadUse(command: ShellCommand, bats: boolean): {

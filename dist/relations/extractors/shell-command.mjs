@@ -1,11 +1,9 @@
 import { pathFrom } from './shell-path.mjs';
 /** The text of a word as the shell looks a command up: quotes and backslashes aside. */
 export const unquoted = (text) => text.replace(/["'\\\r]/g, '');
-/** The name a word writes, for the words Runes knows: a program of the machine by its full path counts by its last part, and a variable names nothing. */
+/** The name a word writes, for the words Runes knows: a program of the machine by its full path counts by its last part. */
 function known(word) {
     const text = unquoted(word.text);
-    if (/[$`]/.test(text))
-        return undefined;
     if (!text.includes('/'))
         return text;
     return text.startsWith('/') || text.startsWith('~') ? text.slice(text.lastIndexOf('/') + 1) : undefined;
@@ -58,7 +56,7 @@ const OPTIONS = {
     sudo: {
         flags: 'AbBEHkNnPSs',
         values: 'CgprtTu',
-        longFlags: ['askpass', 'background', 'bell', 'preserve-env', 'set-home', 'reset-timestamp', 'no-update', 'non-interactive', 'preserve-groups', 'stdin', 'shell'],
+        longFlags: ['askpass', 'background', 'bell', 'set-home', 'reset-timestamp', 'no-update', 'non-interactive', 'preserve-groups', 'stdin', 'shell'],
         longValues: ['close-from', 'group', 'prompt', 'role', 'type', 'command-timeout', 'user'],
         longOptional: ['preserve-env'],
     },
@@ -85,8 +83,8 @@ const OPTIONS = {
     },
     run: { flags: '', values: '', longFlags: ['keep-empty-lines', 'separate-stderr'], other: /^(?:!|-\d+)$/ },
 };
-/** Words that are the shell's own, or run a function or a builtin of it. */
-const STAY_IN_SHELL = new Set(['builtin', 'command', 'time', 'run']);
+/** Words behind which the shell still finds its own functions and builtins. `time` is not one: the keyword is no command in the tree, and what is left is the program. */
+const STAY_IN_SHELL = new Set(['builtin', 'command', 'run']);
 /** `NAME=value` before the command of `sudo` and `env`: a word with `=` outside its expansions. */
 const assignsName = (word) => unquoted(word.text).replace(/\$\{[^}]*\}|\$\([^)]*\)|`[^`]*`/g, '$').includes('=');
 /** The string `xargs` puts each line in: an argument that holds it is not the name of a file. The command's own name is not filled in. */
@@ -95,20 +93,20 @@ function replaced(args, end) {
         const text = unquoted(args[i].text);
         const short = /^-[0oprtx]*([Ii])(.*)$/.exec(text);
         if (short !== null)
-            return short[2] || (short[1] === 'i' ? '{}' : unquoted(args[i + 1]?.text ?? '') || undefined);
+            return short[2] || (short[1] === 'i' ? '{}' : unquoted(args[i + 1]?.text ?? ''));
         if (text === '--replace')
             return '{}';
         if (text.startsWith('--replace='))
             return text.slice('--replace='.length) || '{}';
     }
-    return undefined;
+    return '';
 }
 const computed = (word) => ({ ...word, value: { base: 'nothing', up: 0, text: '' } });
 /** Takes the words that run another command off the front. `bats` says that `run` is one of them. A function of the file goes before a program or a builtin of its name, unless `builtin`, `command` or another program looks the name up: such a call names no command. */
 export function calledBy({ words, functions }, bats) {
     let at = 0;
     let inShell = true;
-    let fill;
+    let fill = '';
     const behind = new Set();
     const none = { name: undefined, args: [], inShell: false, behind };
     for (;;) {
@@ -120,7 +118,7 @@ export function calledBy({ words, functions }, bats) {
         const name = known(word);
         const options = name !== undefined && Object.hasOwn(OPTIONS, name) && (name !== 'run' || bats) ? OPTIONS[name] : undefined;
         if (options === undefined) {
-            const fills = (w) => (fill !== undefined && w.text.includes(fill) ? computed(w) : w);
+            const fills = (w) => (fill !== '' && w.text.includes(fill) ? computed(w) : w);
             return { name: word, args: words.slice(at + 1).map(fills), inShell, behind };
         }
         behind.add(name);
@@ -141,40 +139,42 @@ export function calledBy({ words, functions }, bats) {
     }
 }
 /** The nodes whose text is not written into the word as it stands. */
-const EXPANSIONS = new Set(['command_substitution', 'process_substitution', 'expansion', 'simple_expansion', 'arithmetic_expansion']);
-/** Whether the word is written with a `/` outside its expansions. */
-function slashed(node) {
-    const stack = [node];
+const EXPANSIONS = new Set(['command_substitution', 'process_substitution', 'expansion', 'arithmetic_expansion']);
+/** What the word writes outside its expansions, in no order. */
+function writtenIn(word) {
+    let out = '';
+    const stack = [word];
     while (stack.length > 0) {
         const at = stack.pop();
         if (EXPANSIONS.has(at.type))
             continue;
-        let from = at.startIndex;
+        if (at.childCount === 0)
+            out += at.text;
         const cursor = at.walk();
         if (cursor.gotoFirstChild()) {
-            do {
-                const child = cursor.currentNode;
-                // The text of a node between its children is its own.
-                if (at.text.slice(from - at.startIndex, child.startIndex - at.startIndex).includes('/'))
-                    return true;
-                stack.push(child);
-                from = child.endIndex;
-            } while (cursor.gotoNextSibling());
+            do
+                stack.push(cursor.currentNode);
+            while (cursor.gotoNextSibling());
         }
         cursor.delete();
-        if (at.text.slice(from - at.startIndex).includes('/'))
-            return true;
     }
-    return false;
+    return out.replace(/\\\r?\n/g, '');
 }
 /** The file a command word names as a script or a program to run, when it is a path of the project at all. */
 function runByPath(word, folder) {
     const { base, text } = word.value;
+    // zsh gives `$0` a value so, `0="…"`, and the grammar reads a command.
+    if (/^\d+=/.test(word.text))
+        return undefined;
     // By its name alone the shell looks in PATH, by a full path it is a program of the machine, and a word that is only a variable is a program most of the time.
     if (base === 'file' || base === 'home')
         return undefined;
+    const written = base === 'nothing' ? writtenIn(word.node) : text;
+    // Where the grammar loses a quote, one word holds the lines up to the next.
+    if (written.includes('\n'))
+        return undefined;
     if (base === 'nothing')
-        return slashed(word.node) ? { word, path: pathFrom(folder, word.value, word.text) } : undefined;
+        return written.includes('/') ? { word, path: pathFrom(folder, word.value, word.text) } : undefined;
     if (!text.includes('/') || (base === 'text' && text.startsWith('/')) || /(?:^|\/)\.{0,2}$/.test(text))
         return undefined;
     return { word, path: pathFrom(folder, word.value, word.text) };
@@ -198,7 +198,7 @@ function shellScript(args) {
                 return undefined;
         }
         else if (text.length > 1 && (text.startsWith('-') || text.startsWith('+'))) {
-            if (text.startsWith('-') && /[cs]/.test(text))
+            if (/[cs]/.test(text))
                 return undefined;
             i += 1 + (text.match(/[oO]/g)?.length ?? 0);
         }
@@ -222,12 +222,8 @@ function program(args, of) {
             return undefined;
         if (of.values.has(text))
             i++;
-        else if (text === '--')
-            continue;
-        else if (!text.startsWith('-') || text === '-') {
-            const { base, text: value } = args[i].value;
-            return of.endings.test(base === 'nothing' || value === '' ? text : value) ? args[i] : undefined;
-        }
+        else if (!text.startsWith('-') || text === '-')
+            return of.endings.test(args[i].value.text || text) ? args[i] : undefined;
     }
     return undefined;
 }

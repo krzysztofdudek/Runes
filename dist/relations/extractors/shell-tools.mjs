@@ -11,31 +11,26 @@ function directivesIn(root, content) {
     const cursor = root.walk();
     let depth = 0;
     for (;;) {
-        const type = cursor.nodeType;
-        if (cursor.nodeIsNamed && type !== 'program') {
-            const start = cursor.startIndex;
-            const row = cursor.startPosition.row;
-            const alone = () => /^[ \t\uFEFF]*$/.test(content.slice(content.lastIndexOf('\n', start - 1) + 1, start));
-            if (type === 'comment') {
-                if (alone()) {
-                    if (pending !== undefined && row !== pending.row + 1)
-                        pending = undefined;
-                    // A second `#` begins a remark.
-                    const text = cursor.nodeText.replace(/\r+$/, '').replace(/\s#.*$/, '');
-                    const found = SHELLCHECK.test(text) ? SOURCE.exec(text) : null;
-                    const source = found === null ? undefined : (found[1] ?? found[2] ?? found[3]);
-                    // `/dev/null` speaks to ShellCheck alone.
-                    if (source !== undefined && source !== '' && source !== '/dev/null')
-                        pending = { source, row };
-                    else if (pending !== undefined)
-                        pending.row = row;
-                }
-            }
-            else if (pending !== undefined && row > pending.row) {
-                if (row === pending.row + 1 && alone())
-                    out.push({ start, end: cursor.endIndex, source: pending.source });
+        const start = cursor.startIndex;
+        const row = cursor.startPosition.row;
+        if (cursor.nodeType !== 'comment') {
+            // The first thing below the line: the command around everything else on its row.
+            if (pending !== undefined && row === pending.row + 1)
+                out.push({ start, end: cursor.endIndex, source: pending.source });
+            pending = undefined;
+        }
+        else if (/^[ \t\uFEFF]*$/.test(content.slice(content.lastIndexOf('\n', start - 1) + 1, start))) {
+            if (pending !== undefined && row !== pending.row + 1)
                 pending = undefined;
-            }
+            // A second `#` begins a remark.
+            const text = cursor.nodeText.replace(/\s#.*$/, '');
+            const found = SHELLCHECK.test(text) ? SOURCE.exec(text) : null;
+            const source = found === null ? undefined : (found[1] ?? found[2] ?? found[3]);
+            // `/dev/null` speaks to ShellCheck alone.
+            if (source !== undefined && source !== '' && source !== '/dev/null')
+                pending = { source, row };
+            else if (pending !== undefined)
+                pending.row = row;
         }
         if (cursor.gotoFirstChild()) {
             depth++;
@@ -82,18 +77,18 @@ export function sourceLines(root, content) {
 export function sourcePath(command, source) {
     return pathFrom(command.folder, shellValue('text', source), source);
 }
-/** Whether the command reads a file with `source` or `.` of the shell itself. */
+/** Whether a command with a use is `source` or `.`. */
 export function isSource(command, bats) {
-    const { name, inShell } = calledBy(command, bats);
+    const { name } = calledBy(command, bats);
     const text = name === undefined ? '' : unquoted(name.text);
-    return inShell && (text === 'source' || text === '.');
+    return text === 'source' || text === '.';
 }
 /** `load x` of bats: the word, and its two readings, `x.bash` and then `x`. */
 export function loadUse(command, bats) {
     const { name, args, behind } = calledBy(command, bats);
     const word = args[0];
     // `load` is a function of bats: `builtin` and `command` pass it by, and another program cannot call it.
-    if (word === undefined || name === undefined || unquoted(name.text) !== 'load' || [...behind].some((b) => b !== 'run' && b !== 'time'))
+    if (word === undefined || name === undefined || unquoted(name.text) !== 'load' || [...behind].some((b) => b !== 'run'))
         return undefined;
     const plain = pathFrom(command.testFolder, word.value, word.text);
     if (plain.callForm === 'computed' || plain.specifier.endsWith('/'))

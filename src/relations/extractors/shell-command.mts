@@ -26,10 +26,9 @@ export interface ShellCall {
 /** The text of a word as the shell looks a command up: quotes and backslashes aside. */
 export const unquoted = (text: string): string => text.replace(/["'\\\r]/g, '');
 
-/** The name a word writes, for the words Runes knows: a program of the machine by its full path counts by its last part, and a variable names nothing. */
+/** The name a word writes, for the words Runes knows: a program of the machine by its full path counts by its last part. */
 function known(word: ShellWord): string | undefined {
   const text = unquoted(word.text);
-  if (/[$`]/.test(text)) return undefined;
   if (!text.includes('/')) return text;
   return text.startsWith('/') || text.startsWith('~') ? text.slice(text.lastIndexOf('/') + 1) : undefined;
 }
@@ -87,7 +86,7 @@ const OPTIONS: Readonly<Record<string, Options>> = {
   sudo: {
     flags: 'AbBEHkNnPSs',
     values: 'CgprtTu',
-    longFlags: ['askpass', 'background', 'bell', 'preserve-env', 'set-home', 'reset-timestamp', 'no-update', 'non-interactive', 'preserve-groups', 'stdin', 'shell'],
+    longFlags: ['askpass', 'background', 'bell', 'set-home', 'reset-timestamp', 'no-update', 'non-interactive', 'preserve-groups', 'stdin', 'shell'],
     longValues: ['close-from', 'group', 'prompt', 'role', 'type', 'command-timeout', 'user'],
     longOptional: ['preserve-env'],
   },
@@ -115,22 +114,22 @@ const OPTIONS: Readonly<Record<string, Options>> = {
   run: { flags: '', values: '', longFlags: ['keep-empty-lines', 'separate-stderr'], other: /^(?:!|-\d+)$/ },
 };
 
-/** Words that are the shell's own, or run a function or a builtin of it. */
-const STAY_IN_SHELL = new Set(['builtin', 'command', 'time', 'run']);
+/** Words behind which the shell still finds its own functions and builtins. `time` is not one: the keyword is no command in the tree, and what is left is the program. */
+const STAY_IN_SHELL = new Set(['builtin', 'command', 'run']);
 
 /** `NAME=value` before the command of `sudo` and `env`: a word with `=` outside its expansions. */
 const assignsName = (word: ShellWord): boolean => unquoted(word.text).replace(/\$\{[^}]*\}|\$\([^)]*\)|`[^`]*`/g, '$').includes('=');
 
 /** The string `xargs` puts each line in: an argument that holds it is not the name of a file. The command's own name is not filled in. */
-function replaced(args: readonly ShellWord[], end: number): string | undefined {
+function replaced(args: readonly ShellWord[], end: number): string {
   for (let i = 0; i < end; i++) {
     const text = unquoted(args[i]!.text);
     const short = /^-[0oprtx]*([Ii])(.*)$/.exec(text);
-    if (short !== null) return short[2]! || (short[1] === 'i' ? '{}' : unquoted(args[i + 1]?.text ?? '') || undefined);
+    if (short !== null) return short[2]! || (short[1] === 'i' ? '{}' : unquoted(args[i + 1]?.text ?? ''));
     if (text === '--replace') return '{}';
     if (text.startsWith('--replace=')) return text.slice('--replace='.length) || '{}';
   }
-  return undefined;
+  return '';
 }
 
 const computed = (word: ShellWord): ShellWord => ({ ...word, value: { base: 'nothing', up: 0, text: '' } });
@@ -139,7 +138,7 @@ const computed = (word: ShellWord): ShellWord => ({ ...word, value: { base: 'not
 export function calledBy({ words, functions }: ShellCommand, bats: boolean): ShellCall {
   let at = 0;
   let inShell = true;
-  let fill: string | undefined;
+  let fill = '';
   const behind = new Set<string>();
   const none: ShellCall = { name: undefined, args: [], inShell: false, behind };
   for (;;) {
@@ -149,7 +148,7 @@ export function calledBy({ words, functions }: ShellCommand, bats: boolean): She
     const name = known(word);
     const options = name !== undefined && Object.hasOwn(OPTIONS, name) && (name !== 'run' || bats) ? OPTIONS[name] : undefined;
     if (options === undefined) {
-      const fills = (w: ShellWord): ShellWord => (fill !== undefined && w.text.includes(fill) ? computed(w) : w);
+      const fills = (w: ShellWord): ShellWord => (fill !== '' && w.text.includes(fill) ? computed(w) : w);
       return { name: word, args: words.slice(at + 1).map(fills), inShell, behind };
     }
     behind.add(name!);
@@ -166,37 +165,37 @@ export function calledBy({ words, functions }: ShellCommand, bats: boolean): She
 }
 
 /** The nodes whose text is not written into the word as it stands. */
-const EXPANSIONS = new Set(['command_substitution', 'process_substitution', 'expansion', 'simple_expansion', 'arithmetic_expansion']);
+const EXPANSIONS = new Set(['command_substitution', 'process_substitution', 'expansion', 'arithmetic_expansion']);
 
-/** Whether the word is written with a `/` outside its expansions. */
-function slashed(node: Node): boolean {
-  const stack = [node];
+/** What the word writes outside its expansions, in no order. */
+function writtenIn(word: Node): string {
+  let out = '';
+  const stack = [word];
   while (stack.length > 0) {
     const at = stack.pop()!;
     if (EXPANSIONS.has(at.type)) continue;
-    let from = at.startIndex;
+    if (at.childCount === 0) out += at.text;
     const cursor = at.walk();
     if (cursor.gotoFirstChild()) {
-      do {
-        const child = cursor.currentNode;
-        // The text of a node between its children is its own.
-        if (at.text.slice(from - at.startIndex, child.startIndex - at.startIndex).includes('/')) return true;
-        stack.push(child);
-        from = child.endIndex;
-      } while (cursor.gotoNextSibling());
+      do stack.push(cursor.currentNode);
+      while (cursor.gotoNextSibling());
     }
     cursor.delete();
-    if (at.text.slice(from - at.startIndex).includes('/')) return true;
   }
-  return false;
+  return out.replace(/\\\r?\n/g, '');
 }
 
 /** The file a command word names as a script or a program to run, when it is a path of the project at all. */
 function runByPath(word: ShellWord, folder: ShellValue): ShellRun | undefined {
   const { base, text } = word.value;
+  // zsh gives `$0` a value so, `0="…"`, and the grammar reads a command.
+  if (/^\d+=/.test(word.text)) return undefined;
   // By its name alone the shell looks in PATH, by a full path it is a program of the machine, and a word that is only a variable is a program most of the time.
   if (base === 'file' || base === 'home') return undefined;
-  if (base === 'nothing') return slashed(word.node) ? { word, path: pathFrom(folder, word.value, word.text) } : undefined;
+  const written = base === 'nothing' ? writtenIn(word.node) : text;
+  // Where the grammar loses a quote, one word holds the lines up to the next.
+  if (written.includes('\n')) return undefined;
+  if (base === 'nothing') return written.includes('/') ? { word, path: pathFrom(folder, word.value, word.text) } : undefined;
   if (!text.includes('/') || (base === 'text' && text.startsWith('/')) || /(?:^|\/)\.{0,2}$/.test(text)) return undefined;
   return { word, path: pathFrom(folder, word.value, word.text) };
 }
@@ -216,7 +215,7 @@ function shellScript(args: readonly ShellWord[]): ShellWord | undefined {
       else if (SHELL_LONG.has(name)) i++;
       else return undefined;
     } else if (text.length > 1 && (text.startsWith('-') || text.startsWith('+'))) {
-      if (text.startsWith('-') && /[cs]/.test(text)) return undefined;
+      if (/[cs]/.test(text)) return undefined;
       i += 1 + (text.match(/[oO]/g)?.length ?? 0);
     } else return args[i];
   }
@@ -247,11 +246,7 @@ function program(args: readonly ShellWord[], of: Interpreter): ShellWord | undef
     const text = unquoted(args[i]!.text);
     if (of.code.test(text)) return undefined;
     if (of.values.has(text)) i++;
-    else if (text === '--') continue;
-    else if (!text.startsWith('-') || text === '-') {
-      const { base, text: value } = args[i]!.value;
-      return of.endings.test(base === 'nothing' || value === '' ? text : value) ? args[i] : undefined;
-    }
+    else if (!text.startsWith('-') || text === '-') return of.endings.test(args[i]!.value.text || text) ? args[i] : undefined;
   }
   return undefined;
 }
