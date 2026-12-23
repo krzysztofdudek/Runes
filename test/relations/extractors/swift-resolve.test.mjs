@@ -918,3 +918,26 @@ test('twice as many records and questions look at about twice as many declaratio
   assert.ok(half > 800, `the count is not empty: ${half}`);
   assert.ok(whole < half * 2.3, `${half} steps for 400 files of each kind and ${whole} for 800`);
 });
+
+test('an alias named like the type it stands for is taken for it, in every place', () => {
+  const alias = (name, target) => pub(name, 'typealias', { alias: [target] });
+  const l = lookup([
+    [CORE, record([pub('Lang', 'struct', { members: [{ name: 'x', access: 'public' }] }), pub('Lang+Inner'), pub('Other'), pub('Far')])],
+    [KIT, record([alias('Lang', 'Core::Lang'), alias('Other', 'Int'), alias('Far', 'Core::Lang')], [], { imports: imports('Core') })],
+    [USE, importing('Core', 'Kit')],
+  ]);
+  for (const form of ['swift-type', 'swift-value', 'swift-extended']) assert.deepEqual(l.resolve('Lang', form, USE, ''), files(KIT), form);
+  assert.deepEqual([value(l, 'Lang.x'), type(l, 'Lang.Inner')], [files(CORE), files(CORE)], 'what follows is read in the type');
+  assert.deepEqual([type(l, 'Other'), type(l, 'Far')], [ambiguous(CORE, KIT), ambiguous(CORE, KIT)], 'an alias of something else');
+});
+
+test('two aliases of one type beside it stay ambiguous', () => {
+  const alias = pub('Lang', 'typealias', { alias: ['Core::Lang'] });
+  const l = lookup([
+    [CORE, record([pub('Lang')])],
+    [KIT, record([alias], [], { imports: imports('Core') })],
+    [NET, record([alias], [], { imports: imports('Core') })],
+    [USE, importing('Core', 'Kit', 'Net')],
+  ]);
+  assert.deepEqual(type(l, 'Lang'), ambiguous(CORE, KIT, NET));
+});

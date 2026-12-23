@@ -246,10 +246,19 @@ export function makeSwiftLookup(records, modules) {
         }
         return met;
     }
+    /** Of an alias and the type of its name it stands for, the alias: the compiler takes it in every place a name is written. */
+    function aliasFirst(types, hits) {
+        const aliases = hits.filter(({ type }) => type.kind === 'typealias');
+        if (hits.length !== 2 || aliases.length !== 1)
+            return hits;
+        const stands = types.deref(aliases[0].type);
+        const itself = stands.types.length === 1 && stands.library.length === 0 && !stands.outside && !stands.unfollowed && stands.ambiguous === undefined && hits.some(({ type }) => type.id === stands.types[0].id);
+        return itself ? aliases : hits;
+    }
     /** The one of what was met that the compiler takes, or undefined when nothing was. */
     function chosen(types, { alone, whole }, next, { file, expression }) {
         for (const met of alone === undefined ? [whole] : [alone, whole]) {
-            const hits = [...met.hits.values()];
+            const hits = aliasFirst(types, [...met.hits.values()]);
             const values = expression && met.values.length > 0;
             if (met.hidden || values || (met.outside && hits.length > 0))
                 return UNFOLLOWED;
