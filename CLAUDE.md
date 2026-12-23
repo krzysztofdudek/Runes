@@ -12,6 +12,8 @@ Design: `docs/api.md` and `docs/languages/`. Architecture: `docs/architecture.md
 
 `npm run check` runs what CI runs on Linux for every push and pull request but the law (Windows and macOS run only before a release, or when somebody starts the workflow by hand with that choice): the TypeScript build, the grammar build into `.grammars/` (the recipe, from the cache in `~/.cache/runes/grammars` when warm), the test suite (which includes the guard over this repository's own `src/`, `tools/` and `scripts/`, the 1846-case relation catalogue, and the vendor tool's end-to-end tests), and the dist freshness check. Run it before every commit. `npm test` alone builds and tests without the freshness check, for use while `dist/` changes are still uncommitted.
 
+`bash scripts/check-change.sh` checks a committed change as a whole: the check, the law and `npm run corpus:edges`, with one result. Run it before the change is handed over.
+
 `npm run law` checks every file against the law in `.lawcheck/` and plants the mistakes the law must catch. It needs Node 24, so it stands apart from `npm run check`. Run it before every commit too. `lawcheck explain <path>` says what a file is for and what it may use, before you write it (`npx --no-install lawcheck` where no `lawcheck` is on the path).
 
 ## Conventions
