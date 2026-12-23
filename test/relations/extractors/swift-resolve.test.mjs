@@ -1218,3 +1218,9 @@ test('a value of the file does not answer where what Self must be cannot be told
   assert.deepEqual(value(l, 'SIZE', USE, 'extension P'), files(USE));
   assert.deepEqual(value(l, 'SIZE', USE, 'extension P where Q.Gone'), 'unfollowed');
 });
+
+test('a value of the file does not answer where another type asked beside it may hold a type of the name, and a type found is not lost so', () => {
+  const l = lookup([[A, record([decl('Q', 'protocol', { unseen: ['SIZE'] })])], [USE, record([decl('P', 'protocol'), decl('extension P+Row')], [ext('P', { members: ['SIZE'] }), ext('P', { selfTypes: ['Q'] }), ext('P', { selfTypes: ['Q.Gone'] })])]]);
+  assert.deepEqual(value(l, 'SIZE', USE, 'extension P where Q'), 'unfollowed');
+  assert.deepEqual(value(l, 'Row', USE, 'extension P where Q.Gone'), files(USE));
+});

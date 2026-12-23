@@ -337,13 +337,13 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
   };
 
   /** What the answers of the levels of one step say together: a type, the end of the search, or nothing. */
-  const merged = (answers: readonly SwiftMemberAnswer[], expression: boolean, own?: (declaredIn: readonly string[]) => Found): Found | undefined => {
+  const merged = (answers: readonly SwiftMemberAnswer[], expression: boolean, valuesGive: (declaredIn: readonly string[]) => Found = () => UNFOLLOWED): Found | undefined => {
     const found = one(answers.flatMap((a) => (a.type === undefined ? [] : [a.type])));
     if (found !== undefined) return found;
     const several = answers.flatMap((a) => a.ambiguous ?? []);
     if (several.length > 0) return ambiguous(several);
     // A function, a variable or a member of a capitalised name gives no edge, and hides what is further out.
-    if (expression && answers.some((a) => a.values.length > 0)) return own === undefined || answers.some((a) => a.unfollowed) ? UNFOLLOWED : own(answers.flatMap((a) => a.values.map((v) => v.file)));
+    if (expression && answers.some((a) => a.values.length > 0)) return answers.some((a) => a.unfollowed) ? UNFOLLOWED : valuesGive(answers.flatMap((a) => a.values.map((v) => v.file)));
     return answers.some((a) => a.unfollowed) ? UNFOLLOWED : undefined;
   };
 

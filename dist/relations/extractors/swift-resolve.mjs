@@ -281,7 +281,7 @@ export function makeSwiftLookup(records, modules) {
         return each.size === 1 ? { type: types[0] } : ambiguous([...each.values()].flatMap((type) => type.files));
     };
     /** What the answers of the levels of one step say together: a type, the end of the search, or nothing. */
-    const merged = (answers, expression, own) => {
+    const merged = (answers, expression, valuesGive = () => UNFOLLOWED) => {
         const found = one(answers.flatMap((a) => (a.type === undefined ? [] : [a.type])));
         if (found !== undefined)
             return found;
@@ -290,7 +290,7 @@ export function makeSwiftLookup(records, modules) {
             return ambiguous(several);
         // A function, a variable or a member of a capitalised name gives no edge, and hides what is further out.
         if (expression && answers.some((a) => a.values.length > 0))
-            return own === undefined || answers.some((a) => a.unfollowed) ? UNFOLLOWED : own(answers.flatMap((a) => a.values.map((v) => v.file)));
+            return answers.some((a) => a.unfollowed) ? UNFOLLOWED : valuesGive(answers.flatMap((a) => a.values.map((v) => v.file)));
         return answers.some((a) => a.unfollowed) ? UNFOLLOWED : undefined;
     };
     /** `name` in the modules `edges` open and in those they pass on. A module that declares it hides what it passes on. `alone` is undefined when no import of the name alone counts. */
