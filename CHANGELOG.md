@@ -6,7 +6,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Fixed
 
-- Parsing `.css` files, however small, no longer takes about 580 MiB for a moment in Node 24; Kotlin took about 410 MiB too much and C++ about 310. If you build or vendor the grammars, build `css`, `kotlin` and `cpp` again: their pins changed, their trees did not. If you check the manifest against a copy of its schema, take the new one, which knows `optimizedLexer`. [docs/languages/stylesheets.md](docs/languages/stylesheets.md)
+- **Parsing CSS, Kotlin and C++ files needs far less memory in Node 24.** For a moment `.css` files, however small, took about 580 MiB more than now, Kotlin 410 and C++ 310. If you build or vendor the grammars yourself, build `css`, `kotlin` and `cpp` again; the trees are the same. If you check the manifest against a copy of its schema, take the new schema. [docs/languages/stylesheets.md](docs/languages/stylesheets.md)
+- **A comment in a shell script is no longer counted as a use** where Runes cannot read the whole file, as after `(( … )); then` in zsh, so tools no longer report an unresolved use there.
 
 ## [1.3.0] - 2026-12-23
 

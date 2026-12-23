@@ -52,7 +52,7 @@ describe('the extractor of shell scripts', () => {
     const extractor = extractorForLanguage('bash');
     expect(extractorForLanguage('zsh')).toBe(extractor);
     expect([...extractor.languages]).toEqual(['bash', 'zsh']);
-    expect(extractor.rev).toBe(1);
+    expect(extractor.rev).toBe(2);
     expect(extractor.declarations({ path: 'a.sh', content: '', tree: undefined, language: 'bash' })).toEqual([]);
   });
 });

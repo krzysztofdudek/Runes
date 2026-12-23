@@ -1327,6 +1327,34 @@ export function walkShellScript(root, script, onCommand) {
         drain();
     }
 }
+/** What can end a string, a here-document, `${…}` or `$((…))` that began above, or run a command inside one. */
+const WAY_OUT = /["'`}]|[$<>=]\(|\)\)/;
+const continues = (line) => {
+    let at = line.endsWith('\r') ? line.length - 1 : line.length;
+    let count = 0;
+    while (line[--at] === '\\')
+        count++;
+    return count % 2 === 1;
+};
+/**
+ * Whether a word stands in a comment, told by the text alone, because a broken tree can read a comment as a command. On a line that starts with `#` and continues none, no shell runs a word in front of the first way out: the line is a comment, or it is text of what began above.
+ */
+function commentReader(content) {
+    const starts = [];
+    const ends = [];
+    let at = 0;
+    let continued = false;
+    for (const line of content.split('\n')) {
+        if (!continued && /^[ \t]*#/.test(line)) {
+            const out = line.search(WAY_OUT);
+            starts.push(at);
+            ends.push(at + (out < 0 ? line.length : out));
+        }
+        continued = continues(line);
+        at += line.length + 1;
+    }
+    return (index) => index < (ends[firstFrom(starts, index + 1) - 1] ?? 0);
+}
 /** The uses of one script, in the order of its lines: the walk hands over the commands of functions and tests after the top level. */
 function shellUsesOf(file) {
     const name = path.posix.basename(file.path.replace(/\\/g, '/'));
@@ -1335,17 +1363,20 @@ function shellUsesOf(file) {
     const root = file.tree.rootNode;
     const directive = sourceLines(root, file.content);
     const uses = [];
-    const add = (line, paths) => {
+    const commented = commentReader(file.content);
+    const add = ({ node, line }, paths) => {
+        if (commented(node.startIndex))
+            return;
         const candidates = paths.map(({ specifier, callForm }) => ({ kind: 'path', specifier, callForm }));
         uses.push({ candidates, kind: 'import', line });
     };
     walkShellScript(root, file, (command) => {
         if (name === 'PKGBUILD')
             for (const install of installUses(command))
-                add(install.word.line, [install.path]);
+                add(install.word, [install.path]);
         const load = loads ? loadUse(command, bats) : undefined;
         if (load !== undefined)
-            return add(load.word.line, load.paths);
+            return add(load.word, load.paths);
         const use = commandUse(command, bats);
         if (use === undefined)
             return;
@@ -1354,17 +1385,17 @@ function shellUsesOf(file) {
             return;
         const source = isSource(command, bats) ? directive(command.node.startIndex) : undefined;
         if (source === undefined)
-            return add(use.word.line, [use.path]);
+            return add(use.word, [use.path]);
         // The shell reads the file a known start leads to. From any other start the author's path is asked first.
         const known = use.path.callForm === 'script-file' || use.path.callForm === 'script-root';
         const named = sourcePath(command, source);
-        add(use.word.line, known ? [use.path, named] : [named, use.path]);
+        add(use.word, known ? [use.path, named] : [named, use.path]);
     });
     return uses.sort((a, b) => a.line - b.line);
 }
 export const shellExtractor = {
     languages: new Set(['bash', 'zsh']),
-    rev: 1,
+    rev: 2,
     declarations: () => [],
     uses: shellUsesOf,
 };

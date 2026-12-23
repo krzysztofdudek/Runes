@@ -29,3 +29,32 @@ test('a word that holds words that hold words is read once', async () => {
   await assertLinear(run(250), run(2000));
   assert.deepEqual(await read('<(<(./a/b.sh))\n'), ['script-process a/b.sh', 'computed <(./a/b.sh)', 'computed <(<(./a/b.sh))']);
 });
+
+// A broken tree can read the words of a comment as a command: `then` behind `(( … ))` of zsh takes the `#` of the next line.
+const damaged = (line) => `if ! (( $+REPLY )); then\n    ${line}\nfi\n`;
+
+test('a word of a comment line is no use, also where the tree is broken', async () => {
+  for (const line of ['# ./x.sh is not there', '# . ./x.sh', '# bash x.sh', '#./x.sh or ./y.sh']) assert.deepEqual(await read(damaged(line)), [], line);
+  assert.deepEqual(await read(`x=1\n${damaged('# ./x.sh')}./y.sh\n`), ['script-process y.sh']);
+});
+
+test('a line that starts with # and still runs a command keeps its use', async () => {
+  for (const code of [
+    'echo "a\n# $(./x.sh)"\n',
+    'echo "a\n#"; ./x.sh\n',
+    "echo 'a\n#'; ./x.sh\n",
+    "echo $'a\n#'; ./x.sh\n",
+    'echo `echo\n#`; ./x.sh\n',
+    'cat <<E\n# $(./x.sh)\nE\n',
+    'cat <<E\n# `./x.sh`\nE\n',
+    'echo a\\\n#b; ./x.sh\n',
+    'echo ${v:-a\n#}; ./x.sh\n',
+  ])
+    assert.deepEqual(await read(code), ['script-process x.sh'], code);
+});
+
+test('the comment lines of a long script are found in proportion to it', async () => {
+  const run = (n) => () => uses(`${'# a\n./x.sh\n'.repeat(n)}`, counted);
+  await assertLinear(run(500), run(4000));
+  assert.equal((await read(`${'# a\n./x.sh\n'.repeat(500)}`)).length, 500);
+});
