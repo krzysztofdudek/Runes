@@ -96,7 +96,40 @@ describe('the files of a module', () => {
     expect(r.filesOf(r.moduleOf('both/x.swift'))).toEqual(['both/x.swift', 'both/z.swift']);
   });
 
-  it('of a C target are the headers under include or publicHeadersPath:', () => {
+  it('of a C target are the headers without a look at sources:, which names what is compiled', () => {
+    const r = repo(['c/src/c.c', 'c/src/in.h', 'c/include/c.h', 'c/include/out.h', 'x/x.swift'], { '': manifest('.target(name: "C", path: "c", exclude: ["include/out.h"], sources: ["src"]), .target(name: "X", path: "x")') });
+    expect(r.filesOf(r.moduleNamed('C', 'x/x.swift'))).toEqual(['c/include/c.h']);
+  });
+
+  it('count a header by the nine endings of the Package Manager', () => {
+    const endings = ['h', 'hh', 'hpp', 'h++', 'hp', 'hxx', 'H', 'ipp', 'def'];
+    const r = repo([...endings.map((e) => `Sources/C/include/x.${e}`), 'Sources/C/include/x.inc', 'Sources/C/include/x.HPP', 'Sources/C/include/h', 'Sources/C/include/x.modulemap', 'x/x.swift'], { '': manifest('.target(name: "C"), .target(name: "X", path: "x")') });
+    expect(r.filesOf(r.moduleNamed('C', 'x/x.swift'))).toEqual(endings.map((e) => `Sources/C/include/x.${e}`).sort());
+  });
+
+  it('of a system library are the headers beside its module.modulemap, not those in include and no code', () => {
+    const r = repo(['Sources/S/module.modulemap', 'Sources/S/shim.h', 'Sources/S/more.hpp', 'Sources/S/include/no.h', 'Sources/S/no.swift', 'sys/t.h', 'x/x.swift'],
+      { '': manifest('.systemLibrary(name: "S", pkgConfig: "s"), .systemLibrary(name: "T", path: "sys"), .target(name: "X", path: "x")') });
+    expect(r.filesOf(r.moduleNamed('S', 'x/x.swift'))).toEqual(['Sources/S/more.hpp', 'Sources/S/shim.h']);
+    expect(r.filesOf(r.moduleNamed('T', 'x/x.swift'))).toEqual(['sys/t.h']);
+    each(r, [['Sources/S/shim.h', 'S@Sources/S'], ['Sources/S/include/no.h', undefined], ['Sources/S/no.swift', undefined]]);
+  });
+
+  it('of a system library without a folder are none: it never takes the whole of Sources', () => {
+    const r = repo(['Sources/shim.h', 'Sources/a.swift', 'x/x.swift'], { '': manifest('.systemLibrary(name: "S"), .testTarget(name: "X", path: "x")') });
+    each(r, [['Sources/shim.h', undefined], ['Sources/a.swift', undefined]]);
+    expect(named(r, 'S', 'x/x.swift')).toBe('unfollowed');
+  });
+
+  it('are not found through a dependency kept in a variable when the target itself says where it is', () => {
+    const core = 'let core: Target.Dependency = .target(name: "Core")\n';
+    const written = repo(['Sources/Core/stray.swift', 'Sources/loose.swift', 'lib/c.swift'], { '': core + manifest('.target(name: "Core", path: "lib")') });
+    each(written, [['lib/c.swift', 'Core@lib'], ['Sources/Core/stray.swift', undefined], ['Sources/loose.swift', undefined]]);
+    const computed = repo(['Sources/Core/stray.swift', 'lib/c.swift'], { '': core + manifest('.target(name: "Core", path: base)') });
+    each(computed, [['Sources/Core/stray.swift', undefined]]);
+  });
+
+  it('of a C target are the headers under under include or publicHeadersPath:', () => {
     const r = repo(['Sources/C/c.c', 'Sources/C/include/c.h', 'Sources/C/include/deep/d.h', 'Sources/C/include/module.modulemap', 'Sources/C/private.h', 'Sources/D/api/d.h', 'Sources/D/include/no.h', 'Sources/S/include/s.h', 'Sources/S/s.swift', 'x/x.swift'],
       { '': manifest('.target(name: "C"), .target(name: "D", publicHeadersPath: "api"), .target(name: "S"), .target(name: "X", path: "x")') });
     expect(r.filesOf(r.moduleNamed('C', 'x/x.swift'))).toEqual(['Sources/C/include/c.h', 'Sources/C/include/deep/d.h']);
@@ -154,6 +187,18 @@ describe('the module an import names', () => {
     expect(named(u, 'V', 'x.swift')).toBe('unfollowed');
   });
 
+  it('is unfollowed when only a local package at a computed path could give it', () => {
+    const layout = ['Sources/A/a.swift', 'Near/Sources/Near/n.swift', 'Far/Sources/Far/f.swift', 'B/Sources/B/b.swift', 'x.swift'];
+    const packages = { Near: manifest('.target(name: "Near")', '.package(path: root + "/Far")'), Far: manifest('.target(name: "Far"), .plugin(name: "Gen")'), B: manifest('.target(name: "B")') };
+    // The package's own computed path, and one of a package it reaches.
+    for (const own of ['.package(path: "\\(root)/Far")', local('Near')]) {
+      const r = repo(layout, { ...packages, '': manifest('.target(name: "A")', own) });
+      expect(['Far', 'A', 'Foundation', 'Gen'].map((n) => named(r, n, 'Sources/A/a.swift'))).toEqual(['unfollowed', 'A@Sources/A', 'outside', 'outside']);
+      expect(named(r, 'Far', 'B/Sources/B/b.swift')).toBe('outside');
+      expect(named(r, 'Far', 'x.swift')).toBe('Far@Far/Sources/Far');
+    }
+  });
+
   it('never is a plugin', () => {
     const p = repo(['Sources/A/a.swift', 'Plugins/Gen/g.swift'], { '': manifest('.target(name: "A"), .plugin(name: "Gen")') });
     expect(named(p, 'Gen', 'Sources/A/a.swift')).toBe('outside');
@@ -176,6 +221,69 @@ describe('what the reader of modules tells and keeps', () => {
     named(r, 'A', 'b.swift');
     expect(told.map((d) => [d.code, d.file, d.line, d.column])).toEqual([['config-unreadable', 'Package.swift', 5, 1]]);
     expect(told[0].message.includes('line 5')).toBe(true);
+  });
+
+  it('tells each manifest that cannot be read whole once, with its first place', () => {
+    const told = [];
+    const broken = manifest('.target(name: "A"),\n.target(name: computed),\n.target(name: other)', '.package(path: root)');
+    const r = repo(['Sources/A/a.swift', 'K/Sources/A/a.swift'], { '': broken, K: broken }, (code, file, message, at) => told.push([code, file, at.line]));
+    for (const f of ['Sources/A/a.swift', 'K/Sources/A/a.swift', 'x.swift']) named(r, 'A', f);
+    expect(told).toEqual([['config-unreadable', 'Package.swift', 3], ['config-unreadable', 'K/Package.swift', 3]]);
+  });
+
+  it('gives the same answers whatever the order of the files, of a listing and of the questions', () => {
+    const texts = {
+      'Package.swift': manifest('.target(name: "A"), .target(name: "Twin", path: "K"), .target(name: "X", path: "both"), .target(name: "Y", path: "both", sources: ["y.swift"]), .target(name: "C")', local('K', 'L')),
+      'K/Package.swift': manifest('.target(name: "Twin", path: "."), .target(name: "Same")'),
+      'L/Package.swift': manifest('.target(name: "Same"), .target(name: "Twin")', local('../K')),
+    };
+    const code = ['Sources/A/a.swift', 'Sources/A/b/b.swift', 'K/k.swift', 'K/Sources/Same/s.swift', 'L/Sources/Same/s.swift', 'L/Sources/Twin/t.swift', 'both/x.swift', 'both/y.swift', 'Sources/C/include/c.h', 'Sources/C/include/d.hh', 'loose.swift'];
+    const answers = (reversed) => {
+      const turn = (list) => (reversed ? [...list].reverse() : list);
+      const view = listedFileView(turn([...code, ...Object.keys(texts)]), (p) => texts[p]);
+      const r = makeSwiftModules({ ...view, list: (d) => view.list(d) && turn(view.list(d)) });
+      const out = {};
+      for (const f of turn(code)) {
+        const m = r.moduleOf(f);
+        out[f] = [label(m), m && r.filesOf(m), ...['A', 'C', 'Same', 'Twin', 'X'].map((n) => {
+          const a = r.moduleNamed(n, f);
+          return a.ambiguous ? a.ambiguous.map((x) => `${label(x)} of ${x.package}`) : named(r, n, f);
+        })];
+      }
+      return Object.entries(out).sort(([a], [b]) => (a < b ? -1 : 1));
+    };
+    expect(answers(true)).toEqual(answers(false));
+    expect(Object.fromEntries(answers(false))['loose.swift'][5]).toEqual(['Twin@K of ', 'Twin@K of K', 'Twin@L/Sources/Twin of L']);
+  });
+
+  it('asks the view for work that grows with the repository: 2,000 packages, and 5,000 files in one folder of two targets', () => {
+    const steps = (texts, listed, ask) => {
+      const lists = new Map();
+      let count = 0;
+      const view = listedFileView([...listed, ...Object.keys(texts)], (p) => texts[p]);
+      const r = makeSwiftModules({
+        ...view,
+        isFile: (p) => (count++, view.isFile(p)),
+        isDirectory: (p) => (count++, view.isDirectory(p)),
+        read: (p) => (count++, view.read(p)),
+        list: (d) => (lists.set(d, (lists.get(d) ?? 0) + 1), count++, view.list(d)),
+      });
+      ask(r);
+      expect(Math.max(...lists.values())).toBe(1);
+      return count;
+    };
+    const n = 2000;
+    const texts = Object.fromEntries(Array.from({ length: n }, (_, i) => [`p${i}/Package.swift`, manifest(`.target(name: "K${i}")`, i % 50 === 49 ? '' : local(`../p${i + 1}`))]));
+    const code = Array.from({ length: n }, (_, i) => `p${i}/Sources/K${i}/a.swift`);
+    const packages = steps(texts, [...code, 'x.swift'], (r) => code.forEach((f, i) => {
+      expect(named(r, `K${i}`, f)).toBe(`K${i}@p${i}/Sources/K${i}`);
+      r.moduleNamed('Foundation', f);
+      r.moduleNamed(`K${i}`, 'x.swift');
+    }));
+    expect(packages < 15 * n).toBe(true);
+    const many = Array.from({ length: 5000 }, (_, i) => `both/d${i % 100}/f${i}.swift`);
+    const one = steps({ 'Package.swift': manifest('.target(name: "X", path: "both", exclude: ["d1"]), .target(name: "Y", path: "both", sources: ["d1"])') }, many, (r) => many.forEach((f, i) => expect(of(r, f)).toBe(i % 100 === 1 ? 'Y@both' : 'X@both')));
+    expect(one < 1000).toBe(true);
   });
 
   it('reads each manifest once and lists each folder once however often it is asked', () => {

@@ -55,17 +55,19 @@ Every call of `.target`, `.executableTarget`, `.testTarget`, `.macro`, `.plugin`
 | `path:` | the folder, from the manifest's own. `""` and `"."` are the package's root |
 | no `path:` | the folder named like the target in the first of `Sources`, `Source`, `src`, `srcs` that exists; for a test, `Tests` comes first; for a plugin, `Plugins` alone. When it has no folder of its name and no other target looks in the same place, the whole of that folder. A target, an executable and a macro look in one place, tests in another, plugins in a third |
 | `exclude:` | files and folders taken out |
-| `sources:` | when given, the only files and folders that count |
+| `sources:` | when given, the only files and folders whose code counts. The headers of a module of C count without it, as they do for the Package Manager |
 
-In its folder a target takes every `.swift` file, but not one under a name that starts with a dot, in a folder that ends in `.docc`, `.xcassets`, `.xcodeproj`, `.xcworkspace` or `.playground`, under the folder of another target or of another package, or the manifests themselves. When no `.swift` file is left, the module is one of C, and its files are the headers under `include` or under `publicHeadersPath:`.
+In its folder a target takes every `.swift` file, but not one under a name that starts with a dot, in a folder that ends in `.docc`, `.xcassets`, `.xcodeproj`, `.xcworkspace` or `.playground`, under the folder of another target or of another package, or the manifests themselves. When no `.swift` file is left, the module is one of C, and its files are the headers under `include` or under `publicHeadersPath:`. A `.systemLibrary` compiles nothing: its files are the headers in its own folder, beside `module.modulemap`, and not those in `include` or any other folder below. It never takes the whole of `Sources`. A header is a file with one of the nine endings the Package Manager counts as one (`FileRuleDescription.header` in its `TargetSourcesBuilder.swift`): `.h`, `.hh`, `.hpp`, `.h++`, `.hp`, `.hxx`, `.H`, `.ipp`, `.def`.
 
-A target is **unknown** when its name or its path is no plain string, or when the call has a label the Package Manager does not know, which means a helper of the manifest's own. The other targets still count. In an `exclude:` or `sources:` with anything but plain strings in it, the plain strings count. Each such place is told to `onDiagnostic` as `config-unreadable`, with its line in `Package.swift`.
+A file that two targets take has no module. A call with `condition:` or `package:` is a dependency wherever it stands, and one with `targets:` is a product, so neither is a target. A call with a name alone may be a dependency kept in a variable (`let core: Target.Dependency = .target(name: "Core")`), so it counts only when no other call says more of that name.
+
+A target is **unknown** when its name or its path is no plain string, or when the call has a label the Package Manager does not know, which means a helper of the manifest's own. The other targets still count. In an `exclude:` or `sources:` with anything but plain strings in it, the plain strings count. A manifest that cannot be read whole is told to `onDiagnostic` once, as `config-unreadable`, with the line of the first such place, a computed path of a local package among them.
 
 In 22 projects this reads the same 1,209 targets a reader with a tree finds. Four of them have a computed name.
 
 ### Which module an import names
 
-1. **A file in a target:** a target of that name in its own package, then one in the packages it reaches through `.package(path:)`, to any depth. Two reached packages with one: `ambiguous`. Anything else comes from outside.
+1. **A file in a target:** a target of that name in its own package, then one in the packages it reaches through `.package(path:)`, to any depth. Two reached packages with one: `ambiguous`. When the package or one it reaches has a `.package(path:)` whose path is computed, a name that only another package of the repository has is `unfollowed`, because that path may lead there. Anything else comes from outside, `Foundation` in such a package too.
 2. **A file in no target:** the one module of that name in the repository. Two: `ambiguous`. No name of the file's own module can hide a module's name, so this is safe.
 
 `dependencies:` of a target are not asked: the compiler accepts an import they do not list once the module was built. `products:` name targets and change no module's name.
@@ -180,6 +182,8 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 | `self.total` | the type is known, but the same member written `total` is not followed, so one program would answer differently by its style. It adds little: with it 5,677 of 6,925 pairs of files are found in CodexBar and 4,782 of 7,200 in swift-docc, with `Self.x` alone 5,627 and 4,781 |
 | projects of Xcode, XcodeGen, Tuist, Bazel, CocoaPods | each is a format of its own, and nobody has checked one against Xcode. Their files answer as "Files in no target" says |
 | `Package@swift-6.2.swift` and other manifests for one compiler | four of the 22 projects have one, and in all four it names the same targets with the same folders |
+| a manifest that changes a target after it wrote it: `package.targets[0].path = "x"` | none of the 30 public manifests read to check this does. Runes reads the target as it was written first |
+| a folder whose name has an ending (`v1.0`), in a package of the tools 5.3 to 5.5 | those three versions take it for a resource and compile nothing in it, 5.6 and later compile it. Runes puts its files in the module for every version |
 | `moduleAliases:` | one use in 22 projects, in a test project of Tuist |
 | a folder that differs from the target's name only in case | none in 22 projects |
 | `resources:` | the Package Manager takes a `.swift` file under a resource out of the module. In four projects no such file stands outside a `.docc` folder |

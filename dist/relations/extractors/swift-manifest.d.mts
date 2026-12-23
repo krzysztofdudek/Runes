@@ -18,13 +18,15 @@ export interface SwiftManifestTarget {
     publicHeadersPath?: string | null;
     /** False when the name or the path is no plain string, or a label is not one the Package Manager knows. */
     known: boolean;
+    /** Whether the call holds a name and nothing else, as a dependency kept in a variable does. */
+    bare: boolean;
     line: number;
 }
 export interface SwiftManifest {
     targets: SwiftManifestTarget[];
-    /** Every `.package(path:)` with a plain string. */
+    /** Every `.package(path:)`; the path is null when it is no plain string. */
     packages: Array<{
-        path: string;
+        path: string | null;
         line: number;
     }>;
     /** Every place that holds something the text does not say, in the order of the text. */

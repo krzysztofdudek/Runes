@@ -1,5 +1,5 @@
 /**
- * The module of a Swift file, the files of a module and the module an `import` names, from the manifests of the repository, as docs/languages/swift.md says under "Modules". A module is the folder of a target. Each manifest is read once, each folder of a target is listed once, and only when a question needs it.
+ * The module of a Swift file, the files of a module and the module an `import` names, from the manifests of the repository, as docs/languages/swift.md says under "Modules". A module is the folder of a target. Each manifest is read once, each folder is listed once, and only when a question needs it.
  *
  * Where nothing says which module a file is in, or two targets take one file, there is no module: a wrong one is worse than an unknown one.
  */
@@ -8,8 +8,10 @@ import { joinRel } from '../file-view.mjs';
 import { CONFIG_UNREADABLE } from '../diagnostics.mjs';
 import { parseSwiftManifest } from './swift-manifest.mjs';
 const MANIFEST = 'Package.swift';
-const OWN_MANIFESTS = /^Package(?:@swift-[\d.]+)?\.swift$/;
+const OWN_MANIFESTS = /^Package(?:@.*)?\.swift$/;
 const BUNDLE = /\.(?:docc|xcassets|xcodeproj|xcworkspace|playground)$/;
+/** The endings the Package Manager counts as headers: `FileRuleDescription.header` in its TargetSourcesBuilder.swift. */
+const HEADER = /\.(?:h|hh|hpp|h\+\+|hp|hxx|H|ipp|def)$/;
 const SOURCES = ['Sources', 'Source', 'src', 'srcs'];
 /** The folders a target without `path:` is looked for in, by the group its kind shares them with. */
 const PLACES = { source: SOURCES, test: ['Tests', ...SOURCES], plugin: ['Plugins'] };
@@ -22,7 +24,17 @@ function inside(base, relative) {
     return joined === '.' ? '' : joined === '..' || joined.startsWith('../') ? undefined : joined;
 }
 const within = (folder, p) => folder === '' || p === folder || p.startsWith(`${folder}/`);
+/** Whether `paths` holds `p` or a folder around it. */
+function covers(paths, p) {
+    for (let at = p;; at = parent(at)) {
+        if (paths.has(at))
+            return true;
+        if (at === '')
+            return false;
+    }
+}
 const parent = (p) => p.slice(0, Math.max(p.lastIndexOf('/'), 0));
+const order = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 /** The folders around `p`, the nearest first, `''` last. */
 function* around(p) {
     for (let dir = p; dir !== '';) {
@@ -34,6 +46,12 @@ export function makeSwiftModules(files, report) {
     const packages = new Map();
     const owners = new Map();
     let repository;
+    const listings = new Map();
+    const list = (dir) => {
+        if (!listings.has(dir))
+            listings.set(dir, files.list(dir));
+        return listings.get(dir) ?? [];
+    };
     const packageAt = (dir) => {
         let known = packages.get(dir);
         if (known === undefined) {
@@ -45,11 +63,19 @@ export function makeSwiftModules(files, report) {
         return known ?? undefined;
     };
     function readPackage(dir, manifest, text) {
-        const { targets, packages: localPaths, unreadable } = parseSwiftManifest(text);
-        for (const u of unreadable)
-            report?.(CONFIG_UNREADABLE, manifest, `${manifest} (line ${u.line}): ${u.what}; what it writes plainly still counts`, u);
-        const found = { dir, folders: new Map(), named: new Map(), unknown: new Set(), missing: new Set(), local: [] };
+        const { targets: written, packages: localPaths, unreadable } = parseSwiftManifest(text);
+        // `.target(name: "A")` may be a dependency kept in a variable, so it adds nothing to a call that says more of `A`.
+        const full = new Set(written.filter((t) => !t.bare).map((t) => t.name));
+        const targets = written.filter((t) => !t.bare || !full.has(t.name));
+        const first = unreadable[0];
+        if (first !== undefined)
+            report?.(CONFIG_UNREADABLE, manifest, `${manifest} (line ${first.line}): ${first.what}; what it writes plainly still counts`, first);
+        const found = { dir, folders: new Map(), named: new Map(), unknown: new Set(), missing: new Set(), local: [], computed: false, contents: new Map() };
         for (const p of localPaths) {
+            if (p.path === null) {
+                found.computed = true;
+                continue;
+            }
             const at = inside(dir, p.path);
             if (at !== undefined && at !== dir)
                 found.local.push(at);
@@ -76,7 +102,7 @@ export function makeSwiftModules(files, report) {
             const here = found.folders.get(folder);
             let module = here.find((m) => m.name === name);
             if (module === undefined) {
-                module = { name, folder, package: dir, home: found, importable, takes: [] };
+                module = { name, folder, package: dir, home: found, importable, takes: [], system: false };
                 here.push(module);
                 if (importable) {
                     const same = found.named.get(name);
@@ -86,10 +112,12 @@ export function makeSwiftModules(files, report) {
                         same.push(module);
                 }
             }
+            if (target.kind === 'systemLibrary')
+                module.system = true;
             const relative = (p) => inside('', p) ?? p;
             module.takes.push({
-                exclude: target.exclude.map(relative),
-                sources: target.sources?.map(relative),
+                exclude: new Set(target.exclude.map(relative)),
+                sources: target.sources && new Set(target.sources.map(relative)),
                 headers: target.publicHeadersPath === null ? undefined : relative(target.publicHeadersPath ?? 'include'),
             });
         }
@@ -113,44 +141,53 @@ export function makeSwiftModules(files, report) {
         // The design gives the whole folder to one target alone; it names no place of its own for a system library, so none is guessed.
         return alone && target.known && target.kind !== 'systemLibrary' ? place : undefined;
     }
-    /** A declaration with a `name:` alone may be a dependency kept in a variable, so it adds nothing to one that says more. */
-    const saying = (takes) => {
-        const more = takes.filter((t) => t.exclude.length > 0 || t.sources !== undefined || t.headers !== 'include');
-        return more.length > 0 ? more : takes;
-    };
+    /** The `.swift` files and the headers under `folder`, a folder of a target of `home`, but those of other targets and packages. */
+    function contentsOf(home, folder) {
+        let found = home.contents.get(folder);
+        if (found !== undefined)
+            return found;
+        found = [];
+        home.contents.set(folder, found);
+        // A folder below another package is not this target's.
+        for (let d = folder; d !== home.dir; d = parent(d))
+            if (files.isFile(joinRel(d, MANIFEST)))
+                return found;
+        const stack = [folder];
+        while (stack.length > 0) {
+            const dir = stack.pop();
+            for (const { name, kind } of list(dir)) {
+                if (name.startsWith('.'))
+                    continue;
+                const at = joinRel(dir, name);
+                if (kind === 'dir') {
+                    if (!BUNDLE.test(name) && !home.folders.has(at) && !files.isFile(joinRel(at, MANIFEST)))
+                        stack.push(at);
+                }
+                else if (kind === 'file' && (name.endsWith('.swift') || HEADER.test(name)) && !(dir === home.dir && OWN_MANIFESTS.test(name)))
+                    found.push(at);
+            }
+        }
+        return found;
+    }
     function filesIn(module) {
         if (module.files !== undefined)
             return module.files;
         const { folder, home } = module;
+        const all = contentsOf(home, folder);
+        if (module.system) {
+            module.files = new Set(all.filter((at) => HEADER.test(at) && parent(at) === folder));
+            return module.files;
+        }
         const swift = [];
         const headers = [];
-        const takes = saying(module.takes);
-        // A folder below another package is not this target's.
-        let foreign = false;
-        for (let d = folder; d !== home.dir && !foreign; d = parent(d))
-            foreign = files.isFile(joinRel(d, MANIFEST));
-        const stack = foreign ? [] : [folder];
-        while (stack.length > 0) {
-            const dir = stack.pop();
-            for (const entry of files.list(dir) ?? []) {
-                if (entry.name.startsWith('.'))
-                    continue;
-                const at = joinRel(dir, entry.name);
-                if (entry.kind === 'dir') {
-                    if (!BUNDLE.test(entry.name) && !home.folders.has(at) && !files.isFile(joinRel(at, MANIFEST)))
-                        stack.push(at);
-                    continue;
-                }
-                const code = entry.name.endsWith('.swift');
-                if (entry.kind !== 'file' || (!code && !entry.name.endsWith('.h')) || (dir === home.dir && OWN_MANIFESTS.test(entry.name)))
-                    continue;
-                const relative = folder === '' ? at : at.slice(folder.length + 1);
-                const taken = takes.some((t) => !t.exclude.some((e) => within(e, relative))
-                    && (t.sources === undefined || t.sources.some((s) => within(s, relative)))
-                    && (code || (t.headers !== undefined && within(t.headers, relative))));
-                if (taken)
-                    (code ? swift : headers).push(at);
-            }
+        for (const at of all) {
+            const code = at.endsWith('.swift');
+            const relative = folder === '' ? at : at.slice(folder.length + 1);
+            // `sources:` names what is compiled, so the headers of a target count without it.
+            const taken = module.takes.some((t) => !covers(t.exclude, relative)
+                && (code ? t.sources === undefined || covers(t.sources, relative) : t.headers !== undefined && within(t.headers, relative)));
+            if (taken)
+                (code ? swift : headers).push(at);
         }
         module.files = new Set(swift.length > 0 ? swift : headers);
         return module.files;
@@ -189,7 +226,7 @@ export function makeSwiftModules(files, report) {
             const home = packageAt(dir);
             if (home !== undefined)
                 repository.push(home);
-            for (const entry of files.list(dir) ?? [])
+            for (const entry of list(dir))
                 if (entry.kind === 'dir' && !entry.name.startsWith('.'))
                     stack.push(joinRel(dir, entry.name));
         }
@@ -222,8 +259,16 @@ export function makeSwiftModules(files, report) {
         if (found.length === 1)
             return found[0];
         if (found.length > 1)
-            return { ambiguous: found.sort((a, b) => (a.folder < b.folder ? -1 : a.folder > b.folder ? 1 : 0)) };
+            return { ambiguous: found.sort((a, b) => order(a.folder, b.folder) || order(a.package, b.package)) };
         return among.some((p) => p.missing.has(name)) ? 'unfollowed' : undefined;
+    }
+    /** What `name` is for a file of a target of `home`. A name that only a package at a computed path could give is one another package of the repository has. */
+    function namedFrom(home, name) {
+        const reached = reachedFrom(home);
+        const found = lookUp([home], name) ?? lookUp(reached, name);
+        if (found !== undefined)
+            return found;
+        return (home.computed || reached.some((p) => p.computed)) && lookUp(allPackages(), name) !== undefined ? 'unfollowed' : 'outside';
     }
     const answers = new Map();
     return {
@@ -244,7 +289,7 @@ export function makeSwiftModules(files, report) {
                 answers.set(home, (kept = new Map()));
             let answer = kept.get(name);
             if (answer === undefined) {
-                answer = (home === undefined ? lookUp(allPackages(), name) : (lookUp([home], name) ?? lookUp(reachedFrom(home), name))) ?? 'outside';
+                answer = home === undefined ? (lookUp(allPackages(), name) ?? 'outside') : namedFrom(home, name);
                 kept.set(name, answer);
             }
             return answer;

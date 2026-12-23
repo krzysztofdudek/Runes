@@ -1,6 +1,13 @@
 const ESCAPES = { 0: '\0', t: '\t', n: '\n', r: '\r', '"': '"', "'": "'", '\\': '\\' };
 const WORD = /[\p{L}\p{M}\p{N}_$]+/uy;
+/** What follows the escape at the end of a line that goes on in the next. */
+const JOINED = /[ \t]*(?:\r\n|\r|\n)/y;
 const DIRECTIVE = /#(?:if|elseif|else|endif)\b[^\r\n]*/y;
+/** What the sticky `re` matches at `at`. */
+function match(re, text, at) {
+    re.lastIndex = at;
+    return re.exec(text)?.[0];
+}
 /** The punctuation, words and strings of `text`, comments and regular expressions of the `#/…/#` form left out, a line of `#if`, `#elseif`, `#else` or `#endif` given as a `break`. */
 function tokens(text) {
     const out = [];
@@ -16,10 +23,6 @@ function tokens(text) {
                 lineStart = at + 1;
             }
         }
-    };
-    const match = (re) => {
-        re.lastIndex = at;
-        return re.exec(text)?.[0];
     };
     const push = (kind, value, end) => {
         out.push({ kind, text: value, line, column: at - lineStart + 1 });
@@ -66,7 +69,7 @@ function tokens(text) {
                 skip(close === -1 ? text.length : close + hashes + 1);
             }
             else {
-                const directive = match(DIRECTIVE);
+                const directive = match(DIRECTIVE, text, at);
                 if (directive !== undefined)
                     push('break', '', at + directive.length);
                 else
@@ -76,7 +79,7 @@ function tokens(text) {
         else if (c === '`')
             skip(at + 1);
         else {
-            const word = match(WORD);
+            const word = match(WORD, text, at);
             if (word !== undefined)
                 push('word', word, at + word.length);
             else
@@ -93,19 +96,31 @@ function readString(text, quote, hashes) {
     let at = quote + (multiline ? 3 : 1);
     let value = '';
     let plain = true;
+    const breaks = [];
     while (at < text.length) {
         if (text.startsWith(close, at)) {
             at += close.length;
-            return { value: plain ? (multiline ? unindented(value) : value) : undefined, end: at };
+            return { value: plain ? (multiline ? unindented(value, breaks) : value) : undefined, end: at };
         }
-        if (!multiline && (text[at] === '\n' || text[at] === '\r'))
-            break;
+        if (text[at] === '\n' || text[at] === '\r') {
+            if (!multiline)
+                break;
+            breaks.push({ at: value.length, joined: false });
+            at += text.startsWith('\r\n', at) ? 2 : 1;
+            continue;
+        }
         if (!text.startsWith(escape, at)) {
             value += text[at];
             at++;
             continue;
         }
         at += escape.length;
+        const joined = multiline ? match(JOINED, text, at) : undefined;
+        if (joined !== undefined) {
+            breaks.push({ at: value.length, joined: true });
+            at += joined.length;
+            continue;
+        }
         const c = text[at] ?? '';
         if (c === '(') {
             plain = false;
@@ -179,12 +194,18 @@ function afterInterpolation(text, open) {
     return at;
 }
 /** The value of a multiline string: the lines between the quotes, without the indentation of the closing ones. */
-function unindented(value) {
-    const lines = value.split(/\r\n|\r|\n/);
-    if (lines.length < 2)
+function unindented(value, breaks) {
+    const last = breaks[breaks.length - 1];
+    if (last === undefined)
         return value;
-    const indent = lines[lines.length - 1].length;
-    return lines.slice(1, -1).map((l) => l.slice(indent)).join('\n');
+    const indent = value.length - last.at;
+    let out = '';
+    for (let i = 1; i < breaks.length; i++) {
+        out += value.slice(breaks[i - 1].at, breaks[i].at).slice(indent);
+        if (i < breaks.length - 1 && !breaks[i].joined)
+            out += '\n';
+    }
+    return out;
 }
 const KINDS = { target: 'target', executableTarget: 'executableTarget', testTarget: 'testTarget', macro: 'macro', plugin: 'plugin', systemLibrary: 'systemLibrary' };
 const TARGET_LABELS = new Set(['name', 'dependencies', 'path', 'exclude', 'sources', 'resources', 'publicHeadersPath', 'packageAccess', 'cSettings', 'cxxSettings', 'swiftSettings', 'linkerSettings', 'plugins', 'capability', 'pkgConfig', 'providers']);
@@ -221,9 +242,9 @@ function stated(out, frame) {
     };
     if (call.word === 'package') {
         const path = written('path');
-        if (typeof path === 'string')
+        if (path !== undefined)
             out.packages.push({ path, line });
-        else if (path === null)
+        if (path === null)
             tell('the path of a local package is no plain string');
         return;
     }
@@ -244,6 +265,7 @@ function stated(out, frame) {
         ...(sources === undefined ? {} : { sources: sources.strings }),
         ...(headers === undefined ? {} : { publicHeadersPath: headers }),
         known,
+        bare: known && args.length === 1,
         line,
     });
     const loose = (a) => a !== undefined && (a.other || a.items !== 1 || !a.list);

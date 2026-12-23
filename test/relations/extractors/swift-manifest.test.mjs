@@ -60,7 +60,7 @@ describe('a Swift manifest, row by row', () => {
     const m = read(`.target(name: prefix + "A"),\n .target(name: "B\\(n)"),\n .target(name: "C", path: "\\(root)/C"),\n .target(name: "D", path: base),\n .target(),\n .target(name: "E")`, `let p = .package(path: env)\n`);
     expect(lines(m)).toEqual(['target ? - unknown', 'target ? - unknown', 'target C ? unknown', 'target D ? unknown', 'target ? - unknown', 'target E -']);
     expect(where(m)).toEqual([3, 7, 8, 9, 10, 11]);
-    expect(m.packages).toEqual([]);
+    expect(m.packages).toEqual([{ path: null, line: 3 }]);
   });
 
   it('calls a target unknown when a label is not the Package Manager\'s: a helper of the manifest', () => {
@@ -80,6 +80,16 @@ describe('a Swift manifest, row by row', () => {
   it('reads strings in all four forms, with their escapes', () => {
     const m = read(`.target(name: "a\\"b", path: #"c\\d"e"#),\n .target(name: """\n    Multi\n    """, path: #"""\n  x/"""y\n  """#, exclude: ["\\u{41}\\t", ##"q"#r"##])`);
     expect(m.targets.map((t) => [t.name, t.path, t.exclude])).toEqual([['a"b', 'c\\d"e', []], ['Multi', 'x/"""y', ['A\t', 'q"#r']]]);
+  });
+
+  it('reads the lines of a multiline string as Swift does: less the indentation, joined by an escape, an escaped end kept', () => {
+    const m = read(`.target(name: "A", path: """\n    a/\\\n    b\n    """, exclude: ["""\n    one\\ntwo\n    """, """\n    first\n      second\n\n    third\n    """, """\r\n  crlf\r\n  end\r\n  """])`);
+    expect([m.targets[0].path, m.targets[0].exclude]).toEqual(['a/b', ['one\ntwo', 'first\n  second\n\nthird', 'crlf\nend']]);
+  });
+
+  it('says which call holds a name alone', () => {
+    const m = read(`.target(name: "A"), .target(name: "B", dependencies: []), .target(name: n)`);
+    expect(m.targets.map((t) => t.bare)).toEqual([true, false, false]);
   });
 
   it('reads nothing from a comment or a string', () => {
@@ -308,7 +318,7 @@ describe('the manifests of three public repositories and four written here', () 
   for (const file of manifests) {
     it(file, () => {
       const m = parseSwiftManifest(readFileSync(join(root, file), 'utf8'));
-      expect([...lines(m), ...m.packages.map((p) => `package "${p.path}"`), ...m.unreadable.map((u) => `unreadable ${u.line}`)]).toEqual(EXPECTED[file].trim().split('\n'));
+      expect([...lines(m), ...m.packages.map((p) => `package ${JSON.stringify(p.path)}`), ...m.unreadable.map((u) => `unreadable ${u.line}`)]).toEqual(EXPECTED[file].trim().split('\n'));
     });
   }
 });
