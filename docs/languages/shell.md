@@ -24,14 +24,16 @@ Most of what is not known does not lie in the project: `./configure`, a program 
 |---|---|---|
 | id | `bash` | `zsh` |
 | endings | `.sh`, `.bash`, `.bats`, `.ksh`, `.command`, `.ebuild`, `.eclass` | `.zsh`, `.zsh-theme` |
-| whole names, with or without the dot in front | `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.bash_aliases`, `.bash_functions`, `.profile`, `.kshrc`, `.xinitrc`, `.xsession` | `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout` |
-| whole names, as they stand | `.envrc`, `PKGBUILD`, `APKBUILD` | |
+| whole names, with or without the dot in front | `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.bash_aliases`, `.bash_functions`, `.kshrc`, `.xinitrc`, `.xsession` | `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout` |
+| whole names, as they stand | `.profile`, `.envrc`, `PKGBUILD`, `APKBUILD` | |
 | display name | Bash | Zsh |
 | grammar file | `tree-sitter-bash.wasm` | the same |
 | comment node | `comment` | `comment` |
 | comment mark | `#` | `#` |
 
 `bash` stands for the whole family of `sh`, `dash`, `ksh` and bats. The ending `.sh` does not say which shell runs the file, and all of them give the same tree. `zsh` has an id of its own because the grammar does not know much of its syntax: 247 of 601 zsh files give a tree with errors.
+
+`profile` without the dot has no language, because files that are no script have that name too, such as the board outlines of ODB++. `/etc/profile` in the files of a system image is one a consumer names itself.
 
 **Runes never reads the first line of a file to find its language.** One script in three has no ending. A consumer whose user names the language of such a file passes it on: see [What a consumer does](#what-a-consumer-does).
 

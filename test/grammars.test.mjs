@@ -680,7 +680,7 @@ describe('the language table', () => {
   const BASH_ENDINGS = ['.sh', '.bash', '.bats', '.ksh', '.command', '.ebuild', '.eclass'];
   const ZSH_ENDINGS = ['.zsh', '.zsh-theme'];
   const dotted = (names) => names.flatMap((name) => [name, `.${name}`]);
-  const BASH_NAMES = [...dotted(['bashrc', 'bash_profile', 'bash_login', 'bash_logout', 'bash_aliases', 'bash_functions', 'profile', 'kshrc', 'xinitrc', 'xsession']), '.envrc', 'PKGBUILD', 'APKBUILD'];
+  const BASH_NAMES = [...dotted(['bashrc', 'bash_profile', 'bash_login', 'bash_logout', 'bash_aliases', 'bash_functions', 'kshrc', 'xinitrc', 'xsession']), '.profile', '.envrc', 'PKGBUILD', 'APKBUILD'];
   const ZSH_NAMES = dotted(['zshenv', 'zprofile', 'zshrc', 'zlogin', 'zlogout']);
 
   test('every ending and whole name of a shell script has its language', () => {
@@ -705,7 +705,7 @@ describe('the language table', () => {
   });
 
   test('a file whose name does not tell a shell script has no language', () => {
-    for (const name of ['a.install', 'a.fish', 'a.csh', 'gradlew', 'configure', '.env', 'deploy', 'pkgbuild', 'envrc', 'a.sh.in']) assert.equal(languageOfPath(`app/${name}`), null, name);
+    for (const name of ['a.install', 'a.fish', 'a.csh', 'gradlew', 'configure', '.env', 'deploy', 'pkgbuild', 'envrc', 'profile', 'a.sh.in']) assert.equal(languageOfPath(`app/${name}`), null, name);
   });
 
   test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {

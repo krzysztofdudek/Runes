@@ -79,8 +79,9 @@ export const LANGUAGES: Record<string, LanguageDef> = {
     id: 'bash',
     extensions: ['.sh', '.bash', '.bats', '.ksh', '.command', '.ebuild', '.eclass'],
     fileNames: [
-      ...withAndWithoutDot(['bashrc', 'bash_profile', 'bash_login', 'bash_logout', 'bash_aliases', 'bash_functions', 'profile', 'kshrc', 'xinitrc', 'xsession']),
-      '.envrc', 'PKGBUILD', 'APKBUILD',
+      ...withAndWithoutDot(['bashrc', 'bash_profile', 'bash_login', 'bash_logout', 'bash_aliases', 'bash_functions', 'kshrc', 'xinitrc', 'xsession']),
+      // Never `profile` without its dot: board data (ODB++) and settings files have that name too.
+      '.profile', '.envrc', 'PKGBUILD', 'APKBUILD',
     ],
     wasmFile: 'tree-sitter-bash.wasm',
     externalScanner: true,
