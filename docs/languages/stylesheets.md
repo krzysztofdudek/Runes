@@ -2,6 +2,8 @@
 
 Runes reads in `.css` and `.scss` files the stylesheets, images, fonts and scripts they name: `@import`, `url()`, `src()`, `image-set()`, what CSS Modules and Tailwind write, and in a `.scss` file what Sass loads. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so. Runes 1.2.0 answered `null` for both endings; its readers of TypeScript, JavaScript, Vue and Svelte already gave an edge to a stylesheet that a script imports.
 
+Less has a grammar, node names and an order of lookup of its own, so it has [a page of its own](less.md) (not built yet).
+
 This page says what a consumer does to get the edges, what counts, which file each address leads to, and where the answer can be wrong.
 
 ## What a consumer does
@@ -222,7 +224,7 @@ for (const view of embeddedViews('src/Card.vue', text)) {
 }
 ```
 
-- A `<style>` with no `lang`, or with `css` or `postcss`, is CSS. `lang="scss"` is SCSS. Any other `lang` gives no view.
+- A `<style>` with no `lang`, or with `css` or `postcss`, is CSS. `lang="scss"` is SCSS. `lang="less"` is Less ([less.md](less.md)) (not built yet): today it gives no view. Any other `lang` gives none.
 - Each element is a sheet of its own, so an `@import` in the second block does not come after the rules of the first.
 - `<style src="./a.scss">` with nothing inside gives a CSS view that holds `@import "./a.scss";` on the same line. A `src` names its file in full. One without the ending of a stylesheet (`./a`, a folder) gives no view, because Vite finds no file for it. Only `./` and `../` count, as for a script.
 - A `<style>` in an HTML comment, in the body of a `<script>` or inside the `<template>` of a Vue component gives no view. The components are read as the compilers of Vue and Svelte read them: text in a string of an expression, in an attribute, in a template of another language or in a custom block starts no element and hides no style after it.

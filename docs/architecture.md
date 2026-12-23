@@ -64,6 +64,37 @@ Both extractors declare no keys: every address names its file, or stays `unfollo
 
 The settings of a package (`package.json`, workspaces, `imports`) come from the TypeScript resolver's reader, `makeTsResolveDeps`. A second reader of the same files could give a second answer.
 
+### Less (not built yet)
+
+Less shares with CSS what an address in a string or a `url()` is, and with every stylesheet the settings and the packages. Its syntax nodes and its order of lookup are its own. So its files stand beside those of CSS and use none of them. [languages/less.md](languages/less.md) holds the rules they carry out.
+
+| File in `src/relations/extractors/` | One responsibility |
+|---|---|
+| `css-less-shared.mts` | an address as CSS reads it, escapes included, from a text and with no node; and one answer from the readings of several tools (`agreed`). Both move here from `css-text.mts` and `css-resolve.mts` and stay as they are |
+| `less.mts` | the extractor; it only puts together the readers below |
+| `less-text.mts` | the address in a string or in a `url()` of a Less tree: where it starts, and whether a variable stands in it |
+| `less-loads.mts` | what Less itself opens: `@import`, `@plugin`, `data-uri()`, `image-size()` and its two neighbours; and which `@import` Less leaves in its output |
+| `less-urls.mts` | addresses in values |
+| `less-from.mts` | what CSS Modules and Tailwind write: `composes`, `@value`, `:import`, `var(… from …)`, `@reference`, `@config` |
+| `less-resolve.mts` | the file a Less import names. Each tool's order is one list of steps, and the steps are written once |
+| `less-file-resolve.mts` | the file `@plugin`, `data-uri()` and `image-size()` name: an exact name beside the sheet and in each folder of `paths` |
+
+**Taken from others, and written once:**
+
+| What | Where it stands | How Less gets it |
+|---|---|---|
+| the tools of the nearest folder, their aliases, `paths` and Angular's `includePaths` | `style-project.mts`, which reads them through `bundler-alias.mts` | `resolve-path.mts` hands in the settings of a file |
+| the stylesheet a package or a folder with a `package.json` gives | `style-package.mts`, asked through `css-resolve.mts` | `resolve-path.mts` hands in the function. The conditions, fields and endings of Less are its arguments |
+| the file of a plain address (`url()`, `composes`, an `@import` Less leaves in its output) | `css-resolve.mts`, `css-url-resolve.mts` | `resolve-path.mts` asks them, as for a `.css` file |
+| the script Tailwind's `@config` names | `css-tool-module.mts` | the same |
+| an address nobody can follow | the form `'computed'` | the same form |
+
+No file of Less may use one of CSS, of a stylesheet's settings or of TypeScript (`languages-apart`). `less-resolve.mts` says in an interface of its own what it is handed, as `html-resolve.mts` does. So its orders can be tested on lists written by hand.
+
+`less-file-resolve.mts` answers `undefined` for a `data-uri()` it does not find. `resolve-path.mts` then asks `css-url-resolve.mts`, because Less writes a `url()` there.
+
+`resolver.mts` does not know the name of the language. `embedded-views.mts` learns one more `lang`, and `html.mts` one more `rel`.
+
 ## HTML
 
 [languages/html.md](languages/html.md) holds the rules these files carry out.
@@ -174,6 +205,7 @@ These hold for the files of stylesheets, HTML and shell scripts.
 | Resolvers (`css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-tools-resolve`, `style-package`) and `style-project` use no `web-tree-sitter` type and no reader. | An answer about a path could not be tested without a tree. |
 | Files named `css-` do not use files named `scss-`. The other direction is free. | A reader of plain CSS would depend on how Sass is read. |
 | `style-project.mts` alone reads the configuration of a build tool for stylesheets, through `bundler-alias.mts`. | Two readers of one configuration would disagree. |
+| Less (not built yet): the readers (`less-text`, `less-loads`, `less-urls`, `less-from`) use no resolver; the resolvers (`less-resolve`, `less-file-resolve`) use no `web-tree-sitter` type and no reader; none of them uses a file of CSS, of SCSS or of a stylesheet's settings, and no file of these uses one of Less. | A fix for CSS would move the edges of Less without a word in `resolve-path.mts`, the one place where languages meet. |
 | `embedded-views.mts` uses nothing of the repository. | A consumer's view of a component or a page would depend on how a language is read. |
 | `html.mts`, `html-address.mts` and `html-templates.mts` use no resolver and no `embedded-views.mts`. | Whether an address counts would depend on the files around the page. |
 | `html-resolve.mts` and `html-module-resolve.mts` use no `web-tree-sitter` type, no reader and no other language. | An answer about a page could not be tested without a tree, and a fix in TypeScript or CSS would move the edges of pages. |
@@ -219,14 +251,14 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `file-source` | `src/relations/file-view.mts`, `exact-case.mts` | the two files under `src/relations/` that read the disk |
 | `embedded-views` | `src/relations/embedded-views.mts` | it finds the elements of a text and cuts it into views. It uses nothing, so a component and a page are cut the same way. The resolvers of a page ask it for `<base>` and the import map |
 | `registry` | `extractors/registry.mts` | the other place that knows every language. It uses readers and no resolver |
-| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`, and of Swift `swift`, `swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment` | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
+| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`, of Less (not built yet) `less`, `less-text`, `less-loads`, `less-urls`, `less-from`, and of Swift `swift`, `swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment` | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
 | `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |
-| `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what readers of several languages have in common. It uses no language |
+| `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what several languages have in common, such as `css-less-shared` (not built yet). It uses no language |
 | `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader. What a page says of its own addresses it takes from `embedded-views`, as text and never as a tree |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
 | `settings` | `*-alias`, `*-range`, `*-manifest`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
 | `facts` | `extractors/*-facts.mts` | the record of one file, written by a reader and read by a resolver. It uses nothing, so neither reaches the other through it |
-| `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-tools-resolve` in `extractors/` | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
+| `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-tools-resolve`, and of Less (not built yet) `less-resolve`, `less-file-resolve`, in `extractors/` | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
 | `style-package` | `extractors/style-package.mts` | the one reader of the stylesheet a package gives. What CSS and Sass ask differently comes as arguments, so it uses neither `style-project` nor a resolver of stylesheets |
 | `style-project` | `extractors/style-project.mts` | the one reader of a build tool's configuration for stylesheets |
 | `cli`, `mcp`, `testkit`, `fs` | the folder of that name in `src/` | subpaths that a consumer vendors one by one. `mcp` uses `cli`; `testkit` uses both |
@@ -261,7 +293,7 @@ A list of types says which part uses which. These rules hold what a list cannot 
 | `resolver-languages` | the resolver takes `csharp`, `csharp-reach`, `csharp-resolve`, `java-resolve` and `ruby-resolve` from `extractors/`, and no other language | `resolver` | a new language would be spread over the resolver |
 | `law-in-document` | this page names each type and each rule | `architecture` | nobody dares to change what nobody explained |
 
-`languages-apart` lets a file named `scss-` use one named `css-`, and not the other way round. It lets stylesheets use `typescript-resolve.mts`, because the settings of a package have one reader. `bundler-alias.mts` and `semver-range.mts` belong to no language.
+`languages-apart` lets a file named `scss-` use one named `css-`, and not the other way round. It lets stylesheets use `typescript-resolve.mts`, because the settings of a package have one reader. Files named `less-` have neither freedom: what they need of the others, `resolve-path.mts` hands them. `bundler-alias.mts` and `semver-range.mts` belong to no language.
 
 `built-ins-only` and `test/ast.test.mjs` both refuse `web-tree-sitter` as a value. The test reads `dist/`, which is what a consumer gets. The rule answers in the source, and for every other package too.
 

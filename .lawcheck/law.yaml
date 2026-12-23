@@ -110,12 +110,12 @@ types:
                 paths: ["src/relations/extractors/{ruby,rust}.mts"]
                 may_use: [path-resolver, shared-reading]
           shared-reading:
-            about: What readers of several languages share.
+            about: What several languages share.
             paths: ["src/relations/extractors/{types,lines,scope-walk,jvm-same-package,*-shared}.mts"]
             may_use: [shared-reading]
           path-resolver:
             about: Finds the file a path or a name leads to, or why none.
-            paths: ["src/relations/extractors/*-resolve.mts", "!src/relations/extractors/{csharp-,css-*,scss-*}resolve.mts"]
+            paths: ["src/relations/extractors/*-resolve.mts", "!src/relations/extractors/{csharp-,css-*,scss-*,less-*}resolve.mts"]
             rules: [languages-apart, no-tree]
             may_use: [path-resolver, facts, settings, embedded-views, file-source, diagnostics]
           name-binder:
@@ -135,7 +135,7 @@ types:
             may_use: []
           style-resolver:
             about: Finds the file a stylesheet names.
-            paths: ["src/relations/extractors/{css-*resolve,scss-*resolve,css-tool-module}.mts"]
+            paths: ["src/relations/extractors/{css-*resolve,scss-*resolve,less-*resolve,css-tool-module}.mts"]
             rules: [languages-apart, no-tree]
             may_use: [style-resolver, style-package, style-project, path-resolver, shared-reading, file-source]
           style-package:
