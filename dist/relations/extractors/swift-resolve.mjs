@@ -7,6 +7,100 @@ import { decodeSwiftFacts, swiftWritten, swiftWrittenParts } from './swift-facts
 import { makeSwiftTypes } from './swift-types-resolve.mjs';
 /** The type parameters and associated types of the generic types and protocols of the standard library and of SwiftUI: an extension of one of them, or a type that inherits one, has these names without the repository saying so. */
 const LIBRARY_PARAMETERS = new Set('Element Key Value Keys Values Wrapped Index Indices Iterator AsyncIterator SubSequence Bound Success Failure Body Content Label Output Input RawValue ID Stride Scalar Magnitude Words Root'.split(' '));
+const COLLECTION = 'Element Index IndexDistance Indices Iterator SubSequence';
+const INTEGER = 'IntegerLiteralType Magnitude Stride Words';
+const STYLE = 'Configuration Body';
+const CHARACTERS = 'ExtendedGraphemeClusterLiteralType UnicodeScalarLiteralType';
+/**
+ * For the protocols a project names most: the names of types each brings, those of what it inherits included. A protocol here that lacks a name hides no type of the repository; anything else from outside may hold every name of `LIBRARY_PARAMETERS`.
+ *
+ * `''` is the standard library and Concurrency, read with `swift symbolgraph-extract` of Swift 6.4.4 on Linux, as Foundation is. SwiftUI and Combine have no Linux build: theirs are from developer.apple.com.
+ */
+const LIBRARY_PROTOCOLS = [
+    ['',
+        ['Any AnyObject AdditiveArithmetic BitwiseCopyable CodingKey CodingKeyRepresentable Comparable Copyable Codable Decodable Encodable Decoder Encoder Equatable Error Hashable Sendable CustomStringConvertible CustomDebugStringConvertible CustomReflectable LosslessStringConvertible ExpressibleByNilLiteral RandomNumberGenerator SingleValueDecodingContainer SingleValueEncodingContainer UnkeyedDecodingContainer UnkeyedEncodingContainer TextOutputStream TextOutputStreamable Actor Executor SerialExecutor TaskExecutor', ''],
+        ['Sequence', 'Element Iterator'],
+        ['IteratorProtocol', 'Element'],
+        ['Collection BidirectionalCollection MutableCollection RandomAccessCollection RangeReplaceableCollection', COLLECTION],
+        ['LazySequenceProtocol', 'Element Elements Iterator'],
+        ['LazyCollectionProtocol', `${COLLECTION} Elements`],
+        ['StringProtocol', `${COLLECTION} ${CHARACTERS} StringInterpolation StringLiteralType UTF16View UTF8View UnicodeScalarView`],
+        ['SetAlgebra', 'ArrayLiteralElement Element'],
+        ['OptionSet', 'ArrayLiteralElement Element RawValue'],
+        ['CaseIterable', 'AllCases'],
+        ['Identifiable', 'ID'],
+        ['RawRepresentable', 'RawValue'],
+        ['RangeExpression', 'Bound'],
+        ['Strideable', 'Stride'],
+        ['Numeric SignedNumeric', 'IntegerLiteralType Magnitude'],
+        ['BinaryInteger FixedWidthInteger SignedInteger UnsignedInteger', INTEGER],
+        ['FloatingPoint', 'Exponent IntegerLiteralType Magnitude Stride'],
+        ['BinaryFloatingPoint', 'Exponent FloatLiteralType IntegerLiteralType Magnitude RawExponent RawSignificand Stride'],
+        ['KeyedDecodingContainerProtocol KeyedEncodingContainerProtocol', 'Key'],
+        ['ExpressibleByArrayLiteral', 'ArrayLiteralElement'],
+        ['ExpressibleByBooleanLiteral', 'BooleanLiteralType'],
+        ['ExpressibleByDictionaryLiteral', 'Key Value'],
+        ['ExpressibleByFloatLiteral', 'FloatLiteralType'],
+        ['ExpressibleByIntegerLiteral', 'IntegerLiteralType'],
+        ['ExpressibleByUnicodeScalarLiteral', 'UnicodeScalarLiteralType'],
+        ['ExpressibleByExtendedGraphemeClusterLiteral', CHARACTERS],
+        ['ExpressibleByStringLiteral', `${CHARACTERS} StringLiteralType`],
+        ['ExpressibleByStringInterpolation', `${CHARACTERS} StringInterpolation StringLiteralType`],
+        ['AsyncSequence', 'AsyncIterator Element Failure'],
+        ['AsyncIteratorProtocol', 'Element Failure'],
+        ['Clock', 'Duration Instant'],
+        ['InstantProtocol', 'Duration'],
+        ['GlobalActor', 'ActorType'],
+    ],
+    ['Foundation',
+        ['LocalizedError CustomNSError RecoverableError NSObject NSObjectProtocol NSCoding NSSecureCoding NSCopying NSMutableCopying NSLocking NSCacheDelegate StreamDelegate FileManagerDelegate URLSessionDelegate URLSessionTaskDelegate URLSessionDataDelegate URLSessionDownloadDelegate', ''],
+        ['FormatStyle', 'FormatInput FormatOutput'],
+        ['ParseableFormatStyle', 'FormatInput FormatOutput Strategy'],
+        ['ParseStrategy', 'ParseInput ParseOutput'],
+        ['SortComparator', 'Compared'],
+        ['DataProtocol MutableDataProtocol', `${COLLECTION} Regions`],
+    ],
+    ['Combine',
+        ['Cancellable Subscription CustomCombineIdentifierConvertible', ''],
+        ['Publisher Subject ConnectablePublisher', 'Output Failure'],
+        ['Subscriber', 'Input Failure'],
+        ['ObservableObject', 'ObjectWillChangePublisher'],
+        ['Scheduler', 'SchedulerTimeType SchedulerOptions'],
+        ['TopLevelDecoder', 'Input'],
+        ['TopLevelEncoder', 'Output'],
+    ],
+    ['SwiftUI',
+        ['DynamicProperty DropDelegate', ''],
+        ['View App Scene ToolbarContent Commands', 'Body'],
+        ['ViewModifier Transition', 'Body Content'],
+        ['Shape', 'AnimatableData Body'],
+        ['InsettableShape', 'AnimatableData Body InsetShape'],
+        ['Animatable', 'AnimatableData'],
+        ['Layout', 'AnimatableData Cache Subviews'],
+        ['ShapeStyle', 'Resolved'],
+        ['Gesture', 'Body Value'],
+        ['PreviewProvider', 'Previews'],
+        ['PreferenceKey EnvironmentKey FocusedValueKey', 'Value'],
+        ['ButtonStyle PrimitiveButtonStyle ToggleStyle LabelStyle ProgressViewStyle GaugeStyle TableStyle', STYLE],
+        ['UIViewRepresentable', 'Body Context Coordinator LayoutOptions UIViewType'],
+        ['UIViewControllerRepresentable', 'Body Context Coordinator LayoutOptions UIViewControllerType'],
+        ['NSViewRepresentable', 'Body Context Coordinator LayoutOptions NSViewType'],
+        ['NSViewControllerRepresentable', 'Body Context Coordinator LayoutOptions NSViewControllerType'],
+    ],
+    ['Observation', ['Observable', '']],
+];
+/** The imports, one of which a file needs before a name of the table is taken for that module's. */
+const IMPORTED_BY = {
+    Foundation: ['Foundation', 'FoundationEssentials', 'FoundationNetworking', 'SwiftUI', 'UIKit', 'AppKit'],
+    Combine: ['Combine', 'SwiftUI'],
+    SwiftUI: ['SwiftUI'],
+    Observation: ['Observation', 'SwiftUI'],
+};
+const BROUGHT = new Map(LIBRARY_PROTOCOLS.flatMap(([module, ...rows]) => rows.flatMap(([names, brings]) => names.split(' ').map((name) => [name, { module, brings: new Set(brings.split(' ')) }]))));
+/** A raw value type, which only an `enum` can name after its colon: it brings `RawValue` and nothing of its own. */
+const RAW_TYPES = new Set('String Character Int Int8 Int16 Int32 Int64 UInt UInt8 UInt16 UInt32 UInt64 Float Double'.split(' '));
+/** Every name a type from outside may be found to hide. */
+const HIDDEN_NAMES = new Set([...LIBRARY_PARAMETERS, ...[...BROUGHT.values()].flatMap(({ brings }) => [...brings])]);
 const OUTSIDE = { why: 'outside' };
 const UNFOLLOWED = { why: 'unfollowed' };
 /** `outside`, for a type from outside an import names: what the repository added to it is still to be asked. */
@@ -281,6 +375,27 @@ export function makeSwiftLookup(records, modules) {
         }
         return undefined;
     }
+    /** Whether the type from outside `file` writes as `written` may hold a type `name`. `raw`: it stands after a colon, where a raw value type may stand. */
+    const hides = ({ written, file }, name, raw) => {
+        const unknown = LIBRARY_PARAMETERS.has(name);
+        if (written === '')
+            return unknown;
+        const { module, names } = swiftWrittenParts(written);
+        const path = module === undefined ? names : [module, ...names];
+        const bare = path[path.length - 1];
+        const qualified = path.length === 2 ? (path[0] === 'Swift' || path[0] === '_Concurrency' ? '' : path[0]) : undefined;
+        if (path.length > 2)
+            return unknown;
+        if (raw && (qualified === undefined || qualified === '') && RAW_TYPES.has(bare))
+            return name === 'RawValue';
+        const known = BROUGHT.get(bare);
+        if (known === undefined || (qualified !== undefined && qualified !== known.module))
+            return unknown;
+        if (known.module !== '' && !records.get(file)?.imports.some((i) => IMPORTED_BY[known.module].includes(swiftWrittenParts(i.path).names[0])))
+            return unknown;
+        return known.brings.has(name);
+    };
+    const hiddenBy = (of, name, file) => of.outside === true && (of.strangers ?? [{ written: '', file }]).some((stranger) => hides(stranger, name, true));
     /** The first name of a written one, by steps 1 to 5, or undefined when none of them answers. */
     function first(types, name, next, within, { file, expression }) {
         const own = moduleOf(file);
@@ -295,17 +410,17 @@ export function makeSwiftLookup(records, modules) {
                     return UNFOLLOWED;
                 const answers = answersAt(types, level, name, file, { protocols: expression, values: expression }, false);
                 const found = merged(answers, expression);
-                const parameter = LIBRARY_PARAMETERS.has(name);
+                const parameter = HIDDEN_NAMES.has(name);
+                const extended = parameter && level.library !== undefined && hides({ written: level.library, file }, name, false);
                 // The library's own type of the name may come before the one of a type `Self` must be.
                 if (found !== undefined)
-                    return parameter && level.library !== undefined && level.self !== undefined ? UNFOLLOWED : found;
+                    return extended && level.self !== undefined ? UNFOLLOWED : found;
                 if (level.self?.unfollowed)
                     return UNFOLLOWED;
-                if (!parameter)
-                    continue;
-                if (level.library !== undefined)
+                if (extended)
                     return OUTSIDE;
-                shadowed ||= level.self?.outside === true || answers.some((a) => a.outside);
+                if (parameter)
+                    shadowed ||= [level.self ?? {}, ...answers].some((of) => hiddenBy(of, name, file));
             }
             const top = types.top(own, name, file);
             if (top !== undefined)

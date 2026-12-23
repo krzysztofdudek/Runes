@@ -222,7 +222,7 @@ function putTogether(records, world, passes) {
         const kept = superRefs.get(id);
         if (kept !== undefined)
             return kept;
-        const out = { classes: [], protocols: [], library: [], outside: false, unfollowed: false };
+        const out = { classes: [], protocols: [], library: [], strangers: [], outside: false, unfollowed: false };
         if (askingSupers.has(id)) {
             cuts++;
             return { ...out, unfollowed: true };
@@ -239,12 +239,15 @@ function putTogether(records, world, passes) {
                     out.unfollowed = true;
                 else {
                     out.outside = true;
+                    out.strangers.push({ written, file });
                     out.library.push(libraryName(written, file));
                 }
                 continue;
             }
             const refs = deref(bound.type);
             out.library.push(...refs.library);
+            if (refs.strangers !== undefined)
+                (out.strangers ??= []).push(...refs.strangers);
             if (refs.outside)
                 out.outside = true;
             if (refs.unfollowed || refs.ambiguous !== undefined)
@@ -278,7 +281,7 @@ function putTogether(records, world, passes) {
         const was = hidden;
         const types = [];
         const library = [];
-        let outside = false;
+        const strangers = [];
         let unfollowed = false;
         const ambiguous = [];
         const aliases = [start];
@@ -293,18 +296,18 @@ function putTogether(records, world, passes) {
                     continue;
                 }
                 if (declaration.alias.length === 0)
-                    outside = true;
+                    strangers.push({ written: '', file });
                 for (const written of declaration.alias) {
                     steps++;
                     const { module, names } = swiftWrittenParts(written);
                     if (module === undefined && declaration.params.includes(names[0])) {
-                        outside = true;
+                        strangers.push({ written: '', file });
                         continue;
                     }
                     const bound = bindIn(written, file, within);
                     if ('why' in bound) {
                         if (bound.why === 'outside') {
-                            outside = true;
+                            strangers.push({ written, file });
                             library.push(libraryName(written, file));
                         }
                         else if (bound.why === 'unfollowed')
@@ -327,8 +330,9 @@ function putTogether(records, world, passes) {
         const out = { types, library };
         if (ambiguous.length > 0)
             out.ambiguous = sorted(ambiguous);
+        const outside = strangers.length > 0;
         if (outside)
-            out.outside = true;
+            Object.assign(out, { outside: true, strangers });
         if (unfollowed || (types.length === 0 && !outside && ambiguous.length === 0))
             out.unfollowed = true;
         if (cuts === before)
@@ -354,9 +358,11 @@ function putTogether(records, world, passes) {
         for (const written of unit.selfTypes) {
             steps++;
             const bound = world.bind(written, unit.file, unit.key, api);
-            const refs = 'type' in bound ? deref(bound.type) : bound.why === 'outside' ? { types: [], library: [libraryName(written, unit.file)], outside: true } : { types: [], library: [], unfollowed: true };
+            const refs = 'type' in bound ? deref(bound.type) : bound.why === 'outside' ? { types: [], library: [libraryName(written, unit.file)], outside: true, strangers: [{ written, file: unit.file }] } : { types: [], library: [], unfollowed: true };
             out.types.push(...refs.types);
             out.library.push(...refs.library);
+            if (refs.strangers !== undefined)
+                (out.strangers ??= []).push(...refs.strangers);
             if (refs.outside)
                 out.outside = true;
             if (refs.unfollowed || refs.ambiguous !== undefined)
@@ -373,6 +379,7 @@ function putTogether(records, world, passes) {
         const types = [];
         const values = [];
         let { outside, unfollowed } = flags;
+        const strangers = new Set(flags.strangers);
         let stopped = false;
         const met = new Set();
         const protocols = [];
@@ -409,6 +416,8 @@ function putTogether(records, world, passes) {
                     continue;
                 const up = supersOf(id);
                 outside ||= up.outside;
+                for (const stranger of up.strangers)
+                    strangers.add(stranger);
                 unfollowed ||= up.unfollowed;
                 for (const written of up.library) {
                     // A supertype from outside is a class or a protocol. Only an alias can be added to a protocol, so any other type is a member either way.
@@ -436,6 +445,8 @@ function putTogether(records, world, passes) {
             out.ambiguous = sorted(types.flatMap((t) => t.files));
         if (outside)
             out.outside = true;
+        if (strangers.size > 0)
+            out.strangers = [...strangers];
         if (stopped || (unfollowed && types.length === 0 && values.length === 0))
             out.unfollowed = true;
         return out;
@@ -455,7 +466,7 @@ function putTogether(records, world, passes) {
     const member = (type, name, file, ask) => keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}`, name, () => {
         const refs = deref(type);
         const roots = [...refs.types.map((t) => ({ id: t.id, protocol: t.kind === 'protocol' })), ...refs.library.map((written) => ({ id: libraryId(written), protocol: false }))];
-        return search(roots, name, file, ask, { outside: refs.outside === true, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
+        return search(roots, name, file, ask, { outside: refs.outside === true, strangers: refs.strangers, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
     });
     const library = (written, name, file) => keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true }, { outside: false, unfollowed: false }));
     const paramsOf = (types) => new Set(types.flatMap((t) => t.declared.flatMap((d) => d.declaration.params)));

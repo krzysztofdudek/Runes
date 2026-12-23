@@ -8,6 +8,11 @@ export type SwiftBound = {
     why: 'ambiguous';
     files: string[];
 };
+/** A supertype from outside as `file` writes it, `''` where the source gives no name. */
+export interface SwiftStranger {
+    written: SwiftWritten | '';
+    file: string;
+}
 /** What the types cannot tell from records alone. */
 export interface SwiftWorld {
     /** The module of a file, undefined for a file in no target. */
@@ -45,6 +50,8 @@ export interface SwiftMemberAnswer {
     ambiguous?: string[];
     /** A supertype from outside may hold the name too, unseen. */
     outside?: true;
+    /** The supertypes from outside that `outside` comes from. */
+    strangers?: SwiftStranger[];
     /** Something unread may hold the name: a damaged body, or a supertype that cannot be told. A search stops here unless `type` or `values` answer. */
     unfollowed?: true;
 }
@@ -59,6 +66,7 @@ export interface SwiftRefs {
     library: SwiftWritten[];
     ambiguous?: string[];
     outside?: true;
+    strangers?: SwiftStranger[];
     unfollowed?: true;
 }
 /** One type around a place, the innermost first. */

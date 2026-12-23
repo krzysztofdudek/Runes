@@ -218,7 +218,7 @@ test('86: a type declared in a function has members and no key others can write'
 
 test('an alias to itself ends', () => {
   const types = of([a, record([decl('A', 'typealias', { alias: ['A'] })])]);
-  assert.deepEqual(types.deref(top(types, 'A')), { types: [], library: ['A'], outside: true });
+  assert.deepEqual(types.deref(top(types, 'A')), { types: [], library: ['A'], outside: true, strangers: [{ written: 'A', file: a }] });
   assert.equal(types.member(top(types, 'A'), 'X', a, TYPE).outside, true);
 });
 
@@ -253,7 +253,7 @@ test('a member that is no type is told apart, and does not hide a type in the pl
 
 test('a supertype from outside is told, and a name a damaged body may hold stops the search', () => {
   const types = of([a, record([decl('A', 'class', { supers: ['NSView'] }), decl('B', 'struct', { unseen: ['Lost'] })])], [b, record([], [ext('B', { unseen: ['Gone'] })])]);
-  assert.deepEqual(types.member(top(types, 'A'), 'Style', a, TYPE), { values: [], outside: true });
+  assert.deepEqual(types.member(top(types, 'A'), 'Style', a, TYPE), { values: [], outside: true, strangers: [{ written: 'NSView', file: a }] });
   assert.deepEqual(types.member(top(types, 'B'), 'Lost', a, TYPE), { values: [], unfollowed: true });
   assert.deepEqual(types.member(top(types, 'B'), 'Gone', a, TYPE), { values: [], unfollowed: true });
 });
@@ -394,7 +394,7 @@ test('an extension of an alias that an extension adds leads to the library type,
 
 test('a parameter of the alias itself hides a type', () => {
   const types = of([a, record([decl('Order'), decl('Order+Line')])], [b, record([decl('Id', 'typealias', { alias: ['Order'], params: ['Order'] })])]);
-  assert.deepEqual(types.deref(top(types, 'Id')), { types: [], library: [], outside: true });
+  assert.deepEqual(types.deref(top(types, 'Id')), { types: [], library: [], outside: true, strangers: [{ written: '', file: b }] });
 });
 
 test('a name that is a type in one branch of an #if and an alias in the other keeps both, whichever comes first', () => {
