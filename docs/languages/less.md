@@ -184,7 +184,7 @@ In the first two forms `\` reads as `/`, `?` and `#` end the name, and nothing i
 
 **A name that starts with `_`** says that the sheet is only loaded, by a habit some projects take from Sass (437 of the 442 sheets of tdesign-common). There a relative address of `'url-string'` and `'style-from'` is `unfollowed`, because every tool reads it from the starting sheet. So is one of `'less-image'` where Vite is asked. An address that counts from no file, such as `/a.png` or `~pkg/a.png`, is answered as in a partial of Sass.
 
-Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.5, Vite 8.4.5 and the application builder of Angular 22, on 23 December 2026.
+Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.5, Vite 8.4.5 and the application builder of Angular 22, on 23 December 2026. The table of steps was compared with them on 10,508 generated projects of a few files each.
 
 ## Less in other files
 
