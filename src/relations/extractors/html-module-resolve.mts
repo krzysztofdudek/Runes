@@ -101,7 +101,7 @@ function readMap(page: string, deps: PageResolveDeps): ImportMap {
     // A browser trims neither of the two: with white space the type is another one.
     const type = attributes.get('type')?.toLowerCase();
     // An address that a script took before the map stays what it was, and a name stays without a file.
-    if (type === 'module' || (type !== 'importmap' && /\bimport\s*\(/.test(content.slice(contentStart, contentEnd)))) late = true;
+    if (type === 'module' || /\bimport\s*\(/.test(content.slice(contentStart, contentEnd))) late = true;
     // A map with a `src` is none, and a script the page ends in is never read.
     if (type !== 'importmap' || attributes.has('src') || contentEnd === content.length) continue;
     try {
@@ -114,7 +114,7 @@ function readMap(page: string, deps: PageResolveDeps): ImportMap {
       // Of one key written in two ways the last holds, and of two maps the first.
       const own = new Map<string, Entry>();
       for (const [written, value] of Object.entries(imports as object)) {
-        const key = written === '' ? undefined : keyOf(written);
+        const key = keyOf(written);
         if (key !== undefined) own.set(key, { value, late });
       }
       for (const [key, entry] of own) add(map.imports, key, entry);
@@ -164,7 +164,7 @@ function mayBeOne(asked: string, map: ImportMap): boolean {
 function mapped({ value }: Entry, key: string, rest: string, page: string, deps: PageResolveDeps): PageAnswer {
   if (typeof value !== 'string' || !(ADDRESS.test(value) || SCHEME_OR_HOST.test(value))) return UNFOLLOWED;
   if (key.endsWith('/') && !value.endsWith('/')) return UNFOLLOWED;
-  if (rest !== '' && !SCHEME_OR_HOST.test(value)) {
+  if (rest !== '') {
     const under = new URL(value, 'file:///a/b/c/d/e/f/g/h/page');
     if (!URL.canParse(rest, under.href) || !new URL(rest, under).href.startsWith(under.href)) return UNFOLLOWED;
   }

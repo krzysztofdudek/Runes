@@ -81,6 +81,27 @@ const ROWS = [
   ['a page outside the root of Vite follows its map', map(toB), 'm', file('b/a.js'), { 'vite.config.js': 'export default { root: "web" }' }],
   ['a page outside the root of Vite adds no ending', '', './a', unfollowed, { 'vite.config.js': 'export default { root: "web" }' }],
   ['the start of the site for a page outside the root of Vite', '', '/t.js', unfollowed, { 'vite.config.js': 'export default { root: "web" }' }],
+  ['a map that is a list', map('[]'), 'm', unfollowed],
+  ['a map whose imports are text', map({ imports: 'ab' }), 'm', unfollowed],
+  ['a map with a scope that is no object', map({ ...toB, scopes: { './': [] } }), 'm', unfollowed],
+  ['a map after a script that imports nothing', '<script>var a = 1;</script>' + map(toB), 'm', file('b/a.js')],
+  ['a style of the type of a map', `<style type="importmap">${JSON.stringify(toB)}</style>`, 'm', outside],
+  ['a map with an xlink:href', `<svg>${map(toB, ' xlink:href="m.json"')}</svg>`, 'm', unfollowed],
+  ['a key with a host that is none', map({ imports: { '//[/a.js': '../b/a.js', m: '../b/a.js' } }), 'm', file('b/a.js')],
+  ['what follows a key is an address that is none', map({ imports: { 'm/': '../b/' } }), 'm/http://[', unfollowed],
+  ['a value with a fragment', map({ imports: { m: '../b/a.js#h' } }), 'm', file('b/a.js')],
+  ['a key from the start of the site, asked as one', map({ imports: { '/t.js': '../b/a.js' } }), '/t.js', file('b/a.js')],
+  ['the same beside a folder of the page as a key', map({ imports: { '/t.js': '../b/a.js', './x/': '../c/' } }), '/t.js', unfollowed],
+  ['a folder of the site that is none of the page', map({ imports: { '/root/': '../b/' } }), './a.js', file('app/a.js')],
+  ['a specifier and a key that climb above the repository', map({ imports: { '../../t.js': '../b/a.js' } }), '../../t.js', unfollowed],
+  ['an address of another host with a code in it', '', 'https://x.test/a%20b.js', outside],
+  ['an address of another host under a base', '<base href="b/">', 'https://x.test/a.js', outside],
+  ['the same in a scope of the map', '<base href="b/">' + map({ scopes: { './': { 'https://x.test/a.js': './a.js' } } }), 'https://x.test/a.js', unfollowed],
+  ['a host under Vite', '', '//x.test/a.js', outside, { 'vite.config.js': '' }],
+  ['the start of the site under a base and Vite, without an ending', '<base href="/">', '/app/t', file('app/t.js'), { 'vite.config.js': '' }],
+  ['require of a name with an ending', '', 'a.js', unfollowed, {}, 'require'],
+  ['require under a base', '<base href="b/">', './a.js', unfollowed, {}, 'require'],
+  ['require above the repository', '', '../../a.js', unfollowed, {}, 'require'],
   ['a relative import under an outside base', '<base href="https://a.b/">', './a.js', unfollowed],
 ];
 
@@ -130,6 +151,7 @@ const PACKAGES = [
   ['a target without its ending', { exports: './i' }, 'i.js'],
   ['types and main', { types: './s.ts', main: './i.js' }, 'i.js'],
   ['module and main', { module: './m.js', main: './i.js' }, 'm.js'],
+  ['an empty module', { module: '', main: './i.js' }, 'i.js'],
   ['browser and main', { browser: './w.js', main: './i.js' }, 'w.js'],
   ['browser and module', { browser: './w.js', module: './m.js' }, undefined],
   ['jsnext:main', { 'jsnext:main': './m.js', main: './i.js' }, 'm.js'],
@@ -187,6 +209,7 @@ describe('HTML: what Vite takes for an import of a page', () => {
     expect(underVite({ 'lib.ts': '', 'lib/index.js': '' }, '../lib')).toBe('lib.ts');
     expect(underVite({ 'lib.ts': '', 'lib/index.js': '' }, '../lib/')).toBe('lib/index.js');
     expect(underVite({ 'index.js': '' }, '..')).toBe('index.js');
+    expect(underVite({ 'vite.config.js': 'export default { root: "app" };', 'app/index.js': '' }, '/')).toBe('app/index.js');
   });
 
   it('the file as it is named, and no file of types', () => {

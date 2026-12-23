@@ -194,7 +194,7 @@ function copiedSite(page: string, deps: PageResolveDeps): ViteSite | undefined {
 function servedAbove(name: string, file: string, page: string, deps: PageResolveDeps): string | undefined {
   const site = siteOf(folderOf(page), deps);
   if (site === null || site === 'unknown' || roleOf(page, site) !== 'built' || holds(site.root, file)) return undefined;
-  const rest = pathOf(walked(folderOf(page).slice(site.root === '' ? 0 : site.root.length + 1), name).segments);
+  const rest = pathOf(walked(folderOf(page).slice(site.root.length + 1), name).segments);
   return [under(site.publicDir, rest), under(site.root, rest)].find((each) => each !== file && deps.files.isFile(each));
 }
 
@@ -208,7 +208,7 @@ function fromPage(name: string, page: string, deps: PageResolveDeps): PageAnswer
   const file = under(start, pathOf(segments));
   if (!folder && deps.files.isFile(file)) {
     // Above the root of Vite the browser stops at the start of the site, and a build does not.
-    const shown = site === undefined ? servedAbove(name, file, page, deps) : undefined;
+    const shown = servedAbove(name, file, page, deps);
     return shown === undefined ? { file } : { miss: { split: [file, shown].sort() } };
   }
   return segments.slice(0, -1).includes('node_modules') ? OUTSIDE : UNFOLLOWED;

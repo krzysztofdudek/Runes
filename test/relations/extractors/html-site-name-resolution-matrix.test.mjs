@@ -193,6 +193,8 @@ describe('HTML: the aliases of Vite and the public folder', () => {
   it('follows nothing from the start where such an alias cannot be read', () => {
     for (const alias of ['{ "/src": lib }', '{ "/src/": "/lib/" }', '[{ find: /^\\/src/, replacement: "/lib" }]']) expect([alias, at(alias, ['src/a.js'], '/src/a.js')]).toEqual([alias, 'unfollowed']);
     expect(at('[{ find: /^~/, replacement: "" }]', ['src/a.js'], '/src/a.js')).toBe('src/a.js');
+    expect(at('{ "@": "/b" } }, server: { proxy: { "/api/": "x" }', ['src/a.js'], '/src/a.js')).toBe('src/a.js');
+    expect(at('{} }, a: { b: x.alias', ['src/a.js'], '/src/a.js')).toBe('src/a.js');
   });
 
   it('follows an address without `./` only where the alias and the folder of the page agree', () => {
@@ -206,6 +208,9 @@ describe('HTML: the aliases of Vite and the public folder', () => {
     expect(above({ 'y.png': '' })).toBe('y.png');
     expect(above({ 'y.png': '', 'web/y.png': '' })).toEqual({ split: ['web/y.png', 'y.png'] });
     expect(above({ 'y.png': '', 'web/public/y.png': '' })).toEqual({ split: ['web/public/y.png', 'y.png'] });
+    const from = (page) => repository({ 'vite.config.js': 'export default { root: "web" };', 'y.png': '', 'web/y.png': '' }, page);
+    expect(from('web/a/index.html').answer('../../y.png')).toEqual({ split: ['web/y.png', 'y.png'] });
+    expect(from('other/index.html').answer('../y.png')).toBe('y.png');
   });
 
   it('reads a page of the public folder as a browser does', () => {

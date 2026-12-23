@@ -97,12 +97,12 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | inline styles | the CSS extractor and its resolvers | a view, and the path of the page as the file that uses |
 | Vite's `root` and `publicDir` | `bundler-alias.mts`, beside the aliases | `html-resolve.mts` asks it |
 | the nearest `package.json` | `makeTsResolveDeps` | `resolve-path.mts` hands in the answer |
-| `import` under Vite | `resolveTsPath` | `resolve-path.mts` hands in the function |
+| the package or the alias of a name under Vite | `resolveViteName` in `typescript-resolve.mts`, beside the reading of `exports` | `resolve-path.mts` hands in the function |
 | an address nobody can follow | the form `'computed'` | the same form |
 
 **HTML's own:** what `/x.png` means. A stylesheet without a Vite or webpack configuration counts from its `package.json`; a page there says it does not know, because a plain server serves it from a folder of its own. For the same reason a page asks the public folder first, where a stylesheet answers `ambiguous`. An inline style follows its page.
 
-`html-resolve.mts` may not use a file of TypeScript or CSS (`languages-apart`). `resolve-path.mts`, which knows every language, puts them together: it asks `html-module-resolve.mts` when a page wrote an `import`, and hands it the function that TypeScript uses.
+`html-resolve.mts` may not use a file of TypeScript or CSS (`languages-apart`). `resolve-path.mts`, which knows every language, puts them together: it asks `html-module-resolve.mts` when a page wrote an `import`, and hands it `resolveViteName` of `typescript-resolve.mts`, which finds the package of a name. Which file Vite takes for a path stands in `html-resolve.mts` and is handed back to that function, so it is written once. No answer for a `.ts` or `.js` file asks either of them.
 
 ## Swift (not built yet)
 
