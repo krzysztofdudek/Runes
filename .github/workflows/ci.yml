@@ -356,7 +356,7 @@ jobs:
       matrix:
         include: ${{ fromJSON(inputs.work || '[{"name":"nothing","run":"true","slot":1}]') }}
     concurrency:
-      group: runes-${{ (github.ref_type == 'tag' || inputs.all_systems) && github.run_id || 'all' }}-work-${{ matrix.slot }}
+      group: runes-${{ (github.ref_type == 'tag' || inputs.all_systems) && github.run_id || 'all' }}-work-${{ matrix.slot == 2 && 2 || 1 }}
       queue: max
     env:
       RUNES_CORPUS_DIR: ${{ github.workspace }}/../runes-corpus
@@ -381,7 +381,8 @@ jobs:
       - name: Rust toolchain for the Rust case build test
         shell: bash
         run: rustup toolchain install 1.99.1 --profile minimal --no-self-update && echo "RUSTUP_TOOLCHAIN=1.99.1" >> "$GITHUB_ENV"
-      - uses: actions/cache@v6
+      # Restored and never saved: the corpus gate reads the same clones and checks their commit alone, so what a command left in them must not reach it.
+      - uses: actions/cache/restore@v6
         if: contains(matrix.run, 'corpus') || contains(matrix.run, 'trial')
         with:
           path: ${{ github.workspace }}/../runes-corpus

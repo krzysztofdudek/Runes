@@ -4,15 +4,15 @@
 //        npm run github -- faults [--parts <n>] [options of `npm run faults`]    a round of planted faults
 //        npm run github -- stall|cut [language...]                     a long trial of the readers, one job for each language (default: all)
 //        npm run github -- run "<command>"...                           commands that are none of these, such as a script of the branch; what they leave in $RUNES_OUT comes back too
-// For all: --push pushes the branch first, --no-wait starts the run and names it.
+// For all: --push pushes the branch first, --to <branch> names the branch on GitHub where the one here has another name, --no-wait starts the run and names it.
 //
-// Exit 0 when everything is green, 1 when something is red, 2 when nothing was run. Nothing is started for a commit that holds something private (scripts/private-lines.mjs).
+// Exit 0 when everything is green, 1 when something is red, 2 when nothing was run. Nothing is started for a commit or with a command that holds something private (scripts/private-lines.mjs): a run and what it was started with are public.
 import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { namesFile, privateLines, readNames } from './private-lines.mjs';
+import { namesFile, privateIn, privateLines, readNames } from './private-lines.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const WORKFLOW = 'ci.yml';
@@ -44,30 +44,34 @@ const api = async (address) => JSON.parse(await ask('api', address));
 
 const HERE = 'To check it on this computer instead: bash scripts/check-change.sh --here';
 
-/** The commit and its branch, when GitHub may and can check it. */
-function pushedCommit(push) {
+/** The commit, its branch on GitHub and the jobs `plan` makes, when GitHub may and can run them. */
+function pushedCommit(push, to, plan) {
   if (git('status', '--porcelain') !== '') throw new NothingRun(`commit first:\n${git('status', '--short').split('\n').slice(0, 10).join('\n')}`);
-  const branch = git('branch', '--show-current');
-  if (branch === '') throw new NothingRun('no branch is checked out, and GitHub runs a branch. Check one out first.');
+  const here = git('branch', '--show-current');
+  if (here === '') throw new NothingRun('no branch is checked out, and GitHub runs a branch. Check one out first.');
+  if (['main', 'HEAD'].includes(to)) throw new NothingRun(`--to ${to}: name the branch of the change`);
+  const branch = to ?? here;
   const commit = git('rev-parse', 'HEAD');
   if (program('gh', ['auth', 'status']).status !== 0) throw new NothingRun(`the GitHub command line (gh) is missing or not signed in here: install it and run gh auth login. ${HERE}`);
   git('fetch', '--quiet', 'origin');
+  const jobs = plan();
 
   const file = namesFile();
   const names = readNames(file);
   if (names === undefined) throw new NothingRun(`there is no list of private names on this computer, so nobody can say that this commit holds none. Write it to ${file}, one name on a line (an empty file says there are none). ${HERE}`);
   // What stands in main or in another release branch is public and was read there.
   const known = git('for-each-ref', '--format=%(refname)', 'refs/remotes/origin/main', 'refs/remotes/origin/release/').split('\n').filter((r) => r !== '' && r !== `refs/remotes/origin/${branch}`);
-  const found = privateLines(ROOT, branch, ['HEAD', '--not', ...known], names);
-  if (found.length > 0) throw new NothingRun(`this must not leave the computer, so nothing was pushed or started:\n  ${found.slice(0, 40).join('\n  ')}${found.length > 40 ? `\n  and ${found.length - 40} more` : ''}\nTake it out of every commit that holds it, not in a commit on top. If it has been pushed already, tell the owner.`);
+  const said = jobs.work.flatMap(({ run }) => run.split('\n').map((line) => [run, privateIn(line, names)])).filter(([, why]) => why !== undefined);
+  const found = [...said.map(([run, why]) => `the command ${run.split('\n')[0].slice(0, 80)}: ${why}`), ...privateLines(ROOT, branch, [commit, '--not', ...known], names)];
+  if (found.length > 0) throw new NothingRun(`this must not leave the computer, so nothing was pushed or started:\n  ${found.slice(0, 40).join('\n  ')}${found.length > 40 ? `\n  and ${found.length - 40} more` : ''}\nTake it out of every commit that holds it, not in a commit on top; a file that is no text stays out, or goes to the owner. If it has been pushed already, tell the owner.`);
 
   const there = () => git('ls-remote', 'origin', `refs/heads/${branch}`).split('\t')[0];
   if (there() !== commit) {
-    if (!push) throw new NothingRun(`origin/${branch} is not at this commit. Push it: git push -u origin ${branch}, or give --push. ${HERE}`);
-    const r = program('git', ['push', '--set-upstream', 'origin', `HEAD:refs/heads/${branch}`]);
+    if (!push) throw new NothingRun(`origin/${branch} is not at this commit. Push it: git push -u origin ${here === branch ? branch : `HEAD:${branch}`}, or give --push. ${HERE}`);
+    const r = program('git', ['push', '--no-follow-tags', '--set-upstream', 'origin', `${commit}:refs/heads/${branch}`]);
     if (r.status !== 0) throw new NothingRun(`the push was refused:\n${r.stderr.trim()}`);
   }
-  return { commit, branch };
+  return { commit, branch, ...jobs };
 }
 
 const repository = async () => (await ask('repo', 'view', '--json', 'nameWithOwner', '--jq', '.nameWithOwner')).trim();
@@ -131,10 +135,12 @@ function jobLog(repo, id) {
 }
 
 /** Waits for the run and prints it: one part for each job, with the skipped tests and, where it is red, what is red. Returns whether all of it is green. */
-async function follow(repo, id, logs, work) {
+async function follow(repo, id, commit, logs, work) {
   let run;
   for (;;) {
     run = await api(`repos/${repo}/actions/runs/${id}`);
+    // GitHub starts a run on what the branch holds at that moment, which another push may have moved.
+    if (run.head_sha !== commit) throw new NothingRun(`${run.html_url} runs ${run.head_sha.slice(0, 12)} and not this commit: the branch has moved. Bring it together and start again.`);
     if (run.status === 'completed') break;
     await pause(POLL_MS);
   }
@@ -184,7 +190,9 @@ function flag(args, name) {
 
 /** One job for each language: the readers the trial knows, or those named. */
 const trial = (script, all, before = '') => (args) => {
-  const named = args.filter((a) => !a.startsWith('--'));
+  const option = args.find((a) => a.startsWith('--'));
+  if (option !== undefined) throw new NothingRun(`${script} knows no ${option} here: npm run github -- run "${before}npm run trial:${script} -- <reader> <options>"`);
+  const named = args;
   const unknown = named.filter((a) => !all.includes(a));
   if (unknown.length > 0) throw new NothingRun(`no such reader: ${unknown.join(', ')}. The readers: ${all.join(' ')}`);
   return { checks: false, work: (named.length === 0 ? all : named).map((l) => ({ name: `${script} ${l}`, run: `${before}npm run trial:${script} -- ${l}` })) };
@@ -214,11 +222,11 @@ export const KINDS = {
 
 async function main(argv) {
   const [kind, ...args] = argv;
-  if (!Object.hasOwn(KINDS, kind ?? '')) throw new NothingRun(`usage: npm run github -- ${Object.keys(KINDS).join('|')} [--push] [--no-wait] [...]`);
+  if (!Object.hasOwn(KINDS, kind ?? '')) throw new NothingRun(`usage: npm run github -- ${Object.keys(KINDS).join('|')} [--push] [--to <branch>] [--no-wait] [...]`);
   const push = flag(args, '--push');
   const wait = !flag(args, '--no-wait');
-  const { commit, branch } = pushedCommit(push);
-  const { checks, work } = KINDS[kind](args);
+  const to = take(args, '--to');
+  const { commit, branch, checks, work } = pushedCommit(push, to, () => KINDS[kind](args));
   const repo = await repository();
   console.log(`commit ${git('log', '-1', '--format=%h %s')}`);
 
@@ -230,7 +238,7 @@ async function main(argv) {
   const logs = mkdtempSync(path.join(tmpdir(), 'runes-check-'));
   mkdirSync(path.join(logs, 'artifacts'));
   console.log(`logs ${logs}`);
-  return (await follow(repo, id, logs, work)) ? 0 : 1;
+  return (await follow(repo, id, commit, logs, work)) ? 0 : 1;
 }
 
 if (process.argv[1] !== undefined && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

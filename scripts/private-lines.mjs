@@ -4,18 +4,19 @@ import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import path from 'node:path';
 
-/** Where the list of names is read from. The repository says where it is and never what it holds. */
-export const namesFile = (env = process.env) => env.RUNES_PRIVATE_NAMES || path.join(env.XDG_CONFIG_HOME || path.join(homedir(), '.config'), 'runes', 'private-names');
+/** Where the list of names is read from: one list for every repository of its owner. The repository says where it is and never what it holds. */
+export const namesFile = (env = process.env) => env.RUNES_PRIVATE_NAMES || path.join(homedir(), '.config', 'private-names');
 
 /** The names of the list, one on a line; an empty line and one that starts with # say nothing. Undefined when there is no list. */
 export function readNames(file) {
   if (!existsSync(file)) return undefined;
-  return readFileSync(file, 'utf8').split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
+  return readFileSync(file, 'utf8').replace(/^\uFEFF/, '').split(/\r?\n/).map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith('#'));
 }
 
 // The users of a home folder that examples are written with, and the one of GitHub's machines.
 const NOBODY = 'runner|user|username|you|name|someone|alice|bob|x|o';
-const HOME = new RegExp(`(?<![\\w.@}/-])(?:/(?:home|Users)|[A-Za-z]:\\\\{1,2}Users)[/\\\\]{1,2}(?!(?:${NOBODY})\\b)[\\w.-]+(?=[/\\\\]|$|['"\`\\s)])`, 'i');
+// A path begins at a word's start, after `file://`, after a mounted disk (`/mnt/c`) or right behind an option (`-I/home/…`); an address of a site has the same words after its host.
+const HOME = new RegExp(`(?:(?<![\\w.@}/-])|(?<=file://)|(?<=/mnt/\\w{1,20})|(?<=(?<![\\w-])-[A-Za-z]))(?:/(?:home|Users)|[A-Za-z]:\\\\{1,2}Users)[/\\\\]{1,2}(?!(?:${NOBODY})(?![\\w-]|\\.\\w))\\w[\\w.-]*`, 'i');
 const SECRETS = [
   ['a private key', /-----BEGIN [A-Z ]*PRIVATE KEY-----/],
   ['a token of GitHub', /\b(?:gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{30,})/],
@@ -29,9 +30,11 @@ const SECRETS = [
 ];
 
 /** Why one line must stay here, or undefined. */
-export function privateIn(line, names) {
+export function privateIn(text, names) {
+  // One letter with its accent can be written in two ways that look the same.
+  const line = text.normalize('NFC');
   const small = line.toLowerCase();
-  for (const name of names) {
+  for (const name of names.map((n) => n.normalize('NFC'))) {
     const at = small.indexOf(name.toLowerCase());
     // A short name is part of many words, so it counts only as a word of its own.
     if (at >= 0 && (name.length > 3 || new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(line))) return `the name '${name}' of the list`;
@@ -41,10 +44,10 @@ export function privateIn(line, names) {
   return SECRETS.find(([, form]) => form.test(line))?.[0];
 }
 
-/** Everything the commits of `range` would make public that must not be, each as a line for a person: their branch, their messages, the names of their files and the lines each of them adds, also those a later one takes away. */
+/** Everything the commits of `range` would make public that must not be, each as a line for a person: their branch, their authors, their messages, the names of their files and the lines each of them adds, also those a later one takes away. */
 export function privateLines(root, branch, range, names) {
   const git = (...args) => {
-    const r = spawnSync('git', ['-c', 'core.quotePath=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30 });
+    const r = spawnSync('git', ['-c', 'core.quotePath=false', '-c', 'log.showSignature=false', ...args], { cwd: root, encoding: 'utf8', maxBuffer: 1 << 30 });
     if (r.status !== 0) throw new Error(`git ${args[0]}: ${(r.stderr || r.error?.message || '').trim()}`);
     return r.stdout;
   };
@@ -54,21 +57,36 @@ export function privateLines(root, branch, range, names) {
     if (why !== undefined) found.push(`${where}: ${why}`);
   };
   look('the name of the branch', branch);
-  for (const record of git('log', '--format=%x00%h%x01%B', ...range).split('\0').slice(1)) {
-    const [commit, message] = record.split('\x01');
-    message.split('\n').forEach((line, i) => { look(`${commit}, line ${i + 1} of its message`, line); });
+  for (const record of git('log', '--format=%x00%h%n%an <%ae>%n%cn <%ce>%n%B', ...range).split('\0').slice(1)) {
+    const [commit, author, committer, ...message] = record.split('\n');
+    look(`${commit}, its author`, author);
+    look(`${commit}, its committer`, committer);
+    message.forEach((line, i) => { look(`${commit}, line ${i + 1} of its message`, line); });
   }
   let commit = '';
   let file = '';
   let line = 0;
   // A merge shows the lines that are in none of its parents, so what a conflict was solved with is read too.
-  for (const text of git('log', '-p', '--cc', '--unified=0', '--no-color', '--no-ext-diff', '--no-renames', '--text', '--format=%x00%h', ...range).split('\n')) {
+  for (const text of git('log', '-p', '--cc', '--unified=0', '--no-color', '--no-ext-diff', '--no-textconv', '--no-renames', '--src-prefix=a/', '--dst-prefix=b/', '--text', '--format=%x00%h', ...range).split('\n')) {
     if (text.startsWith('\0')) commit = text.slice(1);
-    else if (text.startsWith('+++ ')) {
+    else if (text.startsWith('diff --')) {
+      const names = text.replace(/^diff --\w+ /, '');
+      // Without renames both names are one: `a/<name> b/<name>`.
+      const half = (names.length - 5) / 2;
+      file = names === `a/${names.slice(2, 2 + half)} b/${names.slice(2, 2 + half)}` ? names.slice(2, 2 + half) : names;
+    } else if (text.startsWith('+++ ')) {
+      if (text === '+++ /dev/null') continue;
       file = text.slice(4).replace(/^b\//, '').replace(/\t$/, '');
       look(`${commit}, the name of ${file}`, file);
+    } else if (text.startsWith('new file mode')) {
+      // An empty file has a name and no line.
+      look(`${commit}, the name of ${file}`, file);
     } else if (text.startsWith('@@')) line = Number(/\+(\d+)(?:,\d+)? @@/.exec(text)?.[1] ?? 0);
-    else if (/^(?:\+|[ +]\+)/.test(text)) look(`${commit}, ${file}:${line++}`, text.replace(/^[ +]*\+/, ''));
+    else if (/^(?:\+|[ +]\+)/.test(text)) {
+      // A packed or a binary file, or text in UTF-16: a name inside it would not be found.
+      if (text.includes('\0')) found.push(`${commit}, ${file}: bytes that are no text, so nobody can say what they hold`);
+      look(`${commit}, ${file}:${line++}`, text.replace(/^[ +]*\+/, ''));
+    }
   }
   return [...new Set(found)];
 }

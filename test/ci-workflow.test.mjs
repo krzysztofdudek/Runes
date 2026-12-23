@@ -239,8 +239,10 @@ test('at most eight jobs of ordinary runs are at work at once: each job on Linux
     const [, group, queue] = /^ {4}concurrency:\n {6}group: (.*)\n {6}queue: (.*)$/m.exec(job(name)) ?? assert.fail(`the ${name} job stands in no queue`);
     assert.equal(queue, 'max', name);
     const plain = group.replace("${{ (github.ref_type == 'tag' || inputs.all_systems) && github.run_id || 'all' }}", 'all');
-    for (const slot of [1, 2]) queues.add(plain.replace(/\$\{\{ matrix\.(?:shard|slot) \}\}/, slot));
+    for (const slot of [1, 2]) queues.add(plain.replace(/\$\{\{ matrix\.(?:shard|slot == 2 && 2 \|\| 1) \}\}/, slot));
   }
+  // The slot comes in from outside, and a queue of any other name would be a ninth.
+  assert.match(job('work'), /^ {6}group: runes-.*-work-\$\{\{ matrix\.slot == 2 && 2 \|\| 1 \}\}$/m);
   assert.ok([...queues].every((q) => /^runes-all-[\w-]+$/.test(q)), [...queues].join(', '));
   assert.equal(queues.size, 8, [...queues].join(', '));
 });
@@ -252,11 +254,16 @@ test('a newer run ends an older one of its branch, never one of a tag, of main o
   assert.ok(block[1].startsWith(`ci-\${{ ${waitedFor} && github.run_id || `), 'such a run is alone in its group');
 });
 
+test('a command handed over by hand fills no cache of clones the corpus gate reads', () => {
+  assert.doesNotMatch(job('work').slice(job('work').indexOf('runes-corpus\n    steps:')), /uses: actions\/cache@\S+\n(?: {8}if: .*\n)? {8}with:\n {10}path: \S.*runes-corpus$/m);
+  assert.match(job('work'), /uses: actions\/cache\/restore@/);
+});
+
 test('the workflow may only read, is given no secret and uses the actions it is known to use', () => {
   assert.deepEqual([...workflow.matchAll(/^ *permissions:.*\n((?: +[\w-]+: \w+\n)*)/gm)].map((m) => m[1].trim()), ['contents: read']);
   assert.doesNotMatch(workflow, /\bsecrets\b/);
   const owners = new Set([...workflow.matchAll(/uses: ([^\s@]+)@/g)].map((m) => m[1]));
-  assert.deepEqual([...owners].sort(), ['cache', 'checkout', 'download-artifact', 'setup-dotnet', 'setup-go', 'setup-node', 'setup-python', 'upload-artifact'].map((a) => `actions/${a}`));
+  assert.deepEqual([...owners].sort(), ['cache', 'cache/restore', 'checkout', 'download-artifact', 'setup-dotnet', 'setup-go', 'setup-node', 'setup-python', 'upload-artifact'].map((a) => `actions/${a}`));
   // A command handed over by hand is never pasted into a script of the workflow.
   assert.doesNotMatch(workflow.replace(/^ +(?:RUN|JOBS): .*$/gm, ''), /run: .*\$\{\{ (?:matrix\.run|inputs\.)/);
 });

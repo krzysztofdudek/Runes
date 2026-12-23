@@ -2,9 +2,10 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { gzipSync } from 'node:zlib';
 import { asWork, CHECKS, KINDS, plain, skipsIn } from '../scripts/github.mjs';
 import { namesFile, privateIn, readNames } from '../scripts/private-lines.mjs';
 
@@ -43,7 +44,8 @@ if (asked.endsWith('/logs')) {
 if (asked.includes('/workflows/')) say({ workflow_runs: s.runs ?? [] });
 const id = /runs\\/(\\d+)/.exec(asked)[1];
 if (asked.includes('/jobs?')) say({ jobs: s.jobs[id] });
-say({ id: Number(id), status: 'completed', conclusion: 'success', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:02:00Z', html_url: 'https://github.com/o/r/actions/runs/' + id, ...s.run });
+const head = require('child_process').execFileSync('git', ['--git-dir', path.join(dir, 'origin'), 'for-each-ref', '--format=%(objectname)', 'refs/heads/' + s.branch], { encoding: 'utf8' }).trim();
+say({ id: Number(id), head_sha: head, status: 'completed', conclusion: 'success', created_at: '2026-01-01T00:00:00Z', updated_at: '2026-01-01T00:02:00Z', html_url: 'https://github.com/o/r/actions/runs/' + id, ...s.run });
 `;
 const job = (id, name, conclusion = 'success') => ({ id, name, conclusion, created_at: '2026-01-01T00:00:00Z', started_at: '2026-01-01T00:00:10Z', completed_at: '2026-01-01T00:01:10Z' });
 const checked = (conclusion) => CHECKS.map((name, i) => job(i + 1, name, conclusion));
@@ -58,7 +60,7 @@ function checkout({ github = {}, names = '# the owner\'s\nAcmeCorp\nzed\n', bran
   for (const f of ['github.mjs', 'private-lines.mjs', 'check-change.sh']) copyFileSync(path.join(ROOT, 'scripts', f), path.join(root, 'scripts', f));
   writeFileSync(path.join(dir, 'bin', 'gh'), GH);
   chmodSync(path.join(dir, 'bin', 'gh'), 0o755);
-  writeFileSync(path.join(dir, 'github.json'), JSON.stringify({ jobs: { 7: checked('success') }, logs, ...github }));
+  writeFileSync(path.join(dir, 'github.json'), JSON.stringify({ branch, jobs: { 7: checked('success') }, logs, ...github }));
   if (names !== undefined && names !== null) writeFileSync(path.join(dir, 'names'), names);
   const env = { ...process.env, PATH: `${path.join(dir, 'bin')}${path.delimiter}${process.env.PATH}`, RUNES_PRIVATE_NAMES: path.join(dir, 'names'), RUNES_POLL_MS: '1', TMPDIR: path.join(dir, 'tmp'), GIT_CONFIG_GLOBAL: path.join(dir, 'gitconfig'), GIT_CONFIG_NOSYSTEM: '1' };
   writeFileSync(env.GIT_CONFIG_GLOBAL, '[user]\nname = t\nemail = t@example.com\n[init]\ndefaultBranch = main\n');
@@ -167,6 +169,80 @@ test('nothing private is pushed or started: a name of the list, a home folder an
   refused(checkout({ branch: 'fix/acmecorp-one' }), /the name of the branch/);
 });
 
+test('nothing private hides in an empty file, a file that is no text, an author, the rest of a message or another way to write a letter', { skip: windows }, () => {
+  const refused = (what, change) => {
+    const c = checkout({ names: '\uFEFFAcmeCorp\nZ\u00f6e Quill\n' });
+    change(c);
+    const r = c.run('--push');
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, what);
+    assert.deepEqual([c.started(), c.there()], [[], ''], 'nothing left the computer');
+  };
+  refused(/the name of AcmeCorp list\.txt/, (c) => c.commit('AcmeCorp list.txt', ''));
+  refused(/c\.bin: bytes that are no text/, (c) => c.commit('c.bin', Buffer.from('seen at AcmeCorp\n', 'utf16le')));
+  refused(/c\.gz: bytes that are no text/, (c) => c.commit('c.gz', gzipSync('seen at AcmeCorp\n')));
+  refused(/c\.txt:1: the name 'AcmeCorp'/, (c) => { writeFileSync(path.join(c.root, '.gitattributes'), '*.txt -diff\n'); c.commit('c.txt', 'seen at AcmeCorp\n'); });
+  refused(/line 1 of its message: the name 'AcmeCorp'/, (c) => c.commit('c.txt', 'fine\n', 'one\u0001 seen at AcmeCorp'));
+  refused(/its author: the name 'AcmeCorp'/, (c) => { c.git('config', 'user.email', 'jan@acmecorp.example'); c.commit('c.txt', 'fine\n'); });
+  refused(/c\.txt:1: the name/, (c) => c.commit('c.txt', 'ask Zo\u0308e Quill\n'));
+  refused(/evil\.txt:1: the name 'AcmeCorp'/, (c) => {
+    c.git('checkout', '-q', '-b', 'side', 'main');
+    c.commit('side.txt', 'fine\n');
+    c.git('checkout', '-q', 'fix/one');
+    c.git('merge', '-q', '--no-commit', 'side');
+    c.commit('evil.txt', 'AcmeCorp\n', 'a merge');
+  });
+  const gone = checkout();
+  gone.git('checkout', '-q', 'main');
+  gone.commit('AcmeCorp.txt', '');
+  gone.git('push', '-q', 'origin', 'main');
+  gone.git('checkout', '-q', 'fix/one');
+  gone.git('merge', '-q', 'main');
+  gone.git('rm', '-q', 'AcmeCorp.txt');
+  gone.git('commit', '-q', '-m', 'a public file goes');
+  assert.equal(gone.run('--push').status, 0, 'taking away what is public already says nothing new');
+});
+
+test('a command is public on the page of its run, so it is read before anything is pushed or started', { skip: windows }, () => {
+  for (const args of [['run', '--push', 'echo AcmeCorp'], ['check', '--push', `cat ${HOME_PATH}`], ['faults', '--push', 'src/AcmeCorp.mts']]) {
+    const c = checkout();
+    const r = c.command(...args);
+    assert.equal(r.status, 2, r.out);
+    assert.match(r.out, /the command .*: (?:the name 'AcmeCorp'|a path of a home folder)/);
+    assert.deepEqual([c.started(), c.there()], [[], ''], 'nothing left the computer');
+  }
+});
+
+test('a push takes the commit that was read and no tag along', { skip: windows }, () => {
+  const c = checkout();
+  c.git('config', 'push.followTags', 'true');
+  c.git('tag', '-a', 'v-acmecorp', '-m', 'for AcmeCorp');
+  assert.equal(c.run('--push').status, 0);
+  assert.equal(c.there(), c.git('rev-parse', 'HEAD'));
+  assert.equal(c.git('ls-remote', '--tags', 'origin'), '');
+});
+
+test('a run that took another commit of the branch says nothing of this one', { skip: windows }, () => {
+  const c = checkout({ github: { run: { head_sha: 'f'.repeat(40) } } });
+  const r = c.run('--push');
+  assert.equal(r.status, 2, r.out);
+  assert.match(r.out, /runs ffffffffffff and not this commit/);
+  assert.doesNotMatch(r.out, /All green/);
+});
+
+test('--to names the branch on GitHub where the one here has another name, as in the checkout of a reviewer', { skip: windows }, () => {
+  const c = checkout({ branch: 'fix/one' });
+  c.git('push', '-q', 'origin', 'HEAD');
+  c.git('checkout', '-q', '-b', 'review/one');
+  c.commit('c.txt', 'mended\n');
+  const r = c.run('--push', '--to', 'fix/one');
+  assert.equal(r.status, 0, r.out);
+  assert.equal(c.there(), c.git('rev-parse', 'HEAD'));
+  assert.equal(c.git('ls-remote', 'origin', 'refs/heads/review/one'), '');
+  assert.equal(c.started()[0][c.started()[0].indexOf('--ref') + 1], 'fix/one');
+  assert.equal(c.run('--push', '--to', 'main').status, 2, 'main is nobody\'s to push from here');
+});
+
 test('without a list of names nothing goes out, and the refusal says where the list belongs; an empty one is a list', { skip: windows }, () => {
   const c = checkout({ names: null });
   const r = c.run('--push');
@@ -180,11 +256,14 @@ test('without a list of names nothing goes out, and the refusal says where the l
 
 test('the list is read from the settings folder of the user, and a short name counts only as a word of its own', () => {
   assert.equal(namesFile({ RUNES_PRIVATE_NAMES: '/x/names' }), '/x/names');
-  assert.equal(namesFile({ XDG_CONFIG_HOME: '/conf' }), path.join('/conf', 'runes', 'private-names'));
+  assert.equal(namesFile({}), path.join(homedir(), '.config', 'private-names'));
   assert.equal(readNames(path.join(tmpdir(), 'runes-no-such-list')), undefined);
   assert.equal(privateIn('amazed by a zedonk', ['zed']), undefined);
   assert.match(privateIn('ask Zed.', ['zed']), /'zed'/);
   assert.equal(privateIn(`see ${['', 'home', 'user', 'project'].join('/')}`, []), undefined, 'a user of examples');
+  for (const [before, after] of [['', ','], ['', ':/x'], ['', '>'], ['file://', '/x'], ['/mnt/c', '/x'], ['-I', '/x']]) assert.match(privateIn(`${before}${HOME_PATH.split('/').slice(0, 3).join('/')}${after}`, []), /a path of a home folder/, before + after);
+  assert.match(privateIn(['', 'home', 'bob-kowalski', 'x'].join('/'), []), /a path of a home folder/, 'more than a user of examples');
+  for (const fine of [['', 'home', 'user.'], ['', 'home', '...'], ['https://api.example.com', 'users', 'me', 'repos'], ['Server', 'Users', 'UserManager.cs']]) assert.equal(privateIn(fine.join('/'), []), undefined, fine.join('/'));
   assert.match(privateIn(`-----BEGIN ${'PRIVATE'} KEY-----`, []), /private key/);
 });
 
@@ -213,6 +292,7 @@ test('a trial has one job for each language, and work never takes more than its 
   const { checks, work } = KINDS.stall(['swift', 'bash']);
   assert.equal(checks, false);
   assert.deepEqual(work.map((w) => w.run), ['npm run trial:stall -- swift', 'npm run trial:stall -- bash']);
+  assert.throws(() => KINDS.stall(['swift', '--sizes', '1024']), /knows no --sizes/);
   assert.throws(() => KINDS.cut(['cobol']), /no such reader: cobol/);
   assert.deepEqual([...new Set(asWork(KINDS.cut([]).work).map((w) => w.slot))], [1, 2]);
 });
