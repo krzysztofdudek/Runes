@@ -14,7 +14,7 @@ const PULLS = /^\{%[-+]?\s*(?:extends|include|import|from)(?![\w-])/;
 /** Go's `template` and `block` stand first in their braces. The words also name values (`{{ block.super }}`), so a name or a variable has to follow. */
 const FIRST = /^-?\s*(?:template|block)\s*(?=["'`$(])/;
 /** Inside the braces of Go and Hugo: a string, closed or not, braces that open again, or a call of a partial, which may stand anywhere and is no field (`.partial`). */
-const INSIDE = /"(?:[^"\\\n]|\\.)*"?|`[^`]*`?|'(?:[^'\\\n]|\\.)*'?|\{\{-?|(?<![\w.$-])(?:partialCached|partials\.Include|partial)(?=\s*["'`$(]|\s+\.)/g;
+const INSIDE = /"(?:[^"\\\n]|\\.)*"?|`[^`]*`?|'(?:[^'\\\n]|\\.)*'?|\{\{-?|(?<![\w.$-])(?:partialCached|partials\.Include(?:Cached)?|partial)(?=\s*["'`$(]|\s+\.)/g;
 const THYMELEAF = new Set(['replace', 'insert', 'include'].flatMap((name) => [`th:${name}`, `data-th-${name}`]));
 /** Whether an address holds a sign of another tool's template, so the page alone does not say which file it names. */
 export function isTemplateAddress(address) {
