@@ -93,7 +93,7 @@ export function dirnameOf(v: ShellValue): ShellValue {
 
 /** `${x%/}`. */
 export function withoutEndSlash(v: ShellValue): ShellValue {
-  return v.text.length > 1 && v.text.endsWith('/') ? shellValue(v.base, v.text.slice(0, -1), v.up) : v;
+  return v.text.endsWith('/') ? shellValue(v.base, v.text.slice(0, -1), v.up) : v;
 }
 
 /** A path as `path.posix.normalize` writes it, keeping the slash that says it is a folder. */
@@ -143,6 +143,8 @@ export interface WordContext {
   /** The `$( … )` or backquotes that begin at this place of the word, with the place behind them. */
   substitution(at: number): { value: ShellValue; end: number } | undefined;
   readonly zsh: boolean;
+  /** What a bare `~` stands for. */
+  readonly home: ShellValue;
 }
 
 /** An unquoted expansion is split into words and matched against files, so its result is a path only when it holds nothing of that. */
@@ -200,6 +202,8 @@ function expansion(raw: string, at: number, context: WordContext): { value: Shel
     return end < 0 ? stop : { value: braced(raw.slice(at + 2, end), context), end: end + 1 };
   }
   const name = NAME.exec(raw.slice(at + 1, at + 256))?.[0];
+  // zsh reads `$D:h`, `$D[1]`, `$=D` and the like without braces, also in double quotes.
+  if (context.zsh && (name === undefined ? /^[+=~^]/ : /^(?:\[|:[A-Za-z&])/).test(raw.slice(at + 1 + (name?.length ?? 0), at + 260))) return { value: NOTHING, end: at + 1 + (name?.length ?? 1) };
   return name === undefined ? { value: shellValue('text', '$'), end: at + 1 } : { value: context.variable(name), end: at + 1 + name.length };
 }
 
@@ -222,7 +226,7 @@ export function wordValue(raw: string, context: WordContext, assigned = false): 
     const prefix = /^~[^/"'\\$`]*(?=\/|$)/.exec(raw)?.[0];
     if (prefix !== undefined) {
       if (prefix === '~+' || prefix === '~-') return NOTHING;
-      value = shellValue('home', prefix.slice(1));
+      value = prefix === '~' ? context.home : shellValue('home', prefix.slice(1));
       i = prefix.length;
     }
   }
@@ -254,7 +258,7 @@ export function wordValue(raw: string, context: WordContext, assigned = false): 
       return NOTHING;
     } else if (c === '$' || c === '`') {
       const part = expansion(raw, i, context);
-      if (!quoted && !assigned && part.value.base === 'text' && SPLITS.test(part.value.text)) return NOTHING;
+      if (!quoted && !assigned && SPLITS.test(part.value.text)) return NOTHING;
       add(part.value);
       i = part.end;
     } else if (quoted) {
@@ -264,7 +268,7 @@ export function wordValue(raw: string, context: WordContext, assigned = false): 
       const end = raw.indexOf("'", i + 1);
       text += raw.slice(i + 1, end < 0 ? raw.length : end);
       i = end < 0 ? raw.length : end + 1;
-    } else if (!assigned && ('*?['.includes(c) || (c === '{' && BRACES.test(raw.slice(i, i + 256))) || ((c === '<' || c === '>') && next === '('))) {
+    } else if (!assigned && ('*?[('.includes(c) || (c === '{' && BRACES.test(raw.slice(i, i + 256))) || ((c === '<' || c === '>') && next === '('))) {
       return NOTHING;
     } else {
       text += c;

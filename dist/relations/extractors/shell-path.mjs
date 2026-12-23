@@ -76,7 +76,7 @@ export function dirnameOf(v) {
 }
 /** `${x%/}`. */
 export function withoutEndSlash(v) {
-    return v.text.length > 1 && v.text.endsWith('/') ? shellValue(v.base, v.text.slice(0, -1), v.up) : v;
+    return v.text.endsWith('/') ? shellValue(v.base, v.text.slice(0, -1), v.up) : v;
 }
 /** A path as `path.posix.normalize` writes it, keeping the slash that says it is a folder. */
 function normal(text) {
@@ -182,6 +182,9 @@ function expansion(raw, at, context) {
         return end < 0 ? stop : { value: braced(raw.slice(at + 2, end), context), end: end + 1 };
     }
     const name = NAME.exec(raw.slice(at + 1, at + 256))?.[0];
+    // zsh reads `$D:h`, `$D[1]`, `$=D` and the like without braces, also in double quotes.
+    if (context.zsh && (name === undefined ? /^[+=~^]/ : /^(?:\[|:[A-Za-z&])/).test(raw.slice(at + 1 + (name?.length ?? 0), at + 260)))
+        return { value: NOTHING, end: at + 1 + (name?.length ?? 1) };
     return name === undefined ? { value: shellValue('text', '$'), end: at + 1 } : { value: context.variable(name), end: at + 1 + name.length };
 }
 /**
@@ -205,7 +208,7 @@ export function wordValue(raw, context, assigned = false) {
         if (prefix !== undefined) {
             if (prefix === '~+' || prefix === '~-')
                 return NOTHING;
-            value = shellValue('home', prefix.slice(1));
+            value = prefix === '~' ? context.home : shellValue('home', prefix.slice(1));
             i = prefix.length;
         }
     }
@@ -245,7 +248,7 @@ export function wordValue(raw, context, assigned = false) {
         }
         else if (c === '$' || c === '`') {
             const part = expansion(raw, i, context);
-            if (!quoted && !assigned && part.value.base === 'text' && SPLITS.test(part.value.text))
+            if (!quoted && !assigned && SPLITS.test(part.value.text))
                 return NOTHING;
             add(part.value);
             i = part.end;
@@ -259,7 +262,7 @@ export function wordValue(raw, context, assigned = false) {
             text += raw.slice(i + 1, end < 0 ? raw.length : end);
             i = end < 0 ? raw.length : end + 1;
         }
-        else if (!assigned && ('*?['.includes(c) || (c === '{' && BRACES.test(raw.slice(i, i + 256))) || ((c === '<' || c === '>') && next === '('))) {
+        else if (!assigned && ('*?[('.includes(c) || (c === '{' && BRACES.test(raw.slice(i, i + 256))) || ((c === '<' || c === '>') && next === '('))) {
             return NOTHING;
         }
         else {

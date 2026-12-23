@@ -48,6 +48,11 @@ const written = (node) => node.text.replace(/\r+$/, '');
 const bare = (text) => text.replace(/["'\\\r]/g, '');
 const MOVES = new Set(['cd', 'pushd', 'popd']);
 const LOOPS = new Set(['for_statement', 'c_style_for_statement', 'while_statement']);
+/** Commands that keep an assignment written in front of them, in a POSIX shell. */
+const SPECIAL = new Set([':', '.', 'eval', 'exec', 'export', 'readonly', 'set', 'shift', 'times', 'trap', 'unset']);
+/** Whether the node runs in a process of its own. `${ a; }` does not. */
+const isProcess = (node) => node.type === 'subshell' || node.type === 'process_substitution' || node.type === 'coproc_command' || (node.type === 'command_substitution' && node.firstChild?.type !== '${');
+const ASSIGNMENT = /^([A-Za-z_]\w*)\+?=/;
 /** Commands after which `&&` is certain ("A test is every command before `&&` but …"). */
 const SURE = new Set(['cd', 'pushd', 'popd', 'mkdir', 'pwd', 'export', 'source', '.', 'echo', 'printf', 'true', ':']);
 const KEYWORDS = new Set(['then', 'else', 'elif', 'fi', 'do', 'done', 'esac']);
@@ -55,10 +60,18 @@ const LEAVES = new Set(['exit', 'return', 'continue', 'break']);
 /** The names under which the events of the folder and of the stack of `pushd` are kept; no variable has them. */
 const FOLDER = ' folder';
 const DIRS = ' dirs';
-const ASSIGNS_IN_ARITHMETIC = /([A-Za-z_]\w*)\s*(?:\[[^\]]*\]\s*)?(?:\+\+|--|(?:[-+*/%&|^]|<<|>>)?=(?!=))|(?:\+\+|--)\s*([A-Za-z_]\w*)/g;
-const ASSIGNS_IN_EXPANSION = /^\$\{([A-Za-z_]\w*):?=/;
+/** A call of a function that sets a name of its caller, and a place that may set any name at all. */
+const CALLS = ' calls';
+const ANY = ' any';
+const ASSIGNS_IN_ARITHMETIC = /(?<!\w)([A-Za-z_]\w*)\s*(?:\[[^\][]*\]\s*)?(?:\+\+|--|(?:[-+*/%&|^]|<<|>>)?=(?!=))|(?:\+\+|--)\s*([A-Za-z_]\w*)/g;
+const ASSIGNS_IN_EXPANSION = /^\$\{([A-Za-z_]\w*):{0,2}=/;
 const MOVES_IN_CODE = /(?:^|[^\w.-])(?:cd|pushd|popd)(?![\w.-])/;
 const ASSIGNS_IN_CODE = /(?:^|[^\w$])([A-Za-z_]\w*)\+?=/g;
+/** `eval "$v=…"`, quotes taken off: a name put together from an expansion. */
+const COMPUTED_IN_CODE = /(?:^|[\s;&|(])\w*(?:\$\{[^{}]*\}|\$\w)[\w${}]*\+?=/;
+const COMPUTED = /[$`]/;
+/** `[ -h "$X" ]`, `[ -L "$X" ]`, the same in `[[ … ]]` and with `test`. */
+const ASKS_FOR_LINK = /^(?:\[\[?|test)\s+-[hL]\s+("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1(?:\s+\]\]?)?$/;
 /** A function at the start of a line, for a file the grammar reads with errors: zsh ends one with `{ : }`, and the tree then holds no function. */
 const FUNCTION_LINE = /^[ \t]*(?:function[ \t]+([^\s(){}]+)|([^\s(){}]+)[ \t]*\([ \t]*\))/gm;
 /** Whether the words up to this one are `for f`, given whether those before it were. */
@@ -80,9 +93,57 @@ function testOf(name, args) {
     const brace = args.indexOf('{');
     return name !== '@test' || brace < 0 || args.at(-1) === '}' ? undefined : { blind: brace < args.length - 1 };
 }
-/** The names `read`, `getopts`, `printf -v`, `mapfile` and `unset` give a value nobody can follow. */
+/** The command a statement is, through its redirects. */
+function statement(node) {
+    let at = node;
+    while (at.type === 'redirected_statement') {
+        const body = at.childForFieldName('body');
+        if (body === null)
+            break;
+        at = body;
+    }
+    return at;
+}
+/** The last statement of a list, when it runs in this process. */
+function lastOf(list) {
+    let i = list.length - 1;
+    while (i >= 0 && (!list[i].node.isNamed || list[i].node.type === 'comment' || list[i].node.type === 'heredoc_body'))
+        i--;
+    return i < 0 || list[i + 1]?.node.type === '&' ? undefined : list[i].node;
+}
+/** The functions a body needs to end the script by, when every way through it ends in `exit` or in one of them. */
+function endings(body) {
+    const names = [];
+    const open = [body];
+    while (open.length > 0) {
+        const last = open.pop();
+        if (last === null || last === undefined)
+            return undefined;
+        const at = statement(last);
+        if (at.type === 'command') {
+            const name = bare(nameOf(at)?.text ?? '');
+            if (name !== 'exit')
+                names.push(name);
+        }
+        else if (at.type === 'compound_statement')
+            open.push(lastOf(children(at)));
+        else if (at.type === 'if_statement') {
+            const parts = children(at);
+            const clauses = parts.filter((p) => p.node.type === 'elif_clause' || p.node.type === 'else_clause');
+            if (clauses.at(-1)?.node.type !== 'else_clause')
+                return undefined;
+            open.push(lastOf(parts.filter((p) => p.field !== 'condition' && !clauses.includes(p) && p.node.type !== 'fi')));
+            for (const clause of clauses)
+                open.push(lastOf(children(clause.node).filter((p) => p.field !== 'condition')));
+        }
+        else
+            return undefined;
+    }
+    return names;
+}
+/** The names `read`, `getopts`, `printf -v`, `mapfile`, `let` and `unset` give a value nobody can follow. `ANY` stands for a name that is computed. */
 function namesLost(name, args) {
-    const plain = (words) => words.map((w) => bare(w).split(/[?[=]/)[0]).filter((w) => /^[A-Za-z_]\w*$/.test(w));
+    const plain = (words) => words.map((w) => bare(w).split(/[?[=]/)[0]).flatMap((w) => (COMPUTED.test(w) ? [ANY] : /^[A-Za-z_]\w*$/.test(w) ? [w] : []));
     const afterOptions = (withValue) => {
         const out = [];
         for (let i = 0; i < args.length; i++) {
@@ -102,7 +163,9 @@ function namesLost(name, args) {
         case 'getopts':
             return [...plain(args.slice(1, 2)), 'OPTARG', 'OPTIND'];
         case 'printf':
-            return args[0] === '-v' ? plain(args.slice(1, 2)) : [];
+            return args[0] === '-v' ? plain(args.slice(1, 2)) : args[0]?.startsWith('-v') === true ? plain([args[0].slice(2)]) : [];
+        case 'let':
+            return args.flatMap((a) => [...bare(a).matchAll(ASSIGNS_IN_ARITHMETIC)].map((m) => m[1] ?? m[2]));
         case 'mapfile':
         case 'readarray': {
             const names = plain(afterOptions(/^-\w*[dnOsuCc]$/));
@@ -116,24 +179,56 @@ function namesLost(name, args) {
 }
 /** The first pass: every place where the file gives a name a value, wherever it runs. */
 function eventsOf(root, context) {
-    const events = { at: new Map(), lost: new Set(), top: new Map(), leaked: new Set(), local: new Set(), functions: new Set(), bodies: new Map(), torn: false };
+    const events = { at: new Map(), lost: new Set(), top: new Map(), leaked: new Map(), local: new Set(), functions: new Set(), moved: new Set(), firstCall: new Map(), leaking: new Set(), setting: new Set(), leaving: new Map(), any: new Set(), references: new Set(), wrappers: new Set(), topMoves: false, lastpipe: false, bodies: new Map(), torn: false };
     const heredocs = [];
     let bodies = 0;
+    const newBody = () => ({ calls: [], moves: [], leaks: false, any: false });
     const functions = [];
-    let inTest = false;
-    const event = (name, at) => {
+    const top = newBody();
+    let test;
+    const all = [top];
+    const byName = new Map();
+    const calls = [];
+    const prefixed = [];
+    const ends = new Map();
+    /** The loops and processes around the place the pass stands at. A loop starts where the outermost one of its process does. */
+    const around = [];
+    const stages = new Set();
+    const bodyHere = () => functions.at(-1)?.body ?? test ?? top;
+    const place = (name, at) => {
         const places = events.at.get(name);
         if (places === undefined)
             events.at.set(name, [at]);
         else
             places.push(at);
-        if (name === FOLDER || name === DIRS)
-            return;
+    };
+    const event = (name, at) => {
+        place(name, at);
         const inside = functions.at(-1);
         if (inside !== undefined)
             inside.sets.add(name);
-        else if (!inTest)
+        else if (test === undefined)
             events.top.set(name, (events.top.get(name) ?? 0) + 1);
+        else
+            events.local.add(name);
+    };
+    const any = (at, local = false) => {
+        events.any.add(at);
+        if (!local)
+            bodyHere().any = true;
+    };
+    const moves = (at) => {
+        place(FOLDER, at);
+        place(DIRS, at);
+        const near = around.at(-1);
+        bodyHere().moves.push({ from: near?.loop === true ? near.start : at, to: near?.end ?? Infinity });
+    };
+    /** What a text the reader cannot follow may do. */
+    const inCode = (code, at) => {
+        if (MOVES_IN_CODE.test(code))
+            moves(at);
+        for (const match of code.matchAll(ASSIGNS_IN_CODE))
+            event(match[1], at);
     };
     const assignment = (node) => {
         const target = node.childForFieldName('name');
@@ -144,21 +239,151 @@ function eventsOf(root, context) {
         if (target.type === 'subscript' || value?.type === 'array' || node.text.startsWith('+=', target.text.length))
             events.lost.add(name);
         event(name, node.startIndex);
+        if (events.references.has(name))
+            any(node.startIndex);
     };
     const lose = (name, at) => {
+        if (name === ANY)
+            return any(at);
         events.lost.add(name);
         event(name, at);
+        if (events.references.has(name))
+            any(at);
+    };
+    /** What follows from which function calls which, once the whole file has been read. */
+    const finish = () => {
+        const callers = new Map();
+        const names = new Map();
+        for (const [name, bodies] of byName)
+            for (const body of bodies)
+                names.set(body, name);
+        for (const body of all)
+            for (const { word } of body.calls) {
+                if (!byName.has(word))
+                    continue;
+                const known = callers.get(word);
+                if (known === undefined)
+                    callers.set(word, [body]);
+                else if (known.at(-1) !== body)
+                    known.push(body);
+            }
+        /** The functions that do something, by themselves or through one they call. */
+        const reaching = (into, does) => {
+            const open = [];
+            const add = (body) => {
+                const name = names.get(body);
+                if (name === undefined || into.has(name))
+                    return;
+                into.add(name);
+                open.push(name);
+            };
+            all.filter(does).forEach(add);
+            for (let name = open.pop(); name !== undefined; name = open.pop())
+                callers.get(name)?.forEach(add);
+        };
+        reaching(events.leaking, (body) => body.leaks);
+        reaching(events.setting, (body) => body.any);
+        events.topMoves = top.moves.some((m) => m.to === Infinity);
+        const open = [];
+        const found = (word) => {
+            if (!byName.has(word) || events.moved.has(word))
+                return;
+            events.moved.add(word);
+            open.push(word);
+        };
+        for (const body of all) {
+            const moves = [...body.moves].sort((a, b) => a.from - b.from);
+            let i = 0;
+            let to = -1;
+            for (const { word, at } of body.calls) {
+                for (; i < moves.length && moves[i].from <= at; i++)
+                    to = Math.max(to, moves[i].to);
+                if (at < to)
+                    found(word);
+            }
+        }
+        for (let name = open.pop(); name !== undefined; name = open.pop())
+            for (const body of byName.get(name))
+                for (const { word } of body.calls)
+                    found(word);
+        for (const { word, at } of top.calls) {
+            const reached = [word];
+            for (let name = reached.pop(); name !== undefined; name = reached.pop()) {
+                if (!byName.has(name) || events.firstCall.has(name))
+                    continue;
+                events.firstCall.set(name, at);
+                for (const body of byName.get(name))
+                    for (const call of body.calls)
+                        reached.push(call.word);
+            }
+        }
+        const waiting = new Map();
+        const missing = new Map();
+        const leaving = [];
+        for (const [name, { needs }] of ends) {
+            if (needs === undefined)
+                continue;
+            missing.set(name, needs.length);
+            if (needs.length === 0)
+                leaving.push(name);
+            for (const need of needs) {
+                const those = waiting.get(need);
+                if (those === undefined)
+                    waiting.set(need, [name]);
+                else
+                    those.push(name);
+            }
+        }
+        for (let name = leaving.pop(); name !== undefined; name = leaving.pop()) {
+            events.leaving.set(name, ends.get(name).at);
+            for (const other of waiting.get(name) ?? []) {
+                missing.set(other, missing.get(other) - 1);
+                if (missing.get(other) === 0)
+                    leaving.push(other);
+            }
+        }
+        for (const { names: set, words } of prefixed)
+            if (words.some((w) => byName.has(w)))
+                for (const name of set)
+                    events.local.add(name);
+        const setting = calls.filter((c) => events.setting.has(c.word)).map((c) => c.at);
+        events.at.set(ANY, [...events.any, ...setting].sort((a, b) => a - b));
+        events.at.set(CALLS, calls.filter((c) => events.leaking.has(c.word)).map((c) => c.at));
     };
     const cursor = root.walk();
     let depth = 0;
+    /** The end of the last error the pass has read as text. */
+    let read = 0;
     for (;;) {
         const node = cursor.currentNode;
         const type = node.type;
+        const near = around.at(-1);
+        if (type === 'function_definition' || isProcess(node) || stages.has(node.id))
+            around.push({ depth, loop: false, start: node.startIndex, end: node.endIndex });
+        if (LOOPS.has(type) || type === 'ERROR')
+            around.push({ depth, loop: true, start: near?.loop === true && around.at(-1) === near ? near.start : node.startIndex, end: around.at(-1)?.end ?? Infinity });
+        if (type === 'pipeline') {
+            const parts = children(node).filter((c) => c.node.isNamed);
+            for (const { node: stage } of parts)
+                stages.add(stage.id);
+            if (context.zsh || context.ksh || events.lastpipe)
+                stages.delete(parts.at(-1).node.id);
+        }
+        else if (type === 'ERROR' && depth > 0 && node.startIndex >= read) {
+            inCode(node.text, node.startIndex);
+            read = node.endIndex;
+        }
         if (type === 'function_definition') {
-            const name = node.childForFieldName('name');
-            if (name !== null)
-                events.functions.add(name.text);
-            functions.push({ depth, locals: new Set(), sets: new Set() });
+            const name = node.childForFieldName('name')?.text ?? '';
+            const body = newBody();
+            all.push(body);
+            events.functions.add(name);
+            const same = byName.get(name);
+            if (same === undefined)
+                byName.set(name, [body]);
+            else
+                same.push(body);
+            functions.push({ depth, at: node.startIndex, locals: new Set(), sets: new Set(), returns: false, definition: node, body });
         }
         else if (type === 'ERROR') {
             // The names of `for a b (…)` of zsh, which the grammar does not read.
@@ -186,35 +411,78 @@ function eventsOf(root, context) {
                         assignment(p.node);
             const call = invoked(node, args);
             const texts = call.args.map(written);
-            if (MOVES.has(call.name)) {
-                event(FOLDER, node.startIndex);
-                event(DIRS, node.startIndex);
+            if (MOVES.has(call.name) || (context.zsh && call.name === 'chdir')) {
+                moves(node.startIndex);
+                if (call.args.length < args.length && call.name === functions.at(-1)?.definition.childForFieldName('name')?.text && (call.name === 'popd' || /^"?\$[@1*]"?$/.test(texts.at(-1) ?? '')))
+                    events.wrappers.add(call.name);
             }
             else if (call.name === 'eval') {
                 const code = texts.join(' ');
-                if (MOVES_IN_CODE.test(code)) {
-                    event(FOLDER, node.startIndex);
-                    event(DIRS, node.startIndex);
-                }
-                for (const match of code.matchAll(ASSIGNS_IN_CODE))
-                    event(match[1], node.startIndex);
+                inCode(code, node.startIndex);
+                if (COMPUTED_IN_CODE.test(code.replace(/["'\\]/g, '')))
+                    any(node.startIndex);
             }
+            else if (call.name === 'nameref') {
+                for (const name of texts.map((t) => t.split('=')[0])) {
+                    events.references.add(name);
+                    lose(name, node.startIndex);
+                }
+            }
+            else if (call.name === 'return') {
+                const inside = functions.at(-1);
+                if (inside !== undefined)
+                    inside.returns = true;
+            }
+            else if (call.name === 'shopt' && texts.includes('lastpipe'))
+                events.lastpipe = true;
             else
                 for (const name of namesLost(call.name, texts))
                     lose(name, node.startIndex);
             if (context.bats && testOf(call.name, texts) !== undefined)
-                inTest = true;
+                all.push((test = newBody()));
             else if (call.name === '}')
-                inTest = false;
+                test = undefined;
+            const words = [bare(nameOf(node)?.text ?? ''), ...args.map((a) => bare(a.text))].filter((w) => w !== '' && w.length < 256);
+            for (const word of words) {
+                calls.push({ word, at: node.startIndex });
+                bodyHere().calls.push({ word, at: node.startIndex });
+            }
+            if (nameOf(node) !== null) {
+                const names = parts.flatMap((p) => (p.field === 'assignment' ? [p.node.childForFieldName('name')?.text ?? ''] : []));
+                if (names.length > 0)
+                    prefixed.push({ names, words });
+                if (SPECIAL.has(call.name) || context.ksh)
+                    for (const name of names)
+                        event(name, node.startIndex);
+            }
             if (KEYWORDS.has(nameOf(node)?.text ?? ''))
                 events.torn = true;
         }
         else if (type === 'declaration_command') {
             const parts = children(node);
-            const command = parts[0]?.node.text ?? '';
+            const command = nameOf(node)?.text ?? '';
+            for (const { node: one, field } of parts)
+                if (field === 'assignment')
+                    event(one.childForFieldName('name')?.text ?? '', one.startIndex);
             const flags = parts.flatMap((p) => (p.node.type === 'word' && p.node.text.startsWith('-') ? [p.node.text] : [])).join('');
-            const local = (command === 'local' || command === 'declare' || command === 'typeset') && !flags.includes('g');
-            for (const { node: part } of parts.slice(1)) {
+            // In ksh a function written `f() { … }` has no names of its own.
+            const shared = context.ksh && functions.at(-1)?.definition.firstChild?.type !== 'function';
+            const local = (command === 'local' || command === 'declare' || command === 'typeset') && !flags.includes('g') && !shared;
+            const shows = /[fFp]/.test(flags);
+            for (const { node: part, field } of parts) {
+                if (field !== 'argument')
+                    continue;
+                if (!shows && part.type !== 'variable_assignment' && COMPUTED.test(part.text.split('=')[0]))
+                    any(part.startIndex, local && functions.length > 0);
+                const quoted = part.type === 'variable_assignment' ? null : ASSIGNMENT.exec(bare(part.text.slice(0, 256)));
+                if (quoted !== null) {
+                    if (local && functions.length > 0) {
+                        functions.at(-1).locals.add(quoted[1]);
+                        events.local.add(quoted[1]);
+                    }
+                    event(quoted[1], part.startIndex);
+                    continue;
+                }
                 const target = part.type === 'variable_assignment' ? part.childForFieldName('name') : part;
                 if (target === null || (part.type !== 'variable_assignment' && part.type !== 'variable_name' && part.type !== 'word') || target.text.startsWith('-'))
                     continue;
@@ -224,8 +492,12 @@ function eventsOf(root, context) {
                     inside.locals.add(name);
                     events.local.add(name);
                 }
-                if (/[aAniul]/.test(flags))
-                    lose(name, part.startIndex);
+                if (flags.includes('n') && command !== 'export')
+                    events.references.add(name);
+                if (/[aAiul]/.test(flags) || events.references.has(name)) {
+                    events.lost.add(name);
+                    event(name, part.startIndex);
+                }
                 else if (part.type === 'variable_assignment')
                     assignment(part);
                 else if (local)
@@ -256,12 +528,22 @@ function eventsOf(root, context) {
             const inside = functions.at(-1);
             if (inside !== undefined && inside.depth === depth) {
                 functions.pop();
-                for (const name of inside.sets)
-                    if (!inside.locals.has(name))
-                        events.leaked.add(name);
+                for (const name of inside.sets) {
+                    if (inside.locals.has(name))
+                        continue;
+                    inside.body.leaks = true;
+                    events.leaked.set(name, (events.leaked.get(name) ?? inside.at) === inside.at ? inside.at : -1);
+                }
+                const name = inside.definition.childForFieldName('name')?.text ?? '';
+                const before = ends.get(name);
+                const needs = inside.returns || depth !== 1 ? undefined : endings(inside.definition.childForFieldName('body'));
+                ends.set(name, { at: before?.at ?? inside.at, needs: needs === undefined || (before !== undefined && before.needs === undefined) ? undefined : [...needs, ...(before?.needs ?? [])] });
             }
+            while (around.at(-1)?.depth === depth)
+                around.pop();
             if (depth === 0) {
                 cursor.delete();
+                finish();
                 return events;
             }
             if (cursor.gotoNextSibling())
@@ -355,13 +637,14 @@ function firstFrom(places, from) {
 export function walkShellScript(root, script, onCommand) {
     const file = script.path.replace(/\\/g, '/');
     const name = path.posix.basename(file);
-    const context = { zsh: script.language === 'zsh', bats: file.endsWith('.bats') };
-    const lastPipeStays = context.zsh || file.endsWith('.ksh');
+    const context = { zsh: script.language === 'zsh', ksh: file.endsWith('.ksh'), bats: file.endsWith('.bats') };
     const testFolder = context.bats || name === 'setup_suite.bash' ? SCRIPT_FOLDER : UNKNOWN;
     const events = eventsOf(root, context);
     if (root.hasError)
         for (const match of script.content.matchAll(FUNCTION_LINE))
             events.functions.add(match[1] ?? match[2]);
+    const lastPipeStays = context.zsh || context.ksh || events.lastpipe;
+    const depthOfScript = path.posix.normalize(file).split('/').length - 1;
     const lineOf = lineReader(script.content);
     const substitutions = new Map();
     const printed = new Map();
@@ -369,16 +652,23 @@ export function walkShellScript(root, script, onCommand) {
     const deferred = [];
     let topMoved = false;
     let processes = 0;
-    let broken = events.torn ? 1 : 0;
-    const newRun = (inFunction, isTop) => ({
+    const lost = events.torn || root.type === 'ERROR';
+    let broken = lost ? 1 : 0;
+    /** Functions of zsh without a name around the place the walk stands at. */
+    let nameless = 0;
+    const newRun = (inFunction, isTop, moved, called) => ({
         variables: new Scope(forgotten),
         folders: new Scope(forgotten),
         dirs: new Scope(() => undefined),
-        loops: [],
+        // In a file the reader could not take apart, a loop may stand anywhere.
+        loops: broken > 0 ? [{ start: 0, end: Infinity }] : [],
         inFunction,
         isTop,
+        moved,
+        called,
     });
-    let run = newRun(false, true);
+    // bats reads the file again for each test, from the folder the last reading left.
+    let run = newRun(undefined, true, context.bats && events.topMoves, Infinity);
     const tasks = [];
     const next = (...list) => {
         for (let i = list.length - 1; i >= 0; i--)
@@ -408,12 +698,14 @@ export function walkShellScript(root, script, onCommand) {
             return UNKNOWN;
         if (entry !== undefined)
             return entry.value;
-        return !run.isTop && topMoved ? UNKNOWN : shellValue('start');
+        return run.moved ? UNKNOWN : shellValue('start');
     };
+    /** Whether a mark (`CALLS`, `ANY`) stands between the place that gave a value and this one. */
+    const markedSince = (mark, since) => loopedOver(mark, since) || (run.variables.get(mark)?.at ?? -1) > since;
     const variable = (key) => {
         // In a `.bats` file both name a file of bats: it runs a preprocessed copy from its own folders.
         if (key === '0')
-            return context.bats || (context.zsh && run.inFunction) ? UNKNOWN : shellValue('file', name);
+            return context.bats || ((context.zsh || context.ksh) && (run.inFunction !== undefined || nameless > 0)) ? UNKNOWN : shellValue('file', name);
         if (key === 'BASH_SOURCE')
             return context.bats || context.zsh ? UNKNOWN : shellValue('file', name);
         if (events.lost.has(key))
@@ -428,21 +720,45 @@ export function walkShellScript(root, script, onCommand) {
             return UNKNOWN;
         }
         const entry = run.variables.get(key);
-        if (loopedOver(key, entry?.at ?? -1))
-            return entry?.value.base === 'nothing' ? NOTHING : UNKNOWN;
-        if (events.leaked.has(key))
-            return entry !== undefined && run.inFunction ? entry.value : UNKNOWN;
+        const since = entry?.at ?? -1;
+        const gone = entry?.value.base === 'nothing' ? NOTHING : UNKNOWN;
+        if (loopedOver(key, since) || markedSince(ANY, since))
+            return gone;
+        const setter = events.leaked.get(key);
+        if (setter !== undefined) {
+            if (entry === undefined || run.inFunction === undefined)
+                return UNKNOWN;
+            return setter !== run.inFunction && markedSince(CALLS, since) ? gone : entry.value;
+        }
         if (entry !== undefined)
             return entry.value;
-        if (run.isTop || (run.inFunction && events.local.has(key)))
+        if (run.isTop || (run.inFunction !== undefined && events.local.has(key)))
             return UNKNOWN;
-        return globals.get(key) ?? UNKNOWN;
+        const global = globals.get(key);
+        return global === undefined || run.called < global.at ? UNKNOWN : global.value;
     };
     const set = (key, value, at) => run.variables.set(key, broken > 0 ? UNKNOWN : value, at);
+    const mark = (key, at) => run.variables.set(key, UNKNOWN, at);
+    /** What `~` and `cd` alone stand for: a script may give `HOME` a value of its own. */
+    const home = () => {
+        const value = variable('HOME');
+        return value.base === 'unknown' ? NOTHING : value;
+    };
     const move = (to, at) => {
         if (run.isTop && processes === 0)
             topMoved = true;
         run.folders.set(FOLDER, broken > 0 ? UNKNOWN : to, at);
+    };
+    const lostFolder = (at) => {
+        run.dirs.set(DIRS, undefined, at);
+        move(UNKNOWN, at);
+    };
+    /** What a text that is not read as commands may do: `eval`, or what the reader of the grammar could not read. */
+    const inCode = (code, at) => {
+        if (MOVES_IN_CODE.test(code))
+            lostFolder(at);
+        for (const match of code.matchAll(ASSIGNS_IN_CODE))
+            set(match[1], UNKNOWN, at);
     };
     /** Runs `body` in a branch or a process of its own. */
     const within = (how, body) => () => {
@@ -489,9 +805,22 @@ export function walkShellScript(root, script, onCommand) {
                 while (end < list.length && !(list[end].node.type === 'command' && bare(nameOf(list[end].node)?.text ?? '') === '}'))
                     end++;
                 const body = list.slice(i + 1, end);
-                out.push(visit(node), () => void deferred.push({ nodes: body, inFunction: false, blind: test.blind }));
+                out.push(visit(node), () => void deferred.push({ nodes: body, blind: test.blind }));
                 i = end;
                 continue;
+            }
+            if (context.zsh && (node.type === 'subshell' ? node.namedChildCount === 0 : node.type === 'list' && node.lastNamedChild?.type === 'subshell' && node.lastNamedChild.namedChildCount === 0)) {
+                // `() { … }` of zsh: the tree has empty brackets and a group behind them.
+                if (node.type === 'list')
+                    out.push(visit(node));
+                let body = i + 1;
+                while (body < list.length && !list[body].node.isNamed)
+                    body++;
+                if (list[body]?.node.type === 'compound_statement') {
+                    out.push(() => void nameless++, within('branch', visit(list[body].node)), () => void nameless--);
+                    i = body;
+                    continue;
+                }
             }
             out.push(list[i + 1]?.node.type === '&' ? within('process', visit(node)) : visit(node));
         }
@@ -502,6 +831,9 @@ export function walkShellScript(root, script, onCommand) {
         const start = node.startIndex;
         const source = {
             zsh: context.zsh,
+            get home() {
+                return home();
+            },
             variable,
             substitution: (at) => {
                 const found = substitutions.get(start + at);
@@ -527,7 +859,7 @@ export function walkShellScript(root, script, onCommand) {
             return UNKNOWN;
         const rest = args.slice(i);
         if (rest.length === 0)
-            return shellValue('home');
+            return home();
         if (rest.length > 1)
             return UNKNOWN;
         const value = rest[0].value;
@@ -562,13 +894,13 @@ export function walkShellScript(root, script, onCommand) {
             value = absolute(folder(), shellValue('text', '.'));
         else if (command === 'git' && texts.join(' ') === 'rev-parse --show-toplevel') {
             // git answers for the folder it runs in, which is this repository only when that folder is known to lie in it.
-            const at = folder().base;
-            value = at === 'start' || at === 'script' || at === 'root' ? shellValue('root') : undefined;
+            const { base, up } = folder();
+            value = (base === 'script' && up <= depthOfScript) || ((base === 'start' || base === 'root') && up === 0) ? shellValue('root') : undefined;
         }
         return value ?? NOTHING;
     };
     /** Whether the redirects send away what the command prints. */
-    const silenced = (redirects) => redirects.some((r) => r.type === 'file_redirect' && /^(?:1?>|&>)(?!&2?$)/.test(r.text) && !/^>&\s*[2-9]/.test(r.text));
+    const silenced = (redirects) => redirects.some((r) => r.type === 'file_redirect' && /^(?:1?>|&>)/.test(r.text) && !/^1?>&\s*1$/.test(r.text));
     const command = (node) => {
         const parts = children(node);
         const nameNode = nameOf(node);
@@ -586,27 +918,54 @@ export function walkShellScript(root, script, onCommand) {
                     given.push(one);
                     if (a.childForFieldName('name')?.type !== 'subscript')
                         set(one.name, one.word.value, a.startIndex);
+                    if (events.any.has(a.startIndex))
+                        mark(ANY, a.startIndex);
                 },
             ]), subs(redirects.flatMap(expanded)), () => hand([], given));
             return;
         }
         next(subs([...assignments, nameNode, ...args, ...redirects.flatMap(expanded)]), () => {
-            const words = [nameNode, ...args].filter((n) => written(n) !== '').map((n) => wordOf(n, evaluate(n)));
+            // An expansion without quotes that gives nothing is no word at all.
+            const words = [nameNode, ...args].map((n) => wordOf(n, evaluate(n))).filter((w) => w.text !== '' && (w.value.base !== 'text' || w.value.text !== '' || /["']/.test(w.text)));
             const given = assignments.map(assigned);
             hand(words, given);
             let start = 0;
             let called = bare(words[0]?.text ?? '');
-            while ((called === 'builtin' || called === 'command') && start + 1 < words.length)
+            let outside = false;
+            while ((called === 'builtin' || called === 'command') && start + 1 < words.length) {
+                outside = context.zsh && called === 'command';
                 called = bare(words[++start].text);
+            }
             const rest = words.slice(start + 1);
             printed.set(node.id, silenced(redirects) ? NOTHING : prints(called, rest));
             const at = node.startIndex;
             const emptyCdpath = given.some((a) => a.name === 'CDPATH' && a.word.value.text === '' && a.word.value.base === 'text');
+            for (const { text } of words) {
+                const word = bare(text);
+                if (events.leaking.has(word))
+                    mark(CALLS, at);
+                if (events.setting.has(word))
+                    mark(ANY, at);
+            }
+            if (events.any.has(at))
+                mark(ANY, at);
+            if (SPECIAL.has(called) || (context.ksh && events.functions.has(called)))
+                for (const { name } of given)
+                    set(name, UNKNOWN, at);
+            // In zsh `command cd` looks for a program of that name, and moves nothing.
+            if (outside && MOVES.has(called))
+                return;
+            if (start === 0 && MOVES.has(called) && events.functions.has(called) && !events.wrappers.has(called)) {
+                lostFolder(at);
+                return;
+            }
+            if (context.zsh && called === 'chdir')
+                called = 'cd';
             const stack = () => {
                 const entry = run.dirs.get(DIRS);
                 if (loopedOver(DIRS, entry?.at ?? -1))
                     return undefined;
-                return entry === undefined ? (!run.isTop && topMoved ? undefined : null) : entry.value;
+                return entry === undefined ? (run.moved ? undefined : null) : entry.value;
             };
             const plain = rest.every((w) => !/^[-+]\w/.test(w.text));
             if (called === 'cd')
@@ -614,10 +973,8 @@ export function walkShellScript(root, script, onCommand) {
             else if (called === 'pushd') {
                 const held = stack();
                 const from = folder();
-                if (!plain || rest.length > 1) {
-                    run.dirs.set(DIRS, undefined, at);
-                    move(UNKNOWN, at);
-                }
+                if (!plain || rest.length > 1)
+                    lostFolder(at);
                 else if (rest.length === 1) {
                     const to = cdTo(rest, emptyCdpath);
                     run.dirs.set(DIRS, held === undefined ? undefined : { folder: from, below: held }, at);
@@ -629,13 +986,15 @@ export function walkShellScript(root, script, onCommand) {
                     run.dirs.set(DIRS, { folder: from, below: held.below }, at);
                     move(held.folder, at);
                 }
+                else if (context.zsh) {
+                    run.dirs.set(DIRS, { folder: from, below: null }, at);
+                    move(home(), at);
+                }
             }
             else if (called === 'popd') {
                 const held = stack();
-                if (!plain || rest.length > 0 || held === undefined) {
-                    run.dirs.set(DIRS, undefined, at);
-                    move(UNKNOWN, at);
-                }
+                if (!plain || rest.length > 0 || held === undefined)
+                    lostFolder(at);
                 else if (held !== null) {
                     run.dirs.set(DIRS, held.below, at);
                     move(held.folder, at);
@@ -643,47 +1002,39 @@ export function walkShellScript(root, script, onCommand) {
             }
             else if (called === 'eval') {
                 // A word the walk knows the value of is read as that value, so that `eval "$c"` shows what it runs.
-                const code = rest.map((w) => (w.value.base === 'text' ? `${w.text} ${w.value.text}` : w.text)).join(' ');
-                if (MOVES_IN_CODE.test(code)) {
-                    run.dirs.set(DIRS, undefined, at);
-                    move(UNKNOWN, at);
-                }
-                for (const match of code.matchAll(ASSIGNS_IN_CODE))
-                    set(match[1], UNKNOWN, at);
+                inCode(rest.map((w) => (w.value.base === 'text' ? `${w.text} ${w.value.text}` : w.text)).join(' '), at);
             }
         });
     };
     const declaration = (node) => {
-        const parts = children(node).slice(1);
-        next(...parts.flatMap(({ node: part }) => [
+        const parts = children(node).filter((p) => p.field !== 'name');
+        const clears = /^(?:local|declare|typeset)$/.test(nameOf(node)?.text ?? '');
+        const effects = [];
+        // The shell expands every word before the command gives the first name its value; ksh goes one by one.
+        const after = (effect) => void (context.ksh ? effect() : effects.push(effect));
+        next(...parts.flatMap(({ node: part, field }) => [
             () => next(...substitutionsIn([part]).map(visit)),
             () => {
+                const at = part.startIndex;
+                if (events.any.has(at))
+                    after(() => mark(ANY, at));
                 if (part.type === 'variable_assignment') {
                     const one = assigned(part);
-                    set(one.name, one.word.value, part.startIndex);
+                    after(() => set(one.name, field === 'assignment' ? UNKNOWN : one.word.value, at));
+                    return;
                 }
-                else if ((part.type === 'variable_name' || part.type === 'word') && !part.text.startsWith('-') && /^(?:local|declare|typeset)$/.test(children(node)[0].node.text))
-                    set(part.text, UNKNOWN, part.startIndex);
+                const quoted = ASSIGNMENT.exec(bare(part.text.slice(0, 256)));
+                if (quoted !== null)
+                    after(() => set(quoted[1], UNKNOWN, at));
+                else if (clears && (part.type === 'variable_name' || part.type === 'word') && !part.text.startsWith('-'))
+                    after(() => set(part.text, UNKNOWN, at));
             },
-        ]));
-    };
-    /** The command a statement is, through its redirects. */
-    const statement = (node) => {
-        let at = node;
-        while (at.type === 'redirected_statement') {
-            const body = at.childForFieldName('body');
-            if (body === null)
-                break;
-            at = body;
-        }
-        return at;
+        ]), () => effects.forEach((effect) => effect()));
     };
     const isSure = (node) => {
         const at = statement(node);
         if (at.type === 'declaration_command')
-            return children(at)[0].node.text === 'export';
-        if (at.type === 'variable_assignment' || at.type === 'variable_assignments')
-            return true;
+            return nameOf(at)?.text === 'export';
         if (at.type !== 'command')
             return false;
         const name = nameOf(at);
@@ -697,7 +1048,11 @@ export function walkShellScript(root, script, onCommand) {
                 return false;
             at = statement(last.node);
         }
-        return at.type === 'command' && LEAVES.has(bare(nameOf(at)?.text ?? ''));
+        if (at.type !== 'command')
+            return false;
+        const name = bare(nameOf(at)?.text ?? '');
+        const defined = events.leaving.get(name);
+        return LEAVES.has(name) || (defined !== undefined && (!run.isTop || defined < at.startIndex));
     };
     /** Whether a `cd` stands in this stretch of the file. */
     const movesWithin = (start, end) => {
@@ -783,6 +1138,25 @@ export function walkShellScript(root, script, onCommand) {
         loops.push({ start: node.startIndex, end: node.endIndex });
         next(within('branch', how), () => void loops.pop());
     };
+    /** The name a `while` follows through links, `while [ -h "$X" ]`, when it holds the script itself. */
+    const linkOfScript = (node) => {
+        const parts = children(node);
+        const conditions = parts.filter((p) => p.node.isNamed && p.node.type !== 'do_group' && p.node.type !== 'comment');
+        if (parts[0]?.node.type !== 'while' || conditions.length !== 1)
+            return undefined;
+        const match = ASKS_FOR_LINK.exec(conditions[0].node.text);
+        const key = match?.[2] ?? match?.[3];
+        return key !== undefined && variable(key).base === 'file' ? key : undefined;
+    };
+    /** A loop that follows the links to the script ends at the script, whether it runs or not. Every other name it sets is unknown after it. */
+    const whileLoop = (node) => () => {
+        const key = linkOfScript(node);
+        const itself = key === undefined ? undefined : variable(key);
+        next(loop(node, () => sequence(children(node))), () => {
+            if (key !== undefined && itself !== undefined)
+                set(key, itself, node.endIndex);
+        });
+    };
     const conditional = (node) => {
         const parts = children(node);
         const condition = parts.filter((p) => p.field === 'condition');
@@ -804,13 +1178,12 @@ export function walkShellScript(root, script, onCommand) {
         const parts = children(node);
         const items = parts.filter((p) => p.node.type === 'case_item').map((p) => p.node);
         const item = (node) => within('branch', () => sequence(children(node).filter((p) => p.field !== 'pattern' && p.field !== 'value')));
-        const run = () => next(...items.map(item));
-        const falls = items.some((i) => children(i).some((p) => p.node.type === ';&' || p.node.type === ';;&'));
-        next(all(substitutionsIn(parts.filter((p) => p.node.type !== 'case_item').map((p) => p.node))), falls ? loop(node, run) : run);
+        // A branch that falls through with `;&` needs nothing more: what it gave a name is unknown in the next one already.
+        next(all(substitutionsIn(parts.filter((p) => p.node.type !== 'case_item').map((p) => p.node))), ...items.map(item));
     };
     const substitution = (node) => {
-        const body = within('process', () => sequence(children(node)));
-        next(body, () => {
+        const body = () => sequence(children(node));
+        next(isProcess(node) ? within('process', body) : body, () => {
             substitutions.set(node.startIndex, { value: node.type === 'command_substitution' ? output(node) : NOTHING, end: node.endIndex });
         });
     };
@@ -822,13 +1195,6 @@ export function walkShellScript(root, script, onCommand) {
         let at = statements[0].node;
         const before = [];
         for (;;) {
-            if (at.type === 'redirected_statement') {
-                if (silenced(children(at).filter((c) => c.field === 'redirect').map((c) => c.node)))
-                    return NOTHING;
-                at = at.childForFieldName('body') ?? at;
-                if (at.type === 'redirected_statement')
-                    continue;
-            }
             if (at.type !== 'list')
                 break;
             const parts = children(at);
@@ -860,15 +1226,8 @@ export function walkShellScript(root, script, onCommand) {
             case 'declaration_command':
                 declaration(node);
                 return;
-            case 'variable_assignment': {
-                next(all(substitutionsIn([node])), () => {
-                    const one = assigned(node);
-                    set(one.name, one.word.value, node.startIndex);
-                });
-                return;
-            }
             case 'function_definition':
-                deferred.push({ nodes: children(node).filter((c) => c.field === 'body' || c.field === 'redirect'), inFunction: true });
+                deferred.push({ nodes: children(node).filter((c) => c.field === 'body' || c.field === 'redirect'), name: node.childForFieldName('name')?.text ?? '', at: node.startIndex });
                 return;
             case 'list':
                 list(node);
@@ -898,19 +1257,26 @@ export function walkShellScript(root, script, onCommand) {
                 next(...stages.map((c, i) => within(lastPipeStays && i === stages.length - 1 ? 'branch' : 'process', visit(c.node))));
                 return;
             }
-            case 'ERROR':
+            case 'ERROR': {
+                // What the reader lost may be a loop, or an assignment it shows as a word.
+                const outermost = broken === 0;
                 broken++;
-                next(() => sequence(children(node)), () => void broken--);
+                next(loop(node, () => sequence(children(node))), () => {
+                    broken--;
+                    if (outermost)
+                        inCode(node.text, node.startIndex);
+                });
                 return;
+            }
             default:
-                if (LOOPS.has(node.type))
+                if (node.type === 'while_statement')
+                    next(whileLoop(node));
+                else if (LOOPS.has(node.type))
                     next(loop(node, () => sequence(children(node))));
                 else if (node.namedChildCount > 0)
                     sequence(children(node));
         }
     };
-    if (root.type === 'ERROR')
-        broken++;
     next(() => sequence(children(root)));
     const drain = () => {
         while (tasks.length > 0)
@@ -918,18 +1284,16 @@ export function walkShellScript(root, script, onCommand) {
     };
     drain();
     for (const [key, count] of events.top) {
-        if (count === 1) {
-            const entry = run.variables.get(key);
-            if (entry !== undefined)
-                globals.set(key, entry.value);
-        }
+        const entry = count === 1 ? run.variables.get(key) : undefined;
+        if (entry !== undefined && !markedSince(ANY, entry.at))
+            globals.set(key, { value: entry.value, at: entry.at });
     }
     // Functions and tests of bats run after the top level, each as a process of its own; one defined inside another joins the queue.
     for (let i = 0; i < deferred.length; i++) {
-        const { nodes, inFunction, blind } = deferred[i];
-        run = newRun(inFunction, false);
+        const { nodes, name, at, blind } = deferred[i];
+        broken = lost || blind === true ? 1 : 0;
+        run = newRun(at, false, topMoved || (name !== undefined && events.moved.has(name)), events.firstCall.get(name ?? '') ?? Infinity);
         processes = 0;
-        broken = events.torn || blind === true ? 1 : 0;
         if (blind === true)
             run.folders.set(FOLDER, UNKNOWN, -1);
         next(() => sequence(nodes));
