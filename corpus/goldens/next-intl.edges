@@ -350,6 +350,8 @@ examples/example-use-intl/global.ts:1	packages/use-intl/src/index.tsx
 examples/example-use-intl/global.ts:2	examples/example-use-intl/messages/en.json
 examples/example-use-intl/global.ts:3	examples/example-use-intl/src/config.tsx
 examples/example-use-intl/global.ts:5	packages/use-intl/src/index.tsx
+examples/example-use-intl/index.html:11	examples/example-use-intl/src/main.tsx
+examples/example-use-intl/index.html:5	examples/example-use-intl/public/vite.svg
 examples/example-use-intl/src/App.tsx:1	packages/use-intl/src/index.tsx
 examples/example-use-intl/src/main.tsx:3	packages/use-intl/src/index.tsx
 examples/example-use-intl/src/main.tsx:4	examples/example-use-intl/messages/en.json

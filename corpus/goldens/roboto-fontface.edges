@@ -131,3 +131,6 @@ css/roboto/sass/roboto-fontface.scss:6	css/roboto/sass/roboto-fontface-thin-ital
 css/roboto/sass/roboto-fontface.scss:7	css/roboto/sass/roboto-fontface-medium.scss
 css/roboto/sass/roboto-fontface.scss:8	css/roboto/sass/roboto-fontface-medium-italic.scss
 css/roboto/sass/roboto-fontface.scss:9	css/roboto/sass/roboto-fontface-bold.scss
+test.html:6	css/roboto/roboto-fontface.css
+test.html:7	css/roboto-condensed/roboto-condensed-fontface.css
+test.html:8	css/roboto-slab/roboto-slab-fontface.css
