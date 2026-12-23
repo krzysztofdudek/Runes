@@ -210,7 +210,7 @@ Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.
 | a name of `@value` inside an address | the tools put its value there, and Runes does not | rename the value |
 | `~a`, where a folder `a` with an index stands beside the sheet | webpack takes that folder, even before a package `a`. Runes does not look at it | write `./a` |
 | a `//` comment in a file whose lines end in CR alone | the grammar ends the comment at LF, so it reads the rest of the file as part of it and gives no uses there | end the lines with LF or CR LF |
-| a run of thousands of `[;` | the runtime of the parser throws a `RuntimeError`, as PHP can. 9 KB of `[; ` is enough | parse in a process you can start again |
+| a run of thousands of `[;` | the parse rejects with `ERUNTIMEABORTED`, as PHP can. 9 KB of `[; ` is enough | parse in a process you can start again |
 
 ## Left out
 

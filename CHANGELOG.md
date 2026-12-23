@@ -10,6 +10,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Fixed
 
+- **A file that breaks the parsing runtime now rejects with `ERUNTIMEABORTED`,** and so does every later call on that host, so you know to restart the process. About 2 100 comment lines after an unfinished expression in a PHP file do it. 1.3.1 rejected with the runtime's plain error, and every later parse failed the same way. Just past that limit a parse can still loop without an end. [docs/api.md](docs/api.md), "A runtime damaged without an abort".
 - **A shell comment that starts with `<(` is no longer read as a command in a script with a parse error.** 1.3.1 reported a use for a line such as `# <(cat ./x.sh)`. The `rev` of the extractor is now 3.
 
 ## [1.3.1] - 2026-12-23

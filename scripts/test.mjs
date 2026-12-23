@@ -1,25 +1,28 @@
 // Runs the suite on every core, the files that took longest the last time first, and ends by naming the five longest. The times are kept in node_modules/.cache, so nobody lists the files by hand.
-// The options after `npm test --` (a shard, a reporter, a file) arrive here as arguments, and then node runs the suite itself, in name order: they go ahead of the file pattern, because node ignores an option written after a file name.
+// `npm test -- --test-shard=<k>/<n>` runs the k-th of n parts the same way. Which files a part holds never depends on the recorded times, because the parts run on computers with different ones and must hold every file together.
+// Any other options after `npm test --` (a reporter, a file) arrive here as arguments, and then node runs the suite itself, in name order: they go ahead of the file pattern, because node ignores an option written after a file name.
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { availableParallelism } from 'node:os';
 import path from 'node:path';
 import { run } from 'node:test';
 import { spec, tap } from 'node:test/reporters';
-import { longestFirst } from './test-order.mjs';
+import { longestFirst, partOf } from './test-order.mjs';
 
 const TIMES = 'node_modules/.cache/runes/test-times.json';
 const cores = availableParallelism();
 // Far above what the whole suite takes on a loaded computer: it ends a run that would never end, and decides nothing else. A test's own timeout would not do that, since what the test left running keeps its file's process alive.
 const HUNG_MS = Number(process.env.RUNES_TEST_HUNG_MS) || 60 * 60_000;
 const options = process.argv.slice(2);
+const part = options.length === 1 ? /^--test-shard=([1-9]\d*)\/([1-9]\d*)$/.exec(options[0]) : null;
 
-if (options.length > 0) {
+if (options.length > 0 && part === null) {
   const result = spawnSync(process.execPath, ['--test', `--test-concurrency=${cores}`, ...options, 'test/**/*.test.mjs'], { stdio: 'inherit', timeout: HUNG_MS });
   process.exit(result.status ?? 1);
 }
 
-const files = readdirSync('test', { recursive: true }).map((file) => `test/${file.split(path.sep).join('/')}`).filter((file) => file.endsWith('.test.mjs'));
+const all = readdirSync('test', { recursive: true }).map((file) => `test/${file.split(path.sep).join('/')}`).filter((file) => file.endsWith('.test.mjs'));
+const files = part === null ? all : partOf(all, Number(part[1]), Number(part[2]));
 let times = {};
 try {
   times = JSON.parse(readFileSync(TIMES, 'utf8')) ?? {};

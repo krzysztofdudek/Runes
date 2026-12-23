@@ -41,7 +41,7 @@ export interface ParserHost {
   loadedParserFor(extension: string): Parser | undefined;
   /** A new parser with no language set, outside the cache; the caller deletes it. Needs the runtime initialized, which any earlier parse did. */
   newParser(): Parser;
-  /** Parses `content` with the grammar of `filePath`'s extension, or of `language` when given; a `language` the table does not hold rejects with `code` `EUNKNOWNLANGUAGE`. The caller deletes the tree. When the runtime aborts, the call rejects with `code` `ERUNTIMEABORTED`, and so does every call on this host from then on, those already waiting included. */
+  /** Parses `content` with the grammar of `filePath`'s extension, or of `language` when given; a `language` the table does not hold rejects with `code` `EUNKNOWNLANGUAGE`. The caller deletes the tree. When the runtime aborts, or an error leaves it damaged, the call rejects with `code` `ERUNTIMEABORTED`, and so does every call on this host from then on, those already waiting included. */
   parseFile(filePath: string, content: string, language?: string, options?: ParseFileOptions): Promise<Tree>;
   /** Parses a file, calls `fn` with the tree, and deletes the tree afterwards whatever `fn` does, unless the runtime has aborted by then: after an abort the host frees nothing. A stopped parse never calls `fn`, and neither does a parse the runtime aborted before `fn` could be called. An abort `fn` throws is recorded as one in a parse. */
   withParsedFile<T>(filePath: string, content: string, fn: (tree: Tree) => T | Promise<T>, language?: string, options?: ParseFileOptions): Promise<T>;
@@ -89,6 +89,7 @@ export function createParserHost(options: ParserHostOptions): ParserHost {
   let initPromise: Promise<void> | null = null;
   let initialized = false;
   const langCache = new Map<string, Promise<Language>>();
+  const loadedLanguages = new Map<string, Language>();
   const parserCache = new Map<string, Parser>();
   const dropped: Parser[] = [];
   const wasmHashCache = new Map<string, string>();
@@ -123,14 +124,31 @@ export function createParserHost(options: ParserHostOptions): ParserHost {
   const abortedError = (filePath?: string, skipped = 'was not parsed'): Error => {
     const { filePath: first, doing, error } = abortedOn!;
     const what = first === filePath ? `while ${doing} ${filePath}` : `earlier, while ${doing} ${first}${filePath === undefined ? '' : `, so ${filePath} ${skipped}`}`;
-    return Object.assign(new Error(`the tree-sitter runtime aborted ${what} (${(error as Error).message.split('\n')[0]}); it stays damaged for the rest of this process, so this host parses nothing more: restart the process`, { cause: error }), { code: 'ERUNTIMEABORTED' });
+    return Object.assign(new Error(`the tree-sitter runtime aborted ${what} (${String((error as Error | undefined)?.message ?? error).split('\n')[0]}); it stays damaged for the rest of this process, so this host parses nothing more: restart the process`, { cause: error }), { code: 'ERUNTIMEABORTED' });
   };
   const failIfAborted = (filePath?: string, skipped?: string): void => {
     if (abortedOn !== undefined) throw abortedError(filePath, skipped);
   };
+  // A trap, a stack overflow inside the WebAssembly code included, unwinds past the lines that give the runtime's stack back, so it can leave the runtime damaged without an abort: every later parse then fails or never returns. The error does not say which side it left the runtime on (a RangeError or a QueryError can come from either), so after any other error one parse of an empty text on a parser of its own asks the runtime. A stack overflow of the probe itself says nothing: the caller's stack may be nearly full.
+  const isDamaged = (): boolean => {
+    const language = loadedLanguages.values().next().value;
+    if (language === undefined) return false;
+    let probe: Parser | undefined;
+    try {
+      probe = new runtime.Parser();
+      probe.setLanguage(language);
+      probe.parse('')?.delete();
+      probe.delete();
+      return false;
+    } catch (error) {
+      if (error instanceof RangeError) return false;
+      if (probe !== undefined) keep(probe);
+      return true;
+    }
+  };
   // Emscripten also reports a runtime WebAssembly file it cannot fetch or instantiate with `Aborted(`; that is a failed init, which a later call retries, so an abort counts only once the runtime is initialized.
   const failOnAbort = (filePath: string, error: unknown, doing = 'parsing', skipped?: string): void => {
-    if (!isAbort(error) || !initialized) return;
+    if (!initialized || !(isAbort(error) || (abortedOn === undefined && isDamaged()))) return;
     if (abortedOn === undefined) {
       abortedOn = { filePath, doing, error };
       keep(...parserCache.values(), ...dropped);
@@ -174,7 +192,6 @@ export function createParserHost(options: ParserHostOptions): ParserHost {
     return parser;
   };
 
-  const loadedLanguages = new Map<string, Language>();
   const parserFor = async (wasmFile: string | undefined, extension: string): Promise<Parser> => {
     await init();
     if (wasmFile === undefined) throw new Error(`no parser for extension '${extension}'`);

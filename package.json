@@ -60,7 +60,8 @@
     "build": "node scripts/check-compiler.mjs && node scripts/clean-dist.mjs && node node_modules/typescript/bin/tsc -p tsconfig.json && node node_modules/typescript/bin/tsc -p tsconfig.relations.json",
     "typecheck": "node scripts/check-compiler.mjs && node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit && node node_modules/typescript/bin/tsc -p tsconfig.relations.json --noEmit",
     "test": "npm run build && npm run grammars && node scripts/test.mjs",
-    "coverage": "npm run build && npm run grammars && node --test --experimental-test-coverage --test-coverage-include=\"dist/**\" --test-coverage-lines=98 --test-coverage-branches=92 --test-coverage-functions=97 \"test/**/*.test.mjs\"",
+    "coverage": "npm run build && npm run grammars && node scripts/coverage.mjs",
+    "coverage:part": "npm run build && npm run grammars && node scripts/coverage.mjs part",
     "check:dist": "node scripts/check-dist.mjs",
     "check:compiler": "node scripts/check-compiler.mjs",
     "check": "npm run check:compiler && npm test && npm run check:dist",
@@ -71,7 +72,12 @@
     "corpus": "node scripts/corpus.mjs gate",
     "corpus:edges": "node scripts/corpus.mjs verify",
     "corpus:update": "node scripts/corpus.mjs update",
-    "corpus:oracles": "node scripts/corpus.mjs oracles"
+    "corpus:oracles": "node scripts/corpus.mjs oracles",
+    "corpus:fetch": "node scripts/corpus.mjs fetch",
+    "faults": "node scripts/faults.mjs",
+    "trial:stall": "node scripts/stall-trial.mjs",
+    "trial:cut": "node scripts/cut-trial.mjs",
+    "github": "node scripts/github.mjs"
   },
   "peerDependencies": {
     "web-tree-sitter": "0.27.2"
