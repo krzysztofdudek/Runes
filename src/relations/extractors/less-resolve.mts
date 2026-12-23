@@ -42,11 +42,11 @@ interface Reading {
 type Found = StyleAnswer | 'stop';
 type Step = (reading: Reading, deps: LessResolveDeps) => Found;
 
-/** An address cut of its `?` and `#`, with `/` for each `\`: whether it held one of the first two, and of the last. */
+/** An address cut of its `?` and `#`: with `/` for each `\`, as written, and whether anything was cut. */
 interface Address {
   address: string;
+  written: string;
   query: boolean;
-  backslash: boolean;
 }
 
 const file = (deps: LessResolveDeps, candidate: string): StyleAnswer => (deps.files.isFile(candidate) ? { file: candidate } : undefined);
@@ -62,12 +62,18 @@ function manifestOf(deps: LessResolveDeps, dir: string): Record<string, unknown>
   }
 }
 
+/** A place joined from a folder and a name, as the files are listed: no `/` at its end, and `''` for the folder of the repository. */
+function placeOf(dir: string, name: string): string {
+  const at = path.posix.join(dir, name).replace(/\/$/, '');
+  return at === '.' ? '' : at;
+}
+
 /** What the fields of a `package.json` name: the first field that leads `at` to a file. A field that leads nowhere is passed over, as the tools do. */
 function fieldOf(manifest: Record<string, unknown>, dir: string, at: (place: string, folderOnly: boolean, name: string) => Found): Found {
   for (const name of FIELDS) {
     const value = manifest[name];
     if (typeof value !== 'string') continue;
-    const found = at(path.posix.join(dir, value).replace(/\/$/, ''), value.endsWith('/'), name);
+    const found = at(placeOf(dir, value), value.endsWith('/'), name);
     if (found === undefined) continue;
     // The tools load the script a `main` names as if it were Less, and stop at it. No project means that.
     return found !== 'stop' && 'file' in found && name === 'main' && !STYLESHEETS.some((ending) => found.file.endsWith(ending)) ? UNFOLLOWED : found;
@@ -128,9 +134,8 @@ const STEPS: Record<LessTool, readonly Step[]> = {
 /** The address joined to the folder of the file, or undefined when it leads nowhere beside it. */
 function joined(address: string, fromFile: string): string | undefined {
   if (address.startsWith('/') || address.startsWith('#')) return undefined;
-  const at = path.posix.join(path.posix.dirname(fromFile), address);
-  if (at === '..' || at.startsWith('../')) return undefined;
-  return at === '.' ? '' : at.replace(/\/$/, '');
+  const at = placeOf(path.posix.dirname(fromFile), address);
+  return at === '..' || at.startsWith('../') ? undefined : at;
 }
 
 /** The name Less gives an address, beside the file. The ending is that of the place, so `.` in a folder `src` is `src.less`. */
@@ -141,24 +146,25 @@ function nameOf(address: string, inline: boolean, fromFile: string): string | un
 }
 
 /** How a tool reads an address already cut of its `?` and `#`; undefined: it leads the tool nowhere beside the sheet. */
-function readingOf(tool: LessTool, address: string, inline: boolean, fromFile: string): Reading | undefined {
+function readingOf(tool: LessTool, { address, written }: Address, inline: boolean, fromFile: string): Reading | undefined {
   const tilde = tool === 'webpack' ? address.lastIndexOf('~') : -1;
   const own = address.slice(tilde + 1);
   // Behind a `~` webpack looks for `.` and `..` as folders alone too.
-  const alone = tilde !== -1 && ALONE.test(address);
+  const alone = tilde !== -1 && ALONE.test(written);
   // `~a` alone is written for a package, so neither a file nor a folder of that name beside the sheet is asked.
   if (alone && !/^\.\.?\/?$/.test(own)) return undefined;
   const place = joined(own, fromFile);
   return { named: nameOf(address, inline, fromFile), place, inline, folderOnly: alone || own.endsWith('/') || place === '' };
 }
 
-/** What a tool finds for an address already cut of its `?` and `#`. `backslash`: a `\` stands in it as written, and then no tool looks further than for the name Less gives the file. */
-function look(tool: LessTool, { address, query, backslash }: Address, inline: boolean, fromFile: string, deps: LessResolveDeps): StyleAnswer {
+/** What a tool finds for an address already cut of its `?` and `#`. */
+function look(tool: LessTool, address: Address, inline: boolean, fromFile: string, deps: LessResolveDeps): StyleAnswer {
   // Vite finds an address with `?` or `#` in `paths` alone, and only some of the time.
-  if (tool === 'vite' && query) return undefined;
+  if (tool === 'vite' && address.query) return undefined;
   const reading = readingOf(tool, address, inline, fromFile);
   if (reading === undefined) return undefined;
-  for (const step of backslash ? [named] : STEPS[tool]) {
+  // With a `\` in the address no tool looks further than for the name Less gives the file.
+  for (const step of address.written === address.address ? STEPS[tool] : [named]) {
     const found = step(reading, deps);
     if (found === 'stop') return undefined;
     if (found !== undefined) return found;
@@ -186,7 +192,7 @@ function addressOf(specifier: string, fromFile: string, deps: LessResolveDeps): 
   const read = specifier.replace(/\\/g, '/');
   // A `#` at the start or right behind `~` is part of the name, which only an alias leads anywhere.
   const cut = [...read.matchAll(/[?#]/g)].find((mark) => !(mark[0] === '#' && (mark.index === 0 || read[mark.index - 1] === '~')));
-  return { address: cut === undefined ? read : read.slice(0, cut.index), query: cut !== undefined, backslash: read !== specifier };
+  return { address: read.slice(0, cut?.index), written: specifier.slice(0, cut?.index), query: cut !== undefined };
 }
 
 /** The file a Less import names (`less-import`, `less-inline`), as each of `tools` finds it. */

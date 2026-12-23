@@ -24,13 +24,18 @@ function manifestOf(deps, dir) {
         return 'stop';
     }
 }
+/** A place joined from a folder and a name, as the files are listed: no `/` at its end, and `''` for the folder of the repository. */
+function placeOf(dir, name) {
+    const at = path.posix.join(dir, name).replace(/\/$/, '');
+    return at === '.' ? '' : at;
+}
 /** What the fields of a `package.json` name: the first field that leads `at` to a file. A field that leads nowhere is passed over, as the tools do. */
 function fieldOf(manifest, dir, at) {
     for (const name of FIELDS) {
         const value = manifest[name];
         if (typeof value !== 'string')
             continue;
-        const found = at(path.posix.join(dir, value).replace(/\/$/, ''), value.endsWith('/'), name);
+        const found = at(placeOf(dir, value), value.endsWith('/'), name);
         if (found === undefined)
             continue;
         // The tools load the script a `main` names as if it were Less, and stop at it. No project means that.
@@ -93,10 +98,8 @@ const STEPS = {
 function joined(address, fromFile) {
     if (address.startsWith('/') || address.startsWith('#'))
         return undefined;
-    const at = path.posix.join(path.posix.dirname(fromFile), address);
-    if (at === '..' || at.startsWith('../'))
-        return undefined;
-    return at === '.' ? '' : at.replace(/\/$/, '');
+    const at = placeOf(path.posix.dirname(fromFile), address);
+    return at === '..' || at.startsWith('../') ? undefined : at;
 }
 /** The name Less gives an address, beside the file. The ending is that of the place, so `.` in a folder `src` is `src.less`. */
 function nameOf(address, inline, fromFile) {
@@ -106,26 +109,27 @@ function nameOf(address, inline, fromFile) {
     return inline || HAS_ENDING.test(place) ? place : `${place}.less`;
 }
 /** How a tool reads an address already cut of its `?` and `#`; undefined: it leads the tool nowhere beside the sheet. */
-function readingOf(tool, address, inline, fromFile) {
+function readingOf(tool, { address, written }, inline, fromFile) {
     const tilde = tool === 'webpack' ? address.lastIndexOf('~') : -1;
     const own = address.slice(tilde + 1);
     // Behind a `~` webpack looks for `.` and `..` as folders alone too.
-    const alone = tilde !== -1 && ALONE.test(address);
+    const alone = tilde !== -1 && ALONE.test(written);
     // `~a` alone is written for a package, so neither a file nor a folder of that name beside the sheet is asked.
     if (alone && !/^\.\.?\/?$/.test(own))
         return undefined;
     const place = joined(own, fromFile);
     return { named: nameOf(address, inline, fromFile), place, inline, folderOnly: alone || own.endsWith('/') || place === '' };
 }
-/** What a tool finds for an address already cut of its `?` and `#`. `backslash`: a `\` stands in it as written, and then no tool looks further than for the name Less gives the file. */
-function look(tool, { address, query, backslash }, inline, fromFile, deps) {
+/** What a tool finds for an address already cut of its `?` and `#`. */
+function look(tool, address, inline, fromFile, deps) {
     // Vite finds an address with `?` or `#` in `paths` alone, and only some of the time.
-    if (tool === 'vite' && query)
+    if (tool === 'vite' && address.query)
         return undefined;
     const reading = readingOf(tool, address, inline, fromFile);
     if (reading === undefined)
         return undefined;
-    for (const step of backslash ? [named] : STEPS[tool]) {
+    // With a `\` in the address no tool looks further than for the name Less gives the file.
+    for (const step of address.written === address.address ? STEPS[tool] : [named]) {
         const found = step(reading, deps);
         if (found === 'stop')
             return undefined;
@@ -160,7 +164,7 @@ function addressOf(specifier, fromFile, deps) {
     const read = specifier.replace(/\\/g, '/');
     // A `#` at the start or right behind `~` is part of the name, which only an alias leads anywhere.
     const cut = [...read.matchAll(/[?#]/g)].find((mark) => !(mark[0] === '#' && (mark.index === 0 || read[mark.index - 1] === '~')));
-    return { address: cut === undefined ? read : read.slice(0, cut.index), query: cut !== undefined, backslash: read !== specifier };
+    return { address: read.slice(0, cut?.index), written: specifier.slice(0, cut?.index), query: cut !== undefined };
 }
 /** The file a Less import names (`less-import`, `less-inline`), as each of `tools` finds it. */
 export function lessImportOf(use, tools, deps) {

@@ -33,6 +33,7 @@ const TABLE = [
   ['x\\y', ['x/y.css'], '-', '-', '-'],
   ['x\\y', ['x/y/index.less'], '-', '-', '-'],
   ['~x\\y', ['x/y.less'], '-', '-', '-'],
+  ['~x\\y', ['~x/y.less'], '~x/y.less', '-', '~x/y.less'],
   ['a?v=1', ['a.less'], 'a.less', 'a.less', '-'],
   ['a#f', ['a.less'], 'a.less', 'a.less', '-'],
   ['~a', ['a.less'], '-', '-', '-'],
@@ -88,8 +89,17 @@ describe('an address that names the folder of the file', () => {
     expect(lessImportOf(use('~.'), ['webpack'], deps(['d.less', 'd/index.less']))).toEqual(file('d/index.less'));
     for (const address of ['~', 'c~.']) expect(lessImportOf(use(address), ['webpack'], deps(['d.less', 'd/index.less']))).toEqual(file('d.less'));
   });
+  it('is the folder of a file at the root of the repository', () => {
+    for (const address of ['.', './', 'a/..', 'a/../']) expect(lessImportOf({ ...use(address), fromFile: 'm.less' }, ['webpack'], deps(['index.less']))).toEqual(file('index.less'));
+    for (const address of ['..', '../']) expect(lessImportOf(use(address), ['webpack'], deps(['index.less']))).toEqual(file('index.less'));
+  });
+  it('is the folder at the root of the repository, where a field names it', () => {
+    for (const own of ['..', '../', './..']) expect(lessImportOf(use('a'), ['webpack'], deps(['d/index.less'], { 'd/a/package.json': `{"less":"${own}"}` }))).toEqual(file('d/index.less'));
+    for (const own of ['../..', '../../']) expect(lessImportOf(use('a'), ['webpack'], deps(['index.less'], { 'd/a/package.json': `{"less":"${own}"}` }))).toEqual(file('index.less'));
+    for (const own of ['.', './']) expect(lessImportOf(use('../'), ['webpack'], deps(['index.less'], { 'package.json': `{"less":"${own}"}` }))).toEqual(file('index.less'));
+  });
   it('is outside where it is the folder above the repository', () => {
-    for (const address of ['..', '../..']) expect(resolveLessImport({ ...use(address), fromFile: 'm.less' }, deps(['index.less']))).toEqual({ miss: 'outside' });
+    for (const address of ['..', '../', '../..']) expect(resolveLessImport({ ...use(address), fromFile: 'm.less' }, deps(['index.less']))).toEqual({ miss: 'outside' });
   });
   it('is the index alone at the root of the repository', () => {
     expect(lessImportOf(use('..'), ['webpack'], deps(['.less', 'index.less']))).toEqual(file('index.less'));
