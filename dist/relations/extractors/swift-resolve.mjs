@@ -16,13 +16,12 @@ const ambiguous = (files) => ({ why: 'ambiguous', files: sorted(files) });
 const idOf = (module) => `${module.package}\u0002${module.folder}\u0002${module.name}`;
 /** The lookup over the records as the files state them: `value` is the text of a record, `files` those that wrote it. A record that cannot be read, and a file that states two, leave the file unknown. */
 export function makeSwiftRecordLookup(written, modules) {
-    const each = written.flatMap(({ value, files }) => {
-        const facts = decodeSwiftFacts(value);
-        return files.map((file) => ({ file, facts }));
-    }).sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
     const records = new Map();
-    for (const { file, facts } of each)
-        records.set(file, records.has(file) ? undefined : facts);
+    for (const { value, files } of written) {
+        const facts = decodeSwiftFacts(value);
+        for (const file of files)
+            records.set(file, records.has(file) ? undefined : facts);
+    }
     return makeSwiftLookup(records, modules);
 }
 export function makeSwiftLookup(records, modules) {
@@ -246,19 +245,21 @@ export function makeSwiftLookup(records, modules) {
         }
         return met;
     }
-    /** Of an alias and the type of its name it stands for, the alias: the compiler takes it in every place a name is written. */
-    function aliasFirst(types, hits) {
-        const aliases = hits.filter(({ type }) => type.kind === 'typealias');
-        if (hits.length !== 2 || aliases.length !== 1)
-            return hits;
-        const stands = types.deref(aliases[0].type);
-        const itself = stands.types.length === 1 && stands.library.length === 0 && !stands.outside && !stands.unfollowed && stands.ambiguous === undefined && hits.some(({ type }) => type.id === stands.types[0].id);
-        return itself ? aliases : hits;
+    /** Of several modules that give one type under one name, the type itself or an alias of it, the one `file` imports first: the compiler takes that one. The order in which other modules pass a name on is not told, so without an import of the file's own all stay. */
+    function firstImported(types, hits, file, alone) {
+        const all = [...hits.values()];
+        if (all.length < 2)
+            return all;
+        const stands = all.map(({ type }) => types.deref(type));
+        const itself = stands[0].types[0]?.id;
+        const same = itself !== undefined && stands.every((s) => s.types.length === 1 && s.types[0].id === itself && s.library.length === 0 && !s.outside && !s.unfollowed && s.ambiguous === undefined);
+        const first = same ? edgesOf(file).find((edge) => typeof edge.to !== 'string' && edge.only === (alone ? all[0].type.name : undefined) && edge.to.some((id) => hits.has(id))) : undefined;
+        return first !== undefined && first.to.length === 1 ? [hits.get(first.to[0])] : all;
     }
-    /** The one of what was met that the compiler takes, or undefined when nothing was. */
-    function chosen(types, { alone, whole }, next, { file, expression }) {
+    /** The one of what was met that the compiler takes, or undefined when nothing was. `ownImports`: it was met through the imports of `file`. */
+    function chosen(types, { alone, whole }, next, { file, expression }, ownImports) {
         for (const met of alone === undefined ? [whole] : [alone, whole]) {
-            const hits = aliasFirst(types, [...met.hits.values()]);
+            const hits = ownImports ? firstImported(types, met.hits, file, met === alone) : [...met.hits.values()];
             const values = expression && met.values.length > 0;
             if (met.hidden || values || (met.outside && hits.length > 0))
                 return UNFOLLOWED;
@@ -314,7 +315,7 @@ export function makeSwiftLookup(records, modules) {
             if (unread(types, own, name, file))
                 return UNFOLLOWED;
             const met = meet(types, importsOf(file), name, file);
-            const found = chosen(types, met, next, { file, expression });
+            const found = chosen(types, met, next, { file, expression }, true);
             if (found !== undefined)
                 return found;
             if (!expression) {
@@ -388,7 +389,7 @@ export function makeSwiftLookup(records, modules) {
         const values = [...met.whole.values, ...(met.alone?.values ?? [])];
         if (declaration && names.length === 1 && values.length > 0)
             return { files: sorted(values) };
-        const found = chosen(types, met, names[1], { file: asked.file, expression });
+        const found = chosen(types, met, names[1], { file: asked.file, expression }, false);
         if (found !== undefined && found !== IMPORTED)
             return 'type' in found ? follow(types, found.type, names.slice(1), asked) : found;
         return met.whole.empty ? UNFOLLOWED : (added(types, names, asked) ?? OUTSIDE);

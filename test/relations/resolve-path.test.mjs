@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, afterEach } from '../helpers/expect.m
 import path from 'node:path';
 import fs, { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 
 import { makeResolvePathToFile, makeResolver, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
@@ -1249,6 +1251,25 @@ describe('a Swift name', () => {
     declare(table, B, type('Refund'));
     expect(ask(resolve, table, 'Refund')).toEqual([B, undefined]);
   });
+  it('is answered from the table it is asked with, two tables in turn', () => {
+    const resolve = make((file) => file);
+    const one = tableOf([[A, type('Order')], [USE, using]]);
+    const other = tableOf([[B, type('Order')], [USE, using]]);
+    for (let i = 0; i < 2; i++) expect([ask(resolve, one, 'Order'), ask(resolve, other, 'Order')]).toEqual([[A, undefined], [B, undefined]]);
+  });
+  it('is looked up in the types around it, for the file and for the reason', () => {
+    const resolve = make((file) => file);
+    const params = tableOf([[A, type('Item')], [USE, record([decl('Box', 'struct', { params: ['Item'] })], [], { imports: using.imports })]]);
+    expect(ask(resolve, params, 'Item')).toEqual([A, undefined]);
+    expect(ask(resolve, params, 'Item', 'swift-type', USE, 'Box')).toEqual([undefined, 'outside']);
+  });
+  it('that several declare binds where one owner holds them all', () => {
+    const table = tableOf([[A, record([decl('Order', 'struct', { access: 'private' })])], [B, type('Order')], ['Sources/Net/N.swift', type('Order')], [USE, record([], [], { imports: ['Core', 'Net'].map((path) => ({ path, attributes: [] })) })]]);
+    const files = listedFileView(['Package.swift', A, B, 'Sources/Net/N.swift', USE], (p) => (p === 'Package.swift' ? manifest.replace('.target(name: "Core")', '.target(name: "Core"), .target(name: "Net")') : ''));
+    const of = (ownerOf) => ask(makeResolvePathToFile('/nowhere', ownerOf, undefined, { files }), table, 'Order');
+    expect(of((file) => file)).toEqual([undefined, { split: [B, 'Sources/Net/N.swift'] }]);
+    expect(of(() => 'one')).toEqual([B, undefined]);
+  });
   it('knows both files of one record', () => {
     const table = tableOf([[A, type('Order')], [B, type('Order')], [USE, using]]);
     expect(ask(make((file) => file), table, 'Order')).toEqual([undefined, { split: [A, B] }]);
@@ -1259,6 +1280,24 @@ describe('a Swift name', () => {
     expect(ask(make(), broken, 'Order')).toEqual([undefined, 'unfollowed']);
     const twice = tableOf([[A, type('Order')], [A, type('Refund')], [USE, using]]);
     expect(ask(make(), twice, 'Order')).toEqual([undefined, 'unfollowed']);
+  });
+  it('is found without keeping the text of the asking file in memory', () => {
+    setFlagsFromString('--expose_gc');
+    const collect = runInNewContext('gc');
+    const resolve = make();
+    const table = tableOf(both);
+    ask(resolve, table, 'Order');
+    collect();
+    const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < 100; i++) {
+      // Each name is cut from a text of 200 KB of its own, as an extractor cuts it.
+      const text = Array.from(`ALongEnoughName${i}.Inner ${'x '.repeat(100_000)}`).join('');
+      expect(ask(resolve, table, /^\S+/.exec(text)[0])).toEqual([undefined, 'outside']);
+    }
+    collect();
+    const grown = process.memoryUsage().heapUsed - before;
+    expect(grown < 10_000_000).toBe(true);
+    expect(ask(resolve, table, 'Order')).toEqual([A, undefined]);
   });
   it('is the same whatever order the files came in and whatever was asked before', () => {
     const names = ['Core', 'Order', 'Refund', 'String'];

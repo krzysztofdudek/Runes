@@ -919,25 +919,72 @@ test('twice as many records and questions look at about twice as many declaratio
   assert.ok(whole < half * 2.3, `${half} steps for 400 files of each kind and ${whole} for 800`);
 });
 
-test('an alias named like the type it stands for is taken for it, in every place', () => {
+// Each answer in the next two tests is that of swiftc 6.4.4, on the same modules as text.
+test('one type under one name from several modules is the one the file imports first, the type itself or an alias', () => {
   const alias = (name, target) => pub(name, 'typealias', { alias: [target] });
-  const l = lookup([
-    [CORE, record([pub('Lang', 'struct', { members: [{ name: 'x', access: 'public' }] }), pub('Lang+Inner'), pub('Other'), pub('Far')])],
+  const reach = (path) => ({ path, attributes: ['_exported'] });
+  const M1 = 'Sources/M1/M1.swift', M2 = 'Sources/M2/M2.swift';
+  const manifests = { 'Package.swift': manifest(['App', 'Core', 'Kit', 'Net', 'M1', 'M2']) };
+  const of = (own, more = []) => lookup([
+    [CORE, record([pub('Lang', 'struct', { members: [{ name: 'x', access: 'public' }] }), pub('Lang+Inner'), pub('Other'), pub('Far'), pub('Extra')])],
     [KIT, record([alias('Lang', 'Core::Lang'), alias('Other', 'Int'), alias('Far', 'Core::Lang')], [], { imports: imports('Core') })],
-    [USE, importing('Core', 'Kit')],
-  ]);
-  for (const form of ['swift-type', 'swift-value', 'swift-extended']) assert.deepEqual(l.resolve('Lang', form, USE, ''), files(KIT), form);
-  assert.deepEqual([value(l, 'Lang.x'), type(l, 'Lang.Inner')], [files(CORE), files(CORE)], 'what follows is read in the type');
+    [NET, record([alias('Lang', 'Kit::Lang')], [], { imports: imports('Kit') })],
+    [M1, record([], [], { imports: [reach('Core')] })],
+    [M2, record([], [], { imports: [reach('Kit')] })],
+    [USE, record([], [], { imports: own })], ...more,
+  ], { manifests });
+  for (const [own, first] of [[['Core', 'Kit'], CORE], [['Kit', 'Core'], KIT], [['Core', 'Net', 'Kit'], CORE], [['Net', 'Core', 'Kit'], NET], [['Kit', 'Net'], KIT], [['M2', 'Core'], CORE], [['M1', 'Kit'], KIT], [['M2', 'Core', 'Kit'], CORE]]) {
+    const l = of(imports(...own));
+    for (const form of ['swift-type', 'swift-value', 'swift-extended']) assert.deepEqual(l.resolve('Lang', form, USE, ''), files(first), `${own} ${form}`);
+    assert.deepEqual([value(l, 'Lang.x'), type(l, 'Lang.Inner')], [files(CORE), files(CORE)], 'what follows is read in the type');
+  }
+  const testable = of([{ path: 'Core', attributes: [] }, { path: 'Kit', attributes: ['testable'] }]);
+  assert.deepEqual(type(testable, 'Lang'), files(CORE), '@testable changes no order');
+  const l = of(imports('Core', 'Kit'));
   assert.deepEqual([type(l, 'Other'), type(l, 'Far')], [ambiguous(CORE, KIT), ambiguous(CORE, KIT)], 'an alias of something else');
+  assert.deepEqual(type(of(imports('M1', 'M2')), 'Lang'), ambiguous(CORE, KIT), 'no import of the file itself gives it');
+  assert.deepEqual(type(of([reach('Kit'), ...imports('Core')], [[A, record([], [], { imports: [reach('Core')] })]]), 'Lang'), files(KIT), 'its own imports come before those of its module');
 });
 
-test('two aliases of one type beside it stay ambiguous', () => {
-  const alias = pub('Lang', 'typealias', { alias: ['Core::Lang'] });
+test('of two imports of one name alone the first counts, and an import of another name does not', () => {
+  const core = [CORE, record([pub('Lang'), pub('Extra')])];
+  const kit = [KIT, record([pub('Lang', 'typealias', { alias: ['Core::Lang'] })], [], { imports: imports('Core') })];
+  const of = (...own) => lookup([core, kit, [USE, record([], [], { imports: own })]]);
+  const struct = scoped('Core.Lang'), alias = scoped('Kit.Lang', 'typealias'), extra = scoped('Core.Extra');
+  assert.deepEqual(type(of(struct, alias), 'Lang'), files(CORE));
+  assert.deepEqual(type(of(extra, alias, struct), 'Lang'), files(KIT));
+  assert.deepEqual(type(of(extra, ...imports('Kit', 'Core')), 'Lang'), files(KIT));
+  assert.deepEqual(type(of(...imports('Kit'), struct), 'Lang'), files(CORE), 'the name alone before a whole module');
+});
+
+test('two types of one name behind a third module stay ambiguous, whatever the file imports first', () => {
   const l = lookup([
     [CORE, record([pub('Lang')])],
-    [KIT, record([alias], [], { imports: imports('Core') })],
-    [NET, record([alias], [], { imports: imports('Core') })],
-    [USE, importing('Core', 'Kit', 'Net')],
+    [KIT, record([pub('Lang', 'typealias', { alias: ['Core::Lang'] })], [], { imports: imports('Core') })],
+    [NET, record([], [], { imports: [{ path: 'Core', attributes: ['_exported'] }, { path: 'Kit', attributes: ['_exported'] }] })],
+    [USE, importing('Kit', 'Core', 'Net')],
   ]);
-  assert.deepEqual(type(l, 'Lang'), ambiguous(CORE, KIT, NET));
+  assert.deepEqual(type(l, 'Net::Lang'), ambiguous(CORE, KIT));
+});
+
+test('two types of one name of which one is more than the other stay ambiguous, and so does one that cannot be told', () => {
+  const of = (alias, more = {}) => type(lookup([
+    [CORE, record([pub('Lang', 'protocol'), pub('Extra', 'protocol')])],
+    [KIT, record([pub('Lang', 'typealias', { alias, ...more })], [], { imports: imports('Core') })],
+    [USE, importing('Kit', 'Core')],
+  ]), 'Lang');
+  assert.deepEqual(of(['Core::Lang']), files(KIT));
+  assert.deepEqual(of(['Core::Lang', 'Codable']), ambiguous(CORE, KIT), 'and a type of a library');
+  assert.deepEqual(of(['Core::Lang', 'Core::Extra']), ambiguous(CORE, KIT), 'and another type');
+  assert.deepEqual(of(['Core::Lang', 'Core::Lang.Missing']), ambiguous(CORE, KIT), 'and one that cannot be told');
+});
+
+test('an import that names several modules does not say which of two types of one name comes first', () => {
+  const at = (p) => `${p}/Sources/Core/C.swift`;
+  const alias = record([pub('Lang', 'typealias', { alias: ['Base::Lang'] })], [], { imports: imports('Base') });
+  const l = lookup([
+    [at('a'), alias], [at('b'), alias], ['c/Sources/Base/B.swift', record([pub('Lang')])],
+    ['use/x.swift', record([], [], { imports: [scoped('Core.Lang', 'typealias')] })],
+  ], { manifests: { 'a/Package.swift': manifest(['Core'], ['../c']), 'b/Package.swift': manifest(['Core'], ['../c']), 'c/Package.swift': manifest(['Base']) } });
+  assert.deepEqual(type(l, 'Lang', 'use/x.swift'), ambiguous(at('a'), at('b')));
 });

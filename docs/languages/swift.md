@@ -85,7 +85,7 @@ A file that only Xcode, XcodeGen, Tuist, Bazel or CocoaPods puts in a module bel
 
 - Its imports are followed, as above. An `@_exported import` in one such file counts for all of them, because they are often one application.
 - Its names are read in the modules it imports. A name that another file in no target declares may be its own module's, so it is `unfollowed`.
-- The first time a use comes from a file below a folder with a `*.xcodeproj`, a `project.yml` or a `Project.swift`, `onDiagnostic` gets `module-unknown` with that project as the file.
+- The first time a use comes from such a file below a folder with a `*.xcodeproj`, a `project.yml` or a `Project.swift` that imports `ProjectDescription`, `onDiagnostic` gets `module-unknown` with that project as the file. Of several projects in one folder it names one: `project.yml`, because the others are made from it, else the first by name. A manifest reports nothing.
 
 ## What declares a name
 
@@ -159,7 +159,7 @@ For a name `N` in a file `F` of the module `M`. The first step that answers ends
    - In an expression, a member called `N` that is no type ends the search: no edge.
 2. **The module `M`:** a type called `N`. In an expression, a function or variable of the module called `N` ends the search.
 3. **An import of `N` alone,** in `F`, or marked `@_exported` anywhere in `M` or in a module `F` sees. It leads to `N` in the module it names or in one that module passes on. Its module is outside, or no file of the repository declares `N` there: `outside`.
-4. **The modules `F` imports whole,** and those `@_exported` by `M` and by them, to any depth, when they let `F` see `N`. Two of them: in an expression with a further name, the one that has it as a member or a nested type. None or both, or the place of a type: `ambiguous`. Where one is an alias and the other the type it stands for, it is the alias, in every place. In this step and the one before, a module that declares `N` itself hides what it passes on: `Kit` with `@_exported import Core` and a `Row` of its own gives its own, unless `F` reaches `Core` another way too.
+4. **The modules `F` imports whole,** and those `@_exported` by `M` and by them, to any depth, when they let `F` see `N`. Two of them: in an expression with a further name, the one that has it as a member or a nested type. None or both, or the place of a type: `ambiguous`. Where they give one type, the type itself or an alias of it, it is the one of the module `F` itself imports first, in every place; `@testable` changes nothing there, and of imports of the name alone the first counts too. When `F` reaches them only through other modules, they stay `ambiguous`. In this step and the one before, a module that declares `N` itself hides what it passes on: `Kit` with `@_exported import Core` and a `Row` of its own gives its own, unless `F` reaches `Core` another way too.
 5. **In the place of a type,** the aliases and associated types of the protocols the enclosing types adopt.
 6. **A module called `N`,** when a further name follows and `F` sees the module: the further name is read in it, from step 2 on.
 
@@ -184,7 +184,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 - What it declares at its top before the first error stands, and what it declares there after it is only possible.
 - When a `}` at the top closes nothing, some body before it was closed too early. Then only what stands before the end of the first body is certain, at the top and in every type.
 - When the braces of a type or an extension with an error do not fit, the same holds in its body: what comes after the first body in it may belong to a type beside it, or to the file. When they fit, the types in it keep their place.
-- Each name that follows a declaring keyword (`struct`, `class`, `enum`, `actor`, `protocol`, `typealias`, `associatedtype`, `macro`, `func`, `let`, `var`) or a word that may be one cut short is possible, anywhere in the text of the file: in the text of an error, in a string nobody closed, in a type.
+- Each name that follows a declaring keyword (`struct`, `class`, `enum`, `actor`, `protocol`, `typealias`, `associatedtype`, `macro`, `func`, `let`, `var`) is possible, anywhere in the text of the file: in the text of an error, in a string nobody closed, in a type. So is a name after a word that may be such a keyword cut short, but not in a comment or in a string closed on its own line: `"NIOAny is not Sendable: wrap it"` in one damaged file would silence every type of its module that adopts `Sendable`.
 - A search that meets a possible name stops, `unfollowed`. So does one from inside a type that is itself only possible.
 - A type with an error in its body may hold more members than it shows, so the names in its text count as possible members.
 - Its uses are read wherever the tree shows no error. After a `"""` nobody closed, text of the string may read as code.
@@ -196,7 +196,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 - **One name as two aliases of protocols.** Where a protocol and one it inherits both have an alias `Foo` and they differ, the compiler refuses the bare `Foo`, and for `Self.Foo` it goes by the names of the protocols. Runes takes the nearer.
 - **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. So it is in an extension of a library's type: in `extension SymbolGraph.Symbol` a bare `Snippet` is the library's `SymbolGraph.Symbol.Snippet`. It takes three things at once: a supertype or an extended type from outside, one name, and a use without a dot. swift-docc has it twice in 22,065 edges, and silence there would take 308 right ones away. Kotlin has the same limit.
 - **How the types of a library inherit from each other.** An alias the repository adds in `extension Sequence` is found in `Sequence` and in the types that name it as a supertype, and not in `extension Collection`. Nor does the source say whether a supertype from outside is a class or a protocol. An alias added to it is taken for a member of a protocol, so in the place of a type a `Mark` at the top of the module comes before it.
-- **An alias beside its type.** A file imports two modules, one with `Lang` and one with `typealias Lang = M.Lang`. Runes leads to the alias. The compiler takes one of the two by the order of the imports and by `@testable`: the alias in all such uses of swift-docc, the type in a small program that imports the module of the type first.
+- **An alias beside its type, imported in an `#if`.** A file imports two modules, one with `Lang` and one with `typealias Lang = M.Lang`, and the compiler takes the one imported first. Runes counts the imports of every branch of an `#if`, so where the first stands in a branch the compiler turns down, the edge leads to the other of the two files.
 - **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.
 - **The parameters of a library's type** come from a list: those of the standard library and of SwiftUI (`Element`, `Key`, `Value`, `Wrapped`, `Content`, `Body` and others). In an extension of another library's type, a parameter called like a type of the repository gives a wrong edge. And a name of the list is `outside` in an extension of any type of a library: in `extension Int` a bare `Body` is the repository's, and gives no edge.
 - **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. A rule "nobody uses this" cannot stand on these edges.
@@ -218,7 +218,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 | links to folders | git lists the link and not what is behind it. swift-argument-parser shares one folder between two plugins this way |
 | precedence groups and operators | in 22 projects no operator names a group from another file, and an operator's function is picked by types |
 | names a macro adds, and `@dynamicMemberLookup` | the source does not hold them. They are `outside` |
-| resources (`Image("logo")`, `Bundle.module`), bridging headers, storyboards | rules of Xcode and not of the language. Runes knows no Objective-C and no asset catalogue |
+| resources (`Image("logo")`, `Bundle.module`), bridging headers, storyboards | rules of Xcode and not of the language. Runes knows no Objective-C and no asset catalogue. A class a header of the repository declares is `outside`, though its module gives an edge |
 | a name in a string: `NSClassFromString("App.Order")` | a string says nothing of what it is for |
 
 ## What a consumer does
