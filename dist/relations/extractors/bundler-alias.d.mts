@@ -26,6 +26,8 @@ export interface AliasEntry {
  * - a string: for Vite one starting with `/` from the project root, the configuration's directory (unless the file sets a `root`); for Babel one starting with `./` or `../` from module-resolver's working directory, which the reader takes to be the configuration's directory, where Babel runs; for all three a bare string is another request, as the bundler reads it. Vite and webpack resolve a relative string from the importing file, so it is not read.
  */
 export declare function readBundlerAliases(text: string, kind: BundlerKind, configDir: string): AliasEntry[][] | 'unknown';
+/** Whether a Vite configuration may set `root` or `publicDir`, which move what an address from `/` starts at: the word stands as a key, a shorthand or an assigned member, or the text cannot be read. */
+export declare function viteMovesRoot(text: string): boolean;
 /** What the aliases make of a bare specifier: the first entry that matches decides, an entry with an unreadable key matches anything, and undefined is no match. */
 export declare function applyBundlerAliases(spec: string, entries: AliasEntry[]): AliasAnswer | undefined;
 /** More alias lists than any configuration writes by hand: a file with more is not read, so a crafted one cannot make each import slow. */
