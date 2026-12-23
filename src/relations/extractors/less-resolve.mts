@@ -18,8 +18,8 @@ export type LessTool = 'less' | 'webpack' | 'vite';
 const STYLESHEETS = ['.css', '.scss', '.sass', '.less', '.styl', '.pcss', '.postcss', '.sss'];
 /** The fields that name the stylesheet of a folder, in order. */
 const FIELDS = ['less', 'style', 'main'];
-/** A place Less adds no ending to. */
-const HAS_ENDING = /\.[a-z]*$/;
+/** A place Less adds no ending to. It takes a `;` for the start of a query. */
+const HAS_ENDING = /\.[a-z]*$|;/;
 /** An address webpack reads as the name of a package alone, so as a folder: `~a`, `~a/`, `~@s/a`, `~a.less`. */
 const ALONE = /^~(?:@[^/]+\/)?[^/]+\/?$/;
 

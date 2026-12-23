@@ -52,6 +52,8 @@ const TABLE = [
   ['~#/a', ['a.less', '#/a.less'], '-', '-', '-'],
   ['.', ['index.less'], '-', 'index.less', '-'],
   ['a/..', ['index.less'], '-', 'index.less', '-'],
+  ['a;b', ['a;b.less'], '-', 'a;b.less', 'a;b.less'],
+  ['a;b', ['a;b', 'a;b.less'], 'a;b', 'a;b', 'a;b'],
   ['a.', ['a.', 'a..less'], 'a.', 'a.', 'a.'],
   ['a', ['a/index', 'a/index.css'], '-', '-', '-'],
   ['a', ['a/index', 'a/index.less'], '-', 'a/index.less', '-'],

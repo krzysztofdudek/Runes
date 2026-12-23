@@ -125,7 +125,7 @@ For `'less-import'` and `'less-inline'`.
 
 **Whose answer counts.** The tools are those whose configuration lies in the nearest folder at or above the file that has one: Vite, webpack or Angular. Next.js counts as webpack. Each looks in its own order below, and a tool that finds nothing contradicts nobody. Two different files are `ambiguous`. Without any configuration three readings are asked: Less alone, webpack and Vite.
 
-**The name Less gives a file.** Less adds `.less` to a name unless it ends in a dot and lower-case letters, or in a dot alone: `theme-3.3` gives `theme-3.3.less`, and `jquery.ui` stays `jquery.ui`. It looks at the address joined to the folder of the file, so `.` in a sheet of `src/` gives `src.less`. With `inline` it adds nothing. This name is `N` below, and `P` is the address joined to the folder of the file.
+**The name Less gives a file.** Less adds `.less` to a name unless it ends in a dot and lower-case letters or in a dot alone, or holds a `;`: `theme-3.3` gives `theme-3.3.less`, and `jquery.ui` stays `jquery.ui`. It looks at the address joined to the folder of the file, so `.` in a sheet of `src/` gives `src.less`. With `inline` it adds nothing. This name is `N` below, and `P` is the address joined to the folder of the file.
 
 | Step | Less alone | webpack (less-loader) | Angular | Vite |
 |---|---|---|---|---|
