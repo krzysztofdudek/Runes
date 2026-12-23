@@ -70,7 +70,7 @@ Less shares with CSS what an address in a string or a `url()` is, and with every
 
 | File in `src/relations/extractors/` | One responsibility |
 |---|---|
-| `css-less-shared.mts` | an address as CSS reads it, escapes included, from a text and with no node; and one answer from the readings of several tools (`agreed`). Both move here from `css-text.mts` and `css-resolve.mts` and stay as they are |
+| `css-less-shared.mts` | an address as CSS reads it, escapes included, from a text and the place where that text starts, with no node; and one answer from the readings of several tools (`agreed`). Both move here from `css-text.mts` and `css-resolve.mts` and stay as they are |
 | `less.mts` | the extractor; it only puts together the readers below |
 | `less-text.mts` | the address in a string or in a `url()` of a Less tree: where it starts, and whether a variable stands in it |
 | `less-loads.mts` | what Less itself opens: `@import`, `@plugin`, `data-uri()`, `image-size()` and its two neighbours; and which `@import` Less leaves in its output |
