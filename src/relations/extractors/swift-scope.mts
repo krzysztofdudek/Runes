@@ -29,7 +29,7 @@ export function walkFields<S>(root: Node, initial: S, visit: SwiftVisit<S>): voi
     for (;;) {
       const node = cursor.currentNode;
       nodes[depth] = node;
-      const below = visit(node, scopes[depth]!, depth === 0 ? null : cursor.currentFieldName, nodes[depth - 1]);
+      const below = visit(node, scopes[depth]!, cursor.currentFieldName, nodes[depth - 1]);
       if (below !== false && cursor.gotoFirstChild()) {
         scopes[++depth] = below;
         continue;

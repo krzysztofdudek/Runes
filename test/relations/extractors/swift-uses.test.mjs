@@ -375,6 +375,7 @@ test('what a pattern names and does not bind is a use after it', async () => {
     ['func f() { switch x { case let .a(Order: y):\n Order.y } }', 2],
     ['func f() { switch x { case let (y as (Order: Int, b: Int), z):\n Order.y } }', 2],
     ['func f() { if xs.allSatisfy({ if case .a(let Order) = $0 { true } else { false } }) {\n Order.y } }', 2],
+    ['func f() { if ({ if case .a(let Order) = x { true } else { false } })() {\n Order.y } }', 2],
     ['func f() { for case (Order, let x) in xs {\n Order.y } }', 2],
     ['func f() { switch x { case 1: let Order = 1; default:\n Order.y } }', 2],
     ['func f() { switch x { case 1: let Order = 1;\n Order.y; default: break } }', 0],
