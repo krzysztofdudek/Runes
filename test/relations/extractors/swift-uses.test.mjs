@@ -5,6 +5,7 @@ import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
 import { swiftExtractor } from '../../../dist/relations/extractors/swift.mjs';
 import { swiftUses } from '../../../dist/relations/extractors/swift-uses.mjs';
 import { lineReader } from '../../../dist/relations/extractors/lines.mjs';
+import { withinTreeSteps } from '../../helpers/work.mjs';
 
 const read = (code) => withParsedFile('A.swift', code, (tree) => swiftExtractor.uses(parsedFile('A.swift', code, tree, 'swift')));
 
@@ -71,6 +72,11 @@ let k = Order?.none
   ]);
 });
 
+test('a dotted name behind Self in a pattern, a key path and a longer type; a place in a tuple ends a name', async () => {
+  assert.deepEqual(await uses('struct S { func f(x: Self.Row.Deep) { switch x { case Self.a(let b): break; case Kit::Part.c: break }; _ = \\Self.total; _ = \\Self.Row.y } }\n'), ['1 type Self.Row in S', '1 type Self.Row.Deep in S', '1 value Self.a in S', '1 value Kit::Part in S', '1 value Kit::Part.c in S', '1 value Self.total in S', '1 value Self.Row in S', '1 value Self.Row.y in S']);
+  assert.deepEqual(await uses('let a = Order.Pair.0.Deep\nlet b = \\Order.[0].Deep\n'), ['1 value Order', '1 value Order.Pair', '2 value Order']);
+});
+
 test('Self.x is read as a use, in an expression and in the place of a type, Self and self are not', async () => {
   assert.deepEqual(await uses(`struct S {
   func f() {
@@ -104,15 +110,30 @@ macro m() = #externalMacro(module: "Mod", type: "Impl")
   ]);
 });
 
+test('a macro with a module selector is asked in that module, an external one only by two plain strings', async () => {
+  assert.deepEqual(await uses('let a = #Kit::stringify(1) + #Kit::`default`()\n'), ['1 macro Kit::stringify', '1 macro Kit::default']);
+  assert.deepEqual(await uses(`macro a() = #externalMacro(module: "Mod", type: name)
+macro b() = #externalMacro(module: "M\\(1)", type: "T")
+macro c() = #externalMacro(module: "", type: "T")
+macro d() = #externalMacro(type: "T", module: "Mod")
+macro e() = #externalMacro("Mod", "T")
+macro f() = #externalMacro(module: "Mod", type: "\\(name)")
+`), ['4 declaration Mod.T']);
+});
+
 test('the environment of SwiftUI by its key path', async () => {
   assert.deepEqual(await uses(`@Environment(\\.act) var a
 @SwiftUI.Environment(\\.other.deep) var b
 func f() { view.environment(\\.act, 1).transformEnvironment(\\.more) { v in } }
 func g() { view.padding(\\.nothing); environment(\\.bare, 1) }
 @Environment(Model.self) var m
+@Environment(\\EnvironmentValues.act) var n
+@Query(\\.act) var q
+func h() { view.environment(\\.self, 1).environment(act).environment(\\.[0], 1) }
 `), [
     '1 attribute Environment', '1 environment act', '2 attribute SwiftUI', '2 attribute SwiftUI.Environment', '2 environment other',
     '3 environment more', '3 environment act', '5 attribute Environment', '5 value Model', '5 value Model.self',
+    '6 attribute Environment', '6 value EnvironmentValues', '6 value EnvironmentValues.act', '7 attribute Query',
   ]);
 });
 
@@ -127,10 +148,43 @@ extension API.V2 {
   struct Req { let a: Arg }
 }
 @Wrap struct Top: Base { let v: Member }
+@Wrap extension Top { @Wrap var w: Int; @Wrap struct Low: Base { @Wrap var x: Int } }
 `), [
     '2 type Place in Card+Found', '4 type Cell in Card+local 4+Row', '7 extended API', '7 extended API.V2',
     '8 type Arg in extension API.V2+Req', '10 attribute Wrap', '10 type Base', '10 type Member in Top',
+    '11 attribute Wrap', '11 extended Top', '11 attribute Wrap in extension Top', '11 type Int in extension Top', '11 type Base in extension Top', '11 attribute Wrap in extension Top+Low', '11 type Int in extension Top+Low',
   ]);
+});
+
+// Read off the compiler: `class G<T> where T: Base { class Base {} }` takes the `Base` of another file, the same in an extension or a protocol its own.
+test('the type parameters and the where clause of a type stand outside it, those of a protocol, an extension and a function inside', async () => {
+  assert.deepEqual(await uses(`struct Box<T: P>: Q where T: R {
+  struct In<U: P2> where U: R2 {}
+  func f<V: P3>() where V: R3 {}
+  init<V: P4>(x: V) where V: R4 {}
+}
+protocol Walker: Visitor where Result == None {
+  associatedtype Row: Held = Kind where Row: Kept
+}
+extension Box: Q2 where T: R5 {}
+`), [
+    '1 type P', '1 type Q', '1 type R', '2 type P2 in Box', '2 type R2 in Box', '3 type P3 in Box', '3 type R3 in Box', '4 type P4 in Box', '4 type R4 in Box',
+    '6 type Visitor', '6 type Result in Walker', '6 type None in Walker', '7 type Held in Walker', '7 type Kind in Walker', '7 type Row in Walker', '7 type Kept in Walker',
+    '9 extended Box', '9 type Q2', '9 type T in extension Box', '9 type R5 in extension Box',
+  ]);
+});
+
+test('the projected value of a property wrapper is asked by the name of its property, and a member with a small letter ends the chain, in a key path too', async () => {
+  assert.deepEqual(await uses('struct S { func f() { _ = Self.$total.count } }\nlet a = Order.$total.count\nlet b = Order.$Loud.Deep\nlet c = \\Order.$total.count\nlet d = \\Order.shared.Deep\n'), [
+    '1 value Self.total in S', '2 value Order', '2 value Order.total', '3 value Order', '3 value Order.Loud', '4 value Order', '4 value Order.total', '5 value Order', '5 value Order.shared',
+  ]);
+});
+
+test('what kind of a use each is', async () => {
+  const kinds = async (code) => (await read(code)).map(({ kind, candidates: [{ specifier }] }) => `${kind} ${specifier}`);
+  assert.deepEqual(await kinds('import A\nimport struct B.C\nclass D: E, F.G {}\nlet h: H<I>\nextension J: K {}\n@L var l = 1\n'), ['import A', 'import B.C', 'extends E', 'extends F', 'type-ref F.G', 'type-ref H', 'type-ref I', 'type-ref J', 'extends K', 'type-ref L']);
+  assert.deepEqual(await kinds('let a = A()\nlet b = B.c()\nlet d = D.self\nlet e = M::E()\nlet f = f(F)\nlet g = g(M::G)\nlet h = M::H.i()\nlet j = J<K>()\nlet l = l(L<K>.m)\n'), ['construct A', 'type-ref B', 'type-ref B.c', 'type-ref D', 'type-ref D.self', 'construct M::E', 'type-ref F', 'type-ref M::G', 'type-ref M::H', 'type-ref M::H.i', 'construct J', 'type-ref K', 'type-ref L', 'type-ref L.m', 'type-ref K']);
+  assert.deepEqual(await kinds('#a()\nmacro b() = #externalMacro(module: "M", type: "T")\nView().environment(\\.act, 1)\n'), ['call a', 'call M.T', 'type-ref act', 'construct View']);
 });
 
 test('the line is the line the name starts on', async () => {
@@ -150,6 +204,7 @@ let e = \\.name
 let f = os.Logger.shared
 struct S { var total = 0; func f() { _ = self.total; _ = total; _ = super.thing } }
 `), ['3 type Int']);
+  assert.deepEqual(await uses('infix operator +++: Order\nprecedencegroup Order { higherThan: Part }\nlet t: (_ Order: Int) -> (Part: Int, b: Int)\n'), ['3 type Int']);
 });
 
 test('conditions of #if, availability and the arguments of the language\'s own attributes: no use', async () => {
@@ -167,6 +222,7 @@ test('the condition of #if among the cases of a switch and after a value: no use
   assert.deepEqual(await uses('func f() { switch x {\n#if canImport(Security)\ncase A.b: break\n#elseif Swift\ncase C.d: break\n#endif\ndefault: break } }\n'), ['3 value A', '3 value A.b', '5 value C', '5 value C.d']);
   assert.deepEqual(await uses('let v = view\n#if canImport(UIKit)\n  .a(B.c)\n#endif\n'), ['3 value B', '3 value B.c']);
   assert.deepEqual(await uses('func f() { switch x {\n#if false\ncase A.b: break\n#else\ncase C.d: break\n#endif\ndefault: break } }\n'), ['5 value C', '5 value C.d']);
+  assert.deepEqual(await uses('func f() { switch x {\n#if DEBUG\ncase A.b: break\n#elseif false\ncase C.d: break\n#elseif LINUX\ncase E.f: break\n#endif\ndefault: break } }\n'), ['3 value A', '3 value A.b', '7 value E', '7 value E.f']);
   assert.deepEqual(await uses('let v = view\n#if false\n  .a(B.c)\n#else\n  .a(D.e)\n#endif\n'), ['5 value D', '5 value D.e']);
 });
 
@@ -201,7 +257,7 @@ enum E<Y> { case a(Y) }
 extension Box where Y: Z {}
 let out: T
 `), [
-    '1 type P in Box', '1 type Q in Box', '3 type R in Box', '6 type Int', '6 type InlineArray', '8 type Set', '10 extended Box', '10 type Y in extension Box', '10 type Z in extension Box', '11 type T',
+    '1 type P', '1 type Q', '3 type R in Box', '6 type Int', '6 type InlineArray', '8 type Set', '10 extended Box', '10 type Y in extension Box', '10 type Z in extension Box', '11 type T',
   ]);
 });
 
@@ -231,6 +287,7 @@ const EVERY_BINDING = [
   ['a captured name', 'let c = { [Order = make(), weak Part] in Order.x + Part.y }'],
   ['a constant and a variable', 'func f() { let Order = 1; var (Part, x) = (2, 3); _ = Order + Part }'],
   ['if let', 'func f() { if let Order = x { _ = Order.y } }'],
+  ['if let in a value', 'let v = if let Order = x { Order.y } else { 0 }'],
   ['if let short', 'func f() { if let Order { _ = Order.y } }'],
   ['while let', 'func f() { while let Order = x { _ = Order.y } }'],
   ['guard let', 'func f() { guard let Order = x else { return }; _ = Order.y }'],
@@ -246,18 +303,30 @@ const EVERY_BINDING = [
   ['catch with a pattern', 'func f() { do {} catch E.bad(let Order) { _ = Order.y } }'],
   ['a setter', 'struct S { var v: Int { get { 0 } set(Order) { _ = Order.y } } }'],
   ['an observer', 'struct S { var v = 0 { didSet(Order) { _ = Order.y } } }'],
+  ['the names of a property wrapper on a parameter', 'func f(@Kept Order: Int, @Kept of Part: Int) { _ = _Order.y + _Part.y + $Order.y }', /^_?(Order|Part)/],
+  ['the names of a property wrapper on a closure parameter', 'let c = { (@Kept Order: Int) in _Order.y }', /^_?Order/],
+  ['a projected value as a closure parameter', 'let c = { $Order in Order.y + _Order.y + $Order.y }', /^_?Order/],
+  ['a projected value as a closure parameter in brackets', 'let c = { ($Order: Kept<Int>) in Order.y + _Order.y }', /^_?Order/],
+  ['the names of a property wrapper on a variable', 'func f() { @Kept var Order = 1; _ = _Order.y }', /^_?Order/],
+  ['the storage of a wrapped property', 'struct S { @Kept var Order = 1; func f() { _ = _Order.y } }', /^_Order/],
+  ['a parameter of a macro, in its definition', 'macro a(_ Order: Int, of Part: Int) -> Int = #b(Order, Part.y)'],
+  ['a constant in one branch of #if', 'func f() {\n#if DEBUG\n  let Order = 1\n#else\n  let Order = 2\n#endif\n  _ = Order.y\n}'],
+  ['a constant read by an error', 'func f() { let Order = 1; let x: @ = Order.y; _ = Order.y }'],
+  ['the outer of two bindings, after the inner one', 'func f(Order: Int) { if let Order = x { _ = Order.y }; run { Order in _ = Order.y }; _ = Order.y }'],
+  ['a member of a type in a function', 'func f(Part: Int) { struct S { let Order = 1 }; _ = Part.y }', /^Part/],
   ['a function in a function', 'func f() { func Order() {}; Order() }'],
   ['a binding used in a closure inside', 'func f(Order: Int) { run { _ = Order.y } }'],
 ];
 
 test('a name the file binds itself is no use', async () => {
-  for (const [how, code] of EVERY_BINDING) {
+  for (const [how, code, own = /^(Order|Part)\b/] of EVERY_BINDING) {
     const used = await values(code);
-    assert.deepEqual(used.filter((n) => /^(Order|Part)\b/.test(n)), [], `${how}: ${code}`);
+    assert.deepEqual(used.filter((n) => own.test(n)), [], `${how}: ${code}`);
   }
 });
 
 test('a name a pattern binds is no use, at the top of a file too', async () => {
+  assert.deepEqual(await uses('if let (Order, Part) = x {}\nfor case (Order, let Part) in xs {}\n'), ['2 value Order']);
   assert.deepEqual(await uses('let (Order, Part) = (1, 2)\nfor (Order, Part) in xs {}\nif let Order = x {}\n'), []);
 });
 
@@ -275,9 +344,59 @@ test('outside the span of a binding the name is a use again', async () => {
     'func f(x: Order) {}\nfunc g(Order: Int = 0, b: Int = Order.zero) {}',
     'struct S { let Order = 1 }\nfunc g() { _ = Order.y }',
     'let Order = 1\nfunc g() { _ = Order.y }',
+    'func f() { if case .a(Order) = x { } }',
+    'func f() { if case .a(Order.b, let y) = x { _ = Order.y } }',
+    'func f() { switch x { case (Order, let y): break } }',
+    'func f() { switch x { case let .a(Order: y): _ = Order.y } }',
+    'func f() { switch x { case let (.Order(y), z): _ = Order.y } }',
+    'func f() { switch x { case let (y as (Order: Int, b: Int), z): _ = Order.y } }',
+    'func f() { run { let Order = 1 }; _ = Order.y }',
+    'func f() { struct S { let Order = 1 }; _ = Order.y }',
+    'func f() { if xs.allSatisfy({ if case .a(let Order) = $0 { true } else { false } }) { _ = Order.y } }',
+    'let c = { (x: Int) -> Order in Order() }',
+    'func f() { for x in xs { Order() } }',
+    'func f() { for x in Order { } }',
+    'func f(Order: Int) { _ = Kit::Order.y }',
+    'func f(Order: Int) { switch x { case Kit::Order.a: break } }',
+    'func f(_Order: Int) { let Order = 1 }\nfunc g() { @Kept var Part = 1; _ = Order.y }',
     'func f() { do { let Order = 1 }; _ = Order.y }',
   ];
-  for (const code of still) assert.ok((await values(code)).some((n) => n.startsWith('Order')), code);
+  for (const code of still) assert.ok((await values(code)).some((n) => /^(Kit::)?Order/.test(n)), code);
+});
+
+test('what a pattern names and does not bind is a use after it', async () => {
+  const after = async (code) => (await uses(code)).filter((u) => u.startsWith('2 value')).length;
+  for (const [code, found] of [
+    ['func f() { if case .a(Order) = x {\n Order.y } }', 2],
+    ['func f() { if case .a(let Order) = x {\n Order.y } }', 0],
+    ['func f() { if case let .a(Order.b) = x {\n Order.y } }', 2],
+    ['func f() { switch x { case .a(Order.b, let y):\n Order.y } }', 2],
+    ['func f() { switch x { case let .a(Order: y):\n Order.y } }', 2],
+    ['func f() { switch x { case let (y as (Order: Int, b: Int), z):\n Order.y } }', 2],
+    ['func f() { if xs.allSatisfy({ if case .a(let Order) = $0 { true } else { false } }) {\n Order.y } }', 2],
+    ['func f() { for case (Order, let x) in xs {\n Order.y } }', 2],
+    ['func f() { switch x { case 1: let Order = 1; default:\n Order.y } }', 2],
+    ['func f() { switch x { case 1: let Order = 1;\n Order.y; default: break } }', 0],
+  ]) assert.equal(await after(code), found, code);
+});
+
+test('a name in a pattern, a condition, a captured value and a key path is read once and as an expression', async () => {
+  for (const [code, found] of [
+    ['func f() { switch x { case Outer.Part.list(let n): break } }', ['1 value Outer', '1 value Outer.Part', '1 value Outer.Part.list']],
+    ['func f() { switch x { case Order: break } }', ['1 value Order']],
+    ['func f() { for x in xs where Order.ok(x) {} }', ['1 value Order', '1 value Order.ok']],
+    ['let c = { [x = Order] in x }', ['1 value Order']],
+    ['let k = \\Outer.Inner.x', ['1 value Outer', '1 value Outer.Inner', '1 value Outer.Inner.x']],
+    ['let k = \\[Order].count', ['1 type Order']],
+    ['func f() { enum Order { case a }; switch x { case Order.a: break }; _ = \\Order.id }', []],
+    ['func f<Order>() { struct S<Order> {}; _ = Order.self }', []],
+    ['func f() { func g<Order>() {}; do { func h<Order>() {} }; _ = Order.self }', ['1 value Order', '1 value Order.self']],
+    ['struct Box<T> { let a: Kit::T }', ['1 type Kit::T in Box']],
+  ]) assert.deepEqual(await uses(code), found, code);
+});
+
+test('a name of a property wrapper is hidden only where there is one', async () => {
+  for (const code of ['func f(Order: Int) { _ = _Order.y }', 'func f() { var Order = 1; _ = _Order.y }', 'let c = { Order in _Order.y }']) assert.deepEqual(await values(code), ['_Order', '_Order.y'], code);
 });
 
 test('a value hides nothing in the place of a type', async () => {
@@ -320,4 +439,25 @@ test('a chain of 10000 calls and one of 10000 members give a bounded number of u
   assert.equal(whole.found.length, 2);
   const members = await counted(`let a = A${'.B'.repeat(10000)}\nlet b: C${'.D'.repeat(10000)}\n`);
   assert.equal(members.found.length, 64);
+});
+
+test('5000 cases in one #if are read in proportion to their number', async () => {
+  const work = (n) => {
+    const code = `func f() { switch x {\n#if DEBUG\n${'case A.b: C.d\n'.repeat(n)}#endif\n} }\n`;
+    return withParsedFile('A.swift', code, (tree) => withinTreeSteps(tree.rootNode, 200 * n, () => swiftUses(tree.rootNode, lineReader(code))).steps);
+  };
+  assert.ok(await work(5000) < 2.2 * await work(2500));
+});
+
+test('20000 constants of one function are read in proportion to their number, the accessors of the tree counted too', async () => {
+  const locals = (n) => `func f() {\n${Array.from({ length: n }, (_, i) => `let A${i} = B(A${i - 1}, x: C.d)\n`).join('')}}\n`;
+  const work = (n) => withParsedFile('A.swift', locals(n), (tree) => {
+    let own = 0;
+    const { value, steps } = withinTreeSteps(tree.rootNode, 100 * n, () => swiftUses(tree.rootNode, lineReader(locals(n)), () => (own += 1)));
+    return { found: value.length, own, steps };
+  });
+  const half = await work(10000);
+  const whole = await work(20000);
+  assert.ok(whole.own < 2.2 * half.own && whole.steps < 2.2 * half.steps, `${JSON.stringify(half)} then ${JSON.stringify(whole)}`);
+  assert.equal(whole.found, 3 * 20000 + 1);
 });

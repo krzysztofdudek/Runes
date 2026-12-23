@@ -13,9 +13,8 @@ function readers(node: Node): Node | undefined {
     if (name === null || swiftTypePath(name)?.names.at(-1)?.name !== 'Environment') return undefined;
     return node.namedChildren.find((child) => child?.type === 'attribute_arguments') ?? undefined;
   }
-  if (node.type !== 'call_expression') return undefined;
-  const called = node.childForFieldName('function');
-  if (called?.type !== 'member_expression' || !METHODS.has(called.childForFieldName('member')?.text ?? '')) return undefined;
+  const method = node.childForFieldName('function')?.childForFieldName('member');
+  if (!method || !METHODS.has(method.text)) return undefined;
   return node.childForFieldName('arguments') ?? undefined;
 }
 

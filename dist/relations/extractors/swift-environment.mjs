@@ -9,10 +9,8 @@ function readers(node) {
             return undefined;
         return node.namedChildren.find((child) => child?.type === 'attribute_arguments') ?? undefined;
     }
-    if (node.type !== 'call_expression')
-        return undefined;
-    const called = node.childForFieldName('function');
-    if (called?.type !== 'member_expression' || !METHODS.has(called.childForFieldName('member')?.text ?? ''))
+    const method = node.childForFieldName('function')?.childForFieldName('member');
+    if (!method || !METHODS.has(method.text))
         return undefined;
     return node.childForFieldName('arguments') ?? undefined;
 }

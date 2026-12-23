@@ -15,14 +15,15 @@ export function swiftMacroUse(node: Node): SwiftFound | undefined {
   const name = node.childForFieldName('name');
   if (name === null || name.text === '') return undefined;
   const written = swiftName(name);
-  if (written !== 'externalMacro') return { form: 'swift-macro', written: swiftWritten([written]), node: name };
+  const module = node.namedChildren.find((child) => child?.type === 'module_selector')?.childForFieldName('name');
+  if (written !== 'externalMacro') return { form: 'swift-macro', written: swiftWritten([written], module ? swiftName(module) : undefined), node: name };
   const list = node.namedChildren.find((child) => child?.type === 'argument_clause');
   const read = new Map<string, Node | null>();
   for (const argument of list?.namedChildren ?? []) {
     const label = argument?.childForFieldName('label');
     if (label) read.set(label.text, argument!.childForFieldName('value'));
   }
-  const module = plain(read.get('module'));
+  const from = plain(read.get('module'));
   const type = plain(read.get('type'));
-  return module && type ? { form: 'swift-declaration', written: swiftWritten([module, type]), node: read.get('type')! } : undefined;
+  return from && type ? { form: 'swift-declaration', written: swiftWritten([from, type]), node: read.get('type')! } : undefined;
 }

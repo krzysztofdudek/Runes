@@ -110,17 +110,23 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 |---|---|---|
 | a type in the place of a type: `let o: Order`, `[Order]`, `any P`, `some P`, `class A: B`, `where T: P`, `as? Order`, `is Order`, `throws(E)`, a type argument, that of an extended type too (`extension [Order]`) | `'swift-type'` | the file of the type |
 | a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `\Order.id`, `#selector(Order.f)` | `'swift-value'` | the file of the type |
-| each further name of a dotted one: `Outer.Inner`, `Order.empty` | as the first | the file that declares it: another extension of the type may. A member no file declares is `Order`'s own |
+| each further name of a dotted one: `Outer.Inner`, `Order.empty` | as the first | the file that declares it: another extension of the type may. A member no file declares is `Order`'s own. `Order.$total`, the projected value of a property wrapper, is asked as `Order.total` |
 | `Self.x`: `Self.empty`, `Self.Row()`, in the place of a type too | as the first | the file that declares `x`, read as if the name of the type around stood there. `Self` alone gives nothing: in an extension the line of the extension leads to the type already |
 | `extension Order` | `'swift-extended'` | the file of the type |
 | `@Kept`, `@Rows`, `@Disk`, `@Kit.Kept`, `@AddInit` | `'swift-attribute'` | the file of the type, else of the macro |
-| `#stringify(…)` | `'swift-macro'` | the file of the macro |
+| `#stringify(…)`, `#Kit::stringify(…)` | `'swift-macro'` | the file of the macro |
 | `#externalMacro(module: "M", type: "T")` | `'swift-declaration'`, written `M.T` | the file of `T` in the module `M` |
 | `import M`, with any attributes and access | `'swift-module'` | the module, when one owner holds all its files. Else `ambiguous`, with the files |
 | `import struct M.T`, any kind, `M.T` or `M::T` | `'swift-declaration'` | the file of the declaration |
 | `@Environment(\.act)`, `.environment(\.act, …)`, `.transformEnvironment(\.act)` | `'swift-environment'` | the file that adds `act` to `EnvironmentValues` |
 
 `M::T` is a dotted name whose first part can only be a module.
+
+**Where a dotted name ends.** Its first 32 names are uses. In an expression it ends after the first member with a small letter, because what follows is a member of a value: `Order.shared.count` gives `Order` and `Order.shared`. `[Order].Row` in the place of a type gives `Swift.Array.Row` and `Order`. `import os.log` gives the module `os`. `@Environment(\EnvironmentValues.act)`, with the type written out, gives the dotted name and no `'swift-environment'`.
+
+**The `kind` of a use** is `import` for every import, `extends` for a type in the list after a colon, `construct` for `Order()`, `call` for a macro and `#externalMacro`, and `type-ref` for the rest and for each further name.
+
+**`within`** holds the types around the use. An attribute of a type or an extension, the extended type and the list after a colon stand outside what they belong to. So do the type parameters and the `where` of a `struct`, `class`, `enum` or `actor`: in `class G<T> where T: Base { class Base {} }` the compiler takes the `Base` around. The `where` of a protocol or an extension stands inside.
 
 **A `let` or a `var` an extension adds to a type of a library** counts as well: `Color.ink` leads to the file with `extension Color { static let ink }`. The type itself is `outside`. A function an extension adds does not count: the library may have one of that name, and the compiler picks by the types of the arguments. In swift-nio 12 of 17 such edges were wrong, all for `FileDescriptor.open`.
 
@@ -135,13 +141,15 @@ The body and the arguments of a macro are ordinary code: `#Preview { OrderView()
 - the arguments of the language's own attributes, those whose name starts with a small letter: `@_spi(X)`, `@available(macOS 14, *)`, `@objc(Name)`;
 - labels: `f(Order: 1)`, `(Order: 1)`, `case .a(Order: let x)`;
 - names in comments, strings and regular expressions. `\(…)` in a string is code;
-- a name the file itself binds there: a type parameter, a parameter, a variable, a type declared in the function. In the place of a type only the first and the last hide a type.
+- a name the file itself binds there: a type parameter, a parameter, a variable, a type declared in the function. In the place of a type only the first and the last hide a type. A property wrapper on `x` binds its storage `_x` too, and a parameter of a closure written `$x` binds `x` and `_x`.
+
+What is declared in a function holds in its whole block. For a type and a function that is the rule of the language. For a constant and a variable it costs a use: before its declaration and in its own value, as in `let Order = Order.load()`, the compiler takes the `Order` of another file, and Runes gives nothing.
 
 ## Which file a name leads to
 
 For a name `N` in a file `F` of the module `M`. The first step that answers ends the search.
 
-1. **The enclosing types, from the inside.** For each: a type parameter called `N`, of the type or of the extended type; then `N` in the type, in any of its extensions, in its superclasses and, inside a protocol or in an expression, in the protocols it adopts, each through its aliases and through every part of `A & B`. An `extension A.B` opens `B` and not `A`. The list after the colon does not see the type's own members, and does see those of an extension around it.
+1. **The enclosing types, from the inside.** For each: a type parameter called `N`, of the type or of the extended type; then `N` in the type, in any of its extensions, in its superclasses and, inside a protocol or in an expression, in the protocols it adopts, each through its aliases and through every part of `A & B`. An `extension A.B` opens `B` and not `A`. The list after the colon does not see the type's own members, and does see those of an extension around it. The type parameters and the `where` of a type that is no protocol are read the same way.
    - A supertype from outside may hold an `N` nobody can see. The search goes on outward and binds what it finds.
    - An extension of a type inside another type also sees the type parameters of the outer one: in `extension Box.Inner` those of `Box`.
    - `extension [Order]`, `[K: V]` and `Order?` extend `Swift.Array`, `Swift.Dictionary` and `Swift.Optional`. For a type of a library the name with the module and the name alone are one type, unless the repository declares a type of that name the file sees.
@@ -175,6 +183,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 - What it declares at its top before the first error stands. A declaration with an error before its name is only possible, wherever it is: the error may have given it the name of another.
 - What it declares at its top after it, and each name that follows `struct`, `class`, `enum`, `actor`, `protocol` or `typealias` in the text of an error, is only possible. A search that meets such a name stops, `unfollowed`.
 - A type with an error in its body may hold more members than it shows, so the names in its text count as possible members.
+- Its uses are read wherever the tree shows no error. After a `"""` nobody closed, text of the string may read as code.
 
 ## Known limits
 

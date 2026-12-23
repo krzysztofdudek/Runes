@@ -12,8 +12,9 @@ export function swiftMacroUse(node) {
     if (name === null || name.text === '')
         return undefined;
     const written = swiftName(name);
+    const module = node.namedChildren.find((child) => child?.type === 'module_selector')?.childForFieldName('name');
     if (written !== 'externalMacro')
-        return { form: 'swift-macro', written: swiftWritten([written]), node: name };
+        return { form: 'swift-macro', written: swiftWritten([written], module ? swiftName(module) : undefined), node: name };
     const list = node.namedChildren.find((child) => child?.type === 'argument_clause');
     const read = new Map();
     for (const argument of list?.namedChildren ?? []) {
@@ -21,7 +22,7 @@ export function swiftMacroUse(node) {
         if (label)
             read.set(label.text, argument.childForFieldName('value'));
     }
-    const module = plain(read.get('module'));
+    const from = plain(read.get('module'));
     const type = plain(read.get('type'));
-    return module && type ? { form: 'swift-declaration', written: swiftWritten([module, type]), node: read.get('type') } : undefined;
+    return from && type ? { form: 'swift-declaration', written: swiftWritten([from, type]), node: read.get('type') } : undefined;
 }

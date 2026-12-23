@@ -1,5 +1,5 @@
 import { walkScoped } from './scope-walk.mjs';
-import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftEnter, swiftName, swiftTypeParameters } from './swift-syntax.mjs';
+import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAttributes, swiftEnter, swiftName, swiftTypeParameters } from './swift-syntax.mjs';
 /** Visits `root` and every node below it in document order, without recursion. The visitor gives the scope of the node's children, or `false` to pass them over. */
 export function walkFields(root, initial, visit) {
     const cursor = root.walk();
@@ -27,6 +27,8 @@ export function walkFields(root, initial, visit) {
         cursor.delete();
     }
 }
+/** `for case …`: its pattern is that of a `case`, where only a name under `let` or `var` is bound. */
+export const swiftForCase = (node) => node.children.some((child) => child?.type === 'case');
 /** The names a pattern binds. With `all` false only those under a `let` or a `var`: the other names of a `case` pattern are values it is matched against. */
 function bound(pattern, all) {
     const out = [];
@@ -36,27 +38,32 @@ function bound(pattern, all) {
                 out.push(swiftName(node));
             return false;
         }
-        if (node.type === 'type_identifier' || node.type === 'qualified_type' || node.type === 'type_annotation')
+        // `x as (Order: Int)`: the label of a type binds nothing.
+        if (node.type.endsWith('_type'))
             return false;
         return node.type === 'value_binding_pattern' ? 'bound' : state;
     });
     return out;
 }
-/** Name → the spans it holds in, merged and in order once asked for. */
+/** The names a parameter binds. A property wrapper on it adds its storage, `_x`, and a parameter of a closure written `$x` binds `x` and `_x`. */
+function parameterNames(parameter) {
+    const node = parameter.type === 'identifier' ? parameter : parameter.childForFieldName('local_name') ?? parameter.childForFieldName('name');
+    if (node === null)
+        return [];
+    const name = swiftName(node);
+    const bare = name.replace(/^\$/, '');
+    return bare !== name || swiftAttributes(parameter).length > 0 ? [bare, `_${bare}`] : [bare];
+}
+/** Name → the spans it holds in. They are put in order and merged once, by `settle`, before the first question. */
 class Spans {
     spans = new Map();
-    merged = false;
     add(name, from, to) {
-        if (name === '' || to <= from)
-            return;
         let list = this.spans.get(name);
         if (list === undefined)
             this.spans.set(name, (list = []));
         list.push([from, to]);
     }
     has(name, at) {
-        if (!this.merged)
-            this.merge();
         const list = this.spans.get(name);
         if (list === undefined)
             return false;
@@ -74,24 +81,20 @@ class Spans {
         }
         return false;
     }
-    merge() {
-        this.merged = true;
+    settle() {
         for (const [name, list] of this.spans) {
-            list.sort((a, b) => a[0] - b[0]);
+            // A span lies in another or apart from it, so one that starts in the last one adds nothing.
+            list.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
             const out = [];
-            for (const [from, to] of list) {
-                const last = out[out.length - 1];
-                if (last !== undefined && from <= last[1])
-                    out[out.length - 1] = [last[0], Math.max(last[1], to)];
-                else
-                    out.push([from, to]);
-            }
+            for (const span of list)
+                if (out.length === 0 || span[0] >= out[out.length - 1][1])
+                    out.push(span);
             this.spans.set(name, out);
         }
     }
 }
-/** The body of a statement or a declaration that has one. */
-const bodyOf = (node) => node.childForFieldName('consequence') ?? node.childForFieldName('body') ?? node.namedChildren.find((child) => child?.type === 'code_block') ?? null;
+/** Where the names a statement or a declaration binds hold: the body, of an `if` its first one, of a macro its definition. */
+const bodyOf = (node) => node.childForFieldName('consequence') ?? node.childForFieldName('body') ?? node.childForFieldName('definition');
 const BLOCKS = new Set(['code_block', 'closure_expression', 'switch_case']);
 export function swiftBindings(root, lineOf, count = () => { }) {
     const types = new Spans();
@@ -119,10 +122,8 @@ export function swiftBindings(root, lineOf, count = () => { }) {
         }
     };
     const bind = (node, scope) => {
-        for (const name of swiftTypeParameters(node)) {
+        for (const name of swiftTypeParameters(node))
             types.add(name, node.startIndex, node.endIndex);
-            values.add(name, node.startIndex, node.endIndex);
-        }
         const type = node.type;
         if (type === 'if_statement' || type === 'if_expression' || type === 'while_statement') {
             const body = bodyOf(node);
@@ -137,7 +138,7 @@ export function swiftBindings(root, lineOf, count = () => { }) {
             const pattern = node.namedChildren.find((child) => child !== null && (child.type === 'identifier' || child.type.endsWith('pattern')));
             if (body && pattern) {
                 const where = node.childForFieldName('condition');
-                const names = bound(pattern, true);
+                const names = bound(pattern, !swiftForCase(node));
                 each(names, body.startIndex, body.endIndex);
                 if (where)
                     each(names, where.startIndex, where.endIndex);
@@ -145,9 +146,7 @@ export function swiftBindings(root, lineOf, count = () => { }) {
         }
         else if (type === 'switch_case' || type === 'catch_clause') {
             for (const item of node.namedChildren) {
-                if (item?.type !== 'case_item')
-                    continue;
-                const pattern = item.childForFieldName('pattern');
+                const pattern = item?.childForFieldName('pattern');
                 if (pattern)
                     each(bound(pattern, false), pattern.endIndex, node.endIndex);
             }
@@ -158,14 +157,12 @@ export function swiftBindings(root, lineOf, count = () => { }) {
                 closureNames(signature, node.endIndex);
         }
         else if (type === 'function_declaration' || type === 'initializer_declaration' || type === 'subscript_declaration' || type === 'macro_declaration') {
-            const body = node.childForFieldName('body');
-            const parameters = node.childForFieldName('parameters') ?? node.namedChildren.find((child) => child?.type === 'parameter_clause');
+            const body = bodyOf(node);
+            const parameters = node.childForFieldName('parameters');
             if (body && parameters) {
-                for (const parameter of parameters.namedChildren) {
-                    const name = parameter?.childForFieldName('local_name') ?? parameter?.childForFieldName('name');
-                    if (name)
-                        each([swiftName(name)], body.startIndex, body.endIndex);
-                }
+                for (const parameter of parameters.namedChildren)
+                    if (parameter)
+                        each(parameterNames(parameter), body.startIndex, body.endIndex);
             }
         }
         else if (type === 'accessor_declaration') {
@@ -173,42 +170,41 @@ export function swiftBindings(root, lineOf, count = () => { }) {
             if (name)
                 each([swiftName(name)], node.startIndex, node.endIndex);
         }
+        // The storage of a wrapped property, `_x`, is written by nobody: a member of a type has one too.
+        if (swiftAttributes(node).length > 0)
+            each(variableNames(node).map((name) => `_${name}`), scope.start, scope.end);
         if (scope.place.local)
             local(node, scope);
     };
+    const variableNames = (node) => node.namedChildren.flatMap((binding) => {
+        const pattern = binding?.childForFieldName('pattern');
+        return pattern ? bound(pattern, true) : [];
+    });
     const closureNames = (signature, to) => {
         const from = signature.endIndex;
         for (const child of signature.namedChildren) {
             if (child === null)
                 continue;
             if (child.type === 'identifier')
-                each([swiftName(child)], from, to);
+                each(parameterNames(child), from, to);
             else if (child.type === 'capture_list') {
                 for (const item of child.namedChildren) {
                     const name = item?.namedChild(0);
-                    if (name?.type === 'identifier')
+                    if (name)
                         each([swiftName(name)], from, to);
                 }
             }
             else if (child.type === 'closure_parameter_clause') {
-                for (const parameter of child.namedChildren) {
-                    const name = parameter?.childForFieldName('local_name') ?? parameter?.childForFieldName('name');
-                    if (name)
-                        each([swiftName(name)], from, to);
-                }
+                for (const parameter of child.namedChildren)
+                    if (parameter)
+                        each(parameterNames(parameter), from, to);
             }
         }
     };
     /** A declaration written in code: the block knows its name. */
     const local = (node, scope) => {
-        if (scope.end === Infinity)
-            return;
         if (node.type === 'constant_declaration' || node.type === 'variable_declaration') {
-            for (const binding of node.namedChildren) {
-                const pattern = binding?.type === 'pattern_binding' ? binding.childForFieldName('pattern') : null;
-                if (pattern)
-                    each(bound(pattern, true), scope.start, scope.end);
-            }
+            each(variableNames(node), scope.start, scope.end);
             return;
         }
         const isType = SWIFT_TYPE_KINDS.has(node.type) || node.type === 'typealias_declaration';
@@ -217,19 +213,17 @@ export function swiftBindings(root, lineOf, count = () => { }) {
         const name = node.childForFieldName('name');
         if (name === null)
             return;
-        if (isType)
-            types.add(swiftName(name), scope.start, scope.end);
-        values.add(swiftName(name), scope.start, scope.end);
+        (isType ? types : values).add(swiftName(name), scope.start, scope.end);
     };
     walkScoped(root, { place: SWIFT_TOP, start: 0, end: Infinity }, (node, scope) => {
         count();
-        if (node.type === 'ERROR')
-            return false;
         bind(node, scope);
         const place = swiftEnter(scope.place, node, lineOf) ?? scope.place;
         if (BLOCKS.has(node.type))
             return { place, start: node.startIndex, end: node.endIndex };
-        return place === scope.place ? undefined : { ...scope, place };
+        return { ...scope, place };
     });
+    types.settle();
+    values.settle();
     return { binds: (name, at, position) => types.has(name, at) || (position === 'value' && values.has(name, at)) };
 }
