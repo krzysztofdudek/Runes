@@ -2,7 +2,7 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
-## Unreleased
+## [1.3.2] - 2026-12-23
 
 ### Changed
 
@@ -10,8 +10,9 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ### Fixed
 
-- **A shell comment that starts with `<(` is no longer read as a command in a script with a parse error.** 1.3.1 reported a use for a line such as `# <(cat ./x.sh)`. The `rev` of the extractor is now 3.
+- **A file that breaks the parsing runtime now rejects with `ERUNTIMEABORTED`,** and so does every later call on that host, so you know to restart the process. About 2 100 comment lines after an unfinished expression in a PHP file do it. 1.3.1 rejected with the runtime's plain error, and later parses failed too or never returned. With slightly fewer lines, about 2 040, a parse can still loop without an end. [docs/api.md](docs/api.md), "A runtime damaged without an abort".
 - **A Swift constant written in capitals is no longer answered `unfollowed` in the file that declares it.** 1.3.1 did that for `UInt32(MAX_SIZE)` under `let MAX_SIZE = 4096`, and for a function or a member with a capital first letter. The answer is now the file itself.
+- **A shell comment such as `# <(cat ./x.sh)` is no longer read as a command in a script with a parse error.** A command inside the brackets that loads a file, as in `# <(. ./x.sh)`, still gives a use, as in 1.3.1. The `rev` of the extractor is now 3.
 
 ## [1.3.1] - 2026-12-23
 
