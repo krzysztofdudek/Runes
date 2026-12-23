@@ -443,19 +443,26 @@ function eventsOf(root, context) {
         }
         else if (type === 'declaration_command') {
             const parts = children(node);
-            const command = parts[0]?.node.text ?? '';
+            const command = nameOf(node)?.text ?? '';
+            for (const { node: one, field } of parts)
+                if (field === 'assignment')
+                    event(one.childForFieldName('name')?.text ?? '', one.startIndex);
             const flags = parts.flatMap((p) => (p.node.type === 'word' && p.node.text.startsWith('-') ? [p.node.text] : [])).join('');
             // In ksh a function written `f() { … }` has no names of its own.
             const shared = context.ksh && functions.at(-1)?.definition.firstChild?.type !== 'function';
             const local = (command === 'local' || command === 'declare' || command === 'typeset') && !flags.includes('g') && !shared;
             const shows = /[fFp]/.test(flags);
-            for (const { node: part } of parts.slice(1)) {
+            for (const { node: part, field } of parts) {
+                if (field !== 'argument')
+                    continue;
                 if (!shows && part.type !== 'variable_assignment' && COMPUTED.test(part.text.split('=')[0]))
                     any(part.startIndex, local && functions.length > 0);
                 const quoted = part.type === 'variable_assignment' ? null : ASSIGNMENT.exec(bare(part.text.slice(0, 256)));
                 if (quoted !== null) {
-                    if (local)
-                        functions.at(-1)?.locals.add(quoted[1]);
+                    if (local && functions.length > 0) {
+                        functions.at(-1).locals.add(quoted[1]);
+                        events.local.add(quoted[1]);
+                    }
                     event(quoted[1], part.startIndex);
                     continue;
                 }
@@ -865,7 +872,7 @@ export function walkShellScript(root, script, onCommand) {
         return value ?? NOTHING;
     };
     /** Whether the redirects send away what the command prints. */
-    const silenced = (redirects) => redirects.some((r) => r.type === 'file_redirect' && /^(?:1?>|&>)(?!&2?$)/.test(r.text) && !/^>&\s*[2-9]/.test(r.text));
+    const silenced = (redirects) => redirects.some((r) => r.type === 'file_redirect' && /^(?:1?>|&>)/.test(r.text) && !/^1?>&\s*1$/.test(r.text));
     const command = (node) => {
         const parts = children(node);
         const nameNode = nameOf(node);
@@ -972,12 +979,12 @@ export function walkShellScript(root, script, onCommand) {
         });
     };
     const declaration = (node) => {
-        const parts = children(node).slice(1);
-        const clears = /^(?:local|declare|typeset)$/.test(children(node)[0].node.text);
+        const parts = children(node).filter((p) => p.field !== 'name');
+        const clears = /^(?:local|declare|typeset)$/.test(nameOf(node)?.text ?? '');
         const effects = [];
         // The shell expands every word before the command gives the first name its value; ksh goes one by one.
         const after = (effect) => void (context.ksh ? effect() : effects.push(effect));
-        next(...parts.flatMap(({ node: part }) => [
+        next(...parts.flatMap(({ node: part, field }) => [
             () => next(...substitutionsIn([part]).map(visit)),
             () => {
                 const at = part.startIndex;
@@ -985,7 +992,7 @@ export function walkShellScript(root, script, onCommand) {
                     after(() => mark(ANY, at));
                 if (part.type === 'variable_assignment') {
                     const one = assigned(part);
-                    after(() => set(one.name, one.word.value, at));
+                    after(() => set(one.name, field === 'assignment' ? UNKNOWN : one.word.value, at));
                     return;
                 }
                 const quoted = ASSIGNMENT.exec(bare(part.text.slice(0, 256)));
@@ -999,9 +1006,7 @@ export function walkShellScript(root, script, onCommand) {
     const isSure = (node) => {
         const at = statement(node);
         if (at.type === 'declaration_command')
-            return children(at)[0].node.text === 'export';
-        if (at.type === 'variable_assignment' || at.type === 'variable_assignments')
-            return true;
+            return nameOf(at)?.text === 'export';
         if (at.type !== 'command')
             return false;
         const name = nameOf(at);
@@ -1126,9 +1131,8 @@ export function walkShellScript(root, script, onCommand) {
         const parts = children(node);
         const items = parts.filter((p) => p.node.type === 'case_item').map((p) => p.node);
         const item = (node) => within('branch', () => sequence(children(node).filter((p) => p.field !== 'pattern' && p.field !== 'value')));
-        const run = () => next(...items.map(item));
-        const falls = items.some((i) => children(i).some((p) => p.node.type === ';&' || p.node.type === ';;&'));
-        next(all(substitutionsIn(parts.filter((p) => p.node.type !== 'case_item').map((p) => p.node))), falls ? loop(node, run) : run);
+        // A branch that falls through with `;&` needs nothing more: what it gave a name is unknown in the next one already.
+        next(all(substitutionsIn(parts.filter((p) => p.node.type !== 'case_item').map((p) => p.node))), ...items.map(item));
     };
     const substitution = (node) => {
         const body = () => sequence(children(node));
@@ -1182,13 +1186,6 @@ export function walkShellScript(root, script, onCommand) {
             case 'declaration_command':
                 declaration(node);
                 return;
-            case 'variable_assignment': {
-                next(all(substitutionsIn([node])), () => {
-                    const one = assigned(node);
-                    set(one.name, one.word.value, node.startIndex);
-                });
-                return;
-            }
             case 'function_definition':
                 deferred.push({ nodes: children(node).filter((c) => c.field === 'body' || c.field === 'redirect'), name: node.childForFieldName('name')?.text ?? '', at: node.startIndex });
                 return;

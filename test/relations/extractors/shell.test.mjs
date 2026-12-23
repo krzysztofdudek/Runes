@@ -96,6 +96,45 @@ const moves = [
   ['CDPATH set and ./', ['CDPATH=/x', 'cd ./a'], 'script-process a/y.sh'],
   ['CDPATH emptied', ['CDPATH= cd a'], 'script-process a/y.sh'],
   ['a function that calls cd', ['f() { cd ..; }', 'f'], HERE],
+  ['cd up from a folder at home', ['cd ~/a', 'cd ..'], 'script-process ~/y.sh'],
+  ['CDPATH empty', ['CDPATH=', 'cd a'], 'script-process a/y.sh'],
+  ['CDPATH set and a full path', ['CDPATH=/x', 'cd /w'], 'script-process /w/y.sh'],
+  ['CDPATH set and ..', ['CDPATH=/x', 'cd ..'], ABOVE],
+  ['CDPATH set and an unknown start', ['CDPATH=/x', 'cd "$X/t"'], 'script-part t/y.sh'],
+  ['CDPATH emptied for one cd', ['CDPATH=/x', 'CDPATH= cd a'], 'script-process a/y.sh'],
+  ['CDPATH unknown for one cd', ['CDPATH=/x', 'CDPATH=$X cd a'], UNKNOWN],
+  ['CDPATH set and another name emptied', ['CDPATH=/x', 'D= cd a'], UNKNOWN],
+  ['cd +1', ['cd +1'], UNKNOWN],
+  ['pushd alone', ['pushd'], HERE],
+  ['pushd with two folders', ['pushd a b'], UNKNOWN],
+  ['pushd -n', ['pushd -n a'], UNKNOWN],
+  ['popd twice', ['pushd a', 'pushd b', 'popd', 'popd'], HERE],
+  ['popd -n', ['pushd a', 'popd -n'], UNKNOWN],
+  ['popd +1', ['pushd a', 'popd +1'], UNKNOWN],
+  ['popd after an unknown move', ['pushd a', 'eval "pushd b"', 'popd'], UNKNOWN],
+  ['pushd after an unknown move', ['pushd a', 'eval "pushd b"', 'pushd'], UNKNOWN],
+  ['popd to an unknown folder', ['pushd a', 'eval "pushd b"', 'pushd c', 'popd'], UNKNOWN],
+  ['popd after a pushd behind a test', ['x && pushd a', 'popd'], UNKNOWN],
+  ['popd in a loop with a pushd', ['pushd a', 'for i in 1 2; do popd', '. ./y.sh', 'pushd b; done', 'cd "$X"'], UNKNOWN],
+  ['cd in a loop with (( ))', ['for ((i=0; i<2; i++)); do cd ..; done'], UNKNOWN],
+  ['shopt of another option', ['shopt -s nullglob', 'true | cd a'], HERE],
+  ['the word lastpipe elsewhere', ['echo lastpipe', 'true | cd a'], HERE],
+  ['a || that moves nothing', ['cd a', 'x || true'], 'script-process a/y.sh'],
+  ['a test || exit && cd', ['x || exit && cd a'], UNKNOWN],
+  ['true && a test && cd', ['true && x && cd a'], UNKNOWN],
+  ['a test && true && cd', ['x && true && cd a'], UNKNOWN],
+  ['declare && cd', ['declare A=1 && cd a'], UNKNOWN],
+  ['cd || return', ['cd a || return'], 'script-process a/y.sh'],
+  ['cd || continue', ['cd a || continue'], 'script-process a/y.sh'],
+  ['cd || break', ['cd a || break'], 'script-process a/y.sh'],
+  ...['cd a && cd ..', 'pwd', 'export A=1', 'export A', 'source ./z', '. ./z', 'echo x', 'printf x', 'true', ':', 'mkdir x', 'popd'].map((c) => [`${c} && cd`, [`${c} && cd a`], 'script-process a/y.sh']),
+  ['pushd && cd', ['pushd b && cd a'], 'script-process b/a/y.sh'],
+  ['cd || a function that ends in one of the file and one that is not in it', ['die() { if x; then bye; else gone; fi; }', 'bye() { exit; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function whose first arm goes on', ['die() { if x; then :; else exit 1; fi; }', 'cd a || die'], UNKNOWN],
+  ['cd || the first of two that end in the same', ['die() { bye; }', 'err() { bye; }', 'bye() { exit; }', 'cd a || die'], 'script-process a/y.sh'],
+  ['cd || the second of two that end in the same', ['die() { bye; }', 'err() { bye; }', 'bye() { exit; }', 'cd a || err'], 'script-process a/y.sh'],
+  ['a function named cd that calls itself', ['cd() { cd "$1"; }', 'cd a'], UNKNOWN],
+  ['a function of another name that hands cd on', ['f() { builtin cd "$@"; }', 'cd() { :; }', 'cd a'], UNKNOWN],
   ['cd $D of an empty name', ['D=', 'cd $D'], 'script-process ~/y.sh'],
   ['cd "$D" of an empty name', ['D=', 'cd "$D"'], HERE],
   ['cd after HOME=', ['HOME=/w', 'cd'], 'script-process /w/y.sh'],
@@ -117,6 +156,31 @@ describe('the folder after each form of cd', () => {
       assert.deepEqual(got.slice(-1), [`${above.length + 1} ${expected}`]);
     });
   }
+});
+
+describe('what each side of a condition sees', () => {
+  const rows = [
+    ['cd a || . ./y.sh', ['1 computed ./y.sh']],
+    ['cd a || { . ./y.sh; exit; }\n. ./z.sh', ['1 computed ./y.sh', '2 script-process a/z.sh']],
+    ['cd a || { cd b; . ./y.sh; }', ['1 script-part b/y.sh']],
+    ['cd a\nx || . ./y.sh', ['2 script-process a/y.sh']],
+    ['if cd a; then . ./x.sh; else . ./y.sh; fi', ['1 script-process a/x.sh', '1 computed ./y.sh']],
+    ['if cd a; then :; elif . ./x.sh; then . ./y.sh; fi', ['1 computed ./x.sh', '1 computed ./y.sh']],
+    ['if x; then . ./x.sh; else . ./y.sh; fi', ['1 script-process x.sh', '1 script-process y.sh']],
+    ['if x; then :; elif cd a; then . ./y.sh; fi', ['1 script-process a/y.sh']],
+    ['if x; then :; elif . ./x.sh; then . ./y.sh; else . ./z.sh; fi', ['1 script-process x.sh', '1 script-process y.sh', '1 script-process z.sh']],
+    ['case x in a) . ./x.sh;; b) cd a; . ./y.sh;; esac', ['1 script-process x.sh', '1 script-process a/y.sh']],
+    ['D=lib\ncase x in a) D=b;& b) . "$D/s/x.sh";; esac', ['2 script-part s/x.sh']],
+    ['D=lib\ncase x in a) D=b;;& b) . "$D/s/x.sh";; esac', ['2 script-part s/x.sh']],
+    ['(. ./x.sh)', ['1 script-process x.sh']],
+    ['coproc { . ./x.sh; }', ['1 script-process x.sh']],
+    ['cat <(cd a; . ./x.sh)\n. ./y.sh', ['1 script-process a/x.sh', '2 script-process y.sh']],
+    ['f() { :; } >"$(. ./x.sh)"', ['1 script-process x.sh']],
+    ['D=lib\nfor i in 1 2; do . "$D/x.sh"; done\nD=b', ['2 script-process lib/x.sh']],
+    ['D=lib\nfor i in 1 2; do . "$D/s/x.sh"; eval "D=b"; done', ['2 script-part s/x.sh']],
+    ['pushd a\nfor i in 1 2; do popd; . ./x.sh; pushd b; done', ['2 computed ./x.sh']],
+  ];
+  for (const [code, expected] of rows) it(code, async () => assert.deepEqual(await dots(code), expected));
 });
 
 describe('loops', () => {
@@ -171,6 +235,10 @@ describe('functions and tests of bats', () => {
       ['g() { while x; do while x; do f; done; cd a; done; }', unknown],
       ['g() { pushd a; f; popd; }', unknown],
       ['g() { eval "cd a"; f; }', unknown],
+      ['g() { while x; do f; while x; do cd a; done; done; }', unknown],
+      ['f() { :; }\n(cd a; f)', unknown],
+      ['cd a', unknown],
+      ['(chdir a; f)', start],
       ['(cd a); f', start],
       ['g() { f; cd a; }', start],
       ['g() { (cd a); f; }', start],
@@ -180,6 +248,33 @@ describe('functions and tests of bats', () => {
       ['g() { for i in 1 2; do cd a; done | cat; f; }', start],
     ])
       assert.deepEqual(await dots(`f() { . ./y.sh; }\n${rest}`), expected, rest);
+  });
+  it('nor in zsh and ksh, where the last stage of a pipe and chdir move it', async () => {
+    const f = 'f() { . ./y.sh; }\n';
+    for (const file of ['app/a.zsh', 'app/a.ksh']) {
+      assert.deepEqual(await dots(`${f}g() { true | cd a; f; }`, file), ['1 computed ./y.sh']);
+      assert.deepEqual(await dots(`${f}g() { cd a | true; f; }`, file), ['1 script-process y.sh']);
+    }
+    assert.deepEqual(await dots(`${f}(chdir a; f)`, 'app/a.zsh'), ['1 computed ./y.sh']);
+    assert.deepEqual(await dots(`shopt -s lastpipe\n${f}g() { true | cd a; f; }`), ['2 computed ./y.sh']);
+    assert.deepEqual(await dots(`${f}g() { true | cd a; f; }`), ['1 script-process y.sh']);
+  });
+  it('the body of each definition counts', async () => {
+    assert.deepEqual(await dots('f() { :; }\nf() { g; }\ng() { . ./y.sh; }\n(cd a; f)'), ['3 computed ./y.sh']);
+  });
+  it('a function of the file defined below ends another function too', async () => {
+    assert.deepEqual(await dots('f() { cd a || die; . ./y.sh; }\ndie() { exit 1; }'), ['1 script-process a/y.sh']);
+  });
+  it('several values of the top level, or one in a text or in front of a command', async () => {
+    const f = 'f() { . "$D/s/x.sh"; }\n';
+    assert.deepEqual(await dots(`D=a\nD=b\n${f}f`), ['3 script-part s/x.sh']);
+    assert.deepEqual(await dots(`D=a\nD=b :\n${f}f`), ['3 script-part s/x.sh']);
+    assert.deepEqual(await dots(`D=a\nD=b export E\n${f}f`), ['3 script-part s/x.sh']);
+    assert.deepEqual(await dots(`D=a\n${f}case x { (x) D=b;; }`, 'app/a.zsh'), ['2 script-part s/x.sh']);
+    assert.deepEqual(await dots(`D=a\n${f}g() { local "D=b"; f; }`), ['2 script-part s/x.sh']);
+  });
+  it('what stands below a test of bats belongs to the file again', async () => {
+    assert.deepEqual(await dots('@test "a" {\n  :\n}\nD=lib\nf() { . "$D/x.sh"; }', 'app/a.bats'), ['5 script-process lib/x.sh']);
   });
   it('a value the top level gives after the first call is not known', async () => {
     assert.deepEqual(await dots('f() { . "$D/x.sh"; }\nf\nD=lib'), ['1 computed "$D/x.sh"']);
@@ -272,6 +367,7 @@ describe('the text as an editor and a shell see it', () => {
   it('a line that ends in \\ inside a word', async () => {
     assert.deepEqual(await dots('. li\\\nb/x.sh'), ['1 script-process lib/x.sh']);
     assert.deepEqual(await dots('. "$(dirname \\\n"$0")/x.sh"'), ['1 script-file x.sh']);
+    assert.deepEqual(await dots('. "li\\\r\nb/x.sh"'), ['1 script-process lib/x.sh']);
   });
   it('the \\r of a CRLF file is no part of the path', async () => {
     const code = '. "a.sh"\r\ncd "d"\r\nX="v"\r\n. $X\r\n. ./b\r\n. "$(dirname "$0")/c"\r\n';
@@ -381,6 +477,9 @@ describe('what the reader of the grammar leaves to the walk', () => {
     assert.deepEqual(await dots('D=lib\ncase x { (x) D=b;; }\n. "$D/s/x"', 'app/a.zsh'), ['3 script-part s/x']);
     assert.deepEqual(await dots('for i in 1 2; { . ./x; cd a }\n. ./y', 'app/a.zsh').then((d) => d[0]), '1 computed ./x');
     assert.deepEqual(await dots('D=lib\ncase x { (x) E=b;; }\ncase x { (x) D=b;; }\n. "$D/s/x"', 'app/a.zsh'), ['4 script-part s/x']);
+  });
+  it('every keyword that stands as a command says so', async () => {
+    for (const word of ['then', 'else', 'elif', 'fi', 'do', 'done', 'esac']) assert.deepEqual(await dots(`cd ..\n${word}\n. ./y.sh`, 'app/a.zsh'), ['3 computed ./y.sh'], word);
   });
   it('a stray keyword says the structure is lost', async () => {
     assert.deepEqual(await dots('D=x\ncd ..\nfi\n. ./y.sh\n. "$(dirname "$0")/z.sh"', 'app/a.zsh'), ['4 computed ./y.sh', '5 script-file z.sh']);
