@@ -582,7 +582,42 @@ describe('what the grammar of shell scripts reads (docs/languages/shell.md)', ()
   }
 
   it('gives an error for a base glued to an expansion, the known gap', async () => {
-    assert.equal(await read('echo $((0x${a}))\n', (root) => root.hasError), true);
+    for (const src of ['echo $((0x${a}))\n', 'echo $((8#$(b)))\n']) assert.equal(await read(src, (root) => root.hasError), true, src);
+    for (const src of ['echo $((8#$a))\n', 'echo $((16#${a}))\n']) assert.equal(await read(src, (root) => root.hasError), false, src);
+  });
+
+  // The table "What a rule meets in the tree": what stands there, and what no longer does.
+  const NAMES = [
+    ['a=1\n', ['command', 'variable_assignment'], []],
+    ['[ -f x ]\n', ['command'], ['test_command']],
+    ['[[ -f x && a == b && c =~ d ]]\n', ['test_command', 'logical_test', 'unary_test', 'binary_test', 'regex_test'], ['unary_expression', 'binary_expression']],
+    ['((a++))\n', ['arithmetic_command'], ['compound_statement']],
+    ['time a\n', ['timed_command'], []],
+    ['coproc a\n', ['coproc_command'], []],
+    ['unset a\n', ['command'], ['unset_command']],
+    ['a {1..3} {b,c} 1\n', ['word'], ['brace_expression', 'concatenation', 'number']],
+    ['a >f\n', ['command', 'file_redirect'], ['redirected_statement']],
+    ['for i in a; do b; done >f\n', ['redirected_statement'], []],
+    ['a $1 $"b"\n', ['special_variable_name', 'translated_string'], ['variable_name']],
+  ];
+  for (const [src, there, gone] of NAMES) {
+    it(`gives ${JSON.stringify(src)} the names the page of shell scripts lists`, async () => {
+      await read(src, (root) => {
+        assert.equal(root.hasError, false);
+        for (const type of there) assert.ok(root.descendantsOfType(type).length > 0, `${type} in ${root}`);
+        for (const type of gone) assert.equal(root.descendantsOfType(type).length, 0, `${type} in ${root}`);
+      });
+    });
+  }
+
+  it('puts the text of a here-document beside its command, and a case pattern in the field pattern', async () => {
+    await read('a <<E\nx\nE\n', (root) => assert.deepEqual(root.namedChildren.map((node) => node.type), ['command', 'heredoc_body']));
+    await read('case $x in a) b;; esac\n', (root) => assert.equal(root.descendantsOfType('case_item')[0].childForFieldName('pattern').text, 'a'));
+  });
+
+  it('reads the commands of a bats test on the level of the file, and those of a test on one line as its arguments', async () => {
+    assert.deepEqual(await read('@test "x" {\n  load a\n}\n', commands, 'a.bats'), ['@test', 'load', '}']);
+    assert.deepEqual(await read('@test "x" { load a; }\n', commands, 'a.bats'), ['@test', '}']);
   });
 
   for (const run of [')', '|']) {
