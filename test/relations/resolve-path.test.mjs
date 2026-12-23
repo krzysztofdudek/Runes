@@ -620,15 +620,15 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     expect(resolved({ 'pyproject.toml': list, 'setup.py': '', 'src/only/x.py': '' })).toBeUndefined();
   });
 
-  it('with or without a src/, another project gets the files setuptools puts in the wheel, and the project itself all of its directory', () => {
-    // Each row: the settings, then the modules setuptools 84.2.1 installed from this tree and the ones it left out.
-    const tree = ['shop/__init__.py', 'shop/m.py', 'shop/sub/__init__.py', 'shop/sub/m.py', 'shopp/__init__.py', 'shopp/m.py', 'bare/m.py', 'ez_setup/__init__.py', 'ez_setup/m.py', 'config.py', 'src/shop/__init__.py', 'src/shop/m.py', 'src/shop/sub/__init__.py', 'src/shop/sub/m.py'];
+  it('with or without a src/, another project gets what setuptools installs and what lies under it, and the project itself all of its directory', () => {
+    // Each row: the settings, then the modules that are installed from this tree and the ones left out. setuptools 84.2.1 puts each installed one in the wheel, or imports it from an editable install because it lies under a package of the wheel.
+    const tree = ['shop/__init__.py', 'shop/m.py', 'shop/sub/__init__.py', 'shop/sub/m.py', 'shop/sub/deep/__init__.py', 'shop/sub/deep/m.py', 'shop/plain/m.py', 'shopp/__init__.py', 'shopp/m.py', 'bare/m.py', 'ez_setup/__init__.py', 'ez_setup/m.py', 'config.py', 'src/shop/__init__.py', 'src/shop/m.py', 'src/shop/sub/__init__.py', 'src/shop/sub/m.py'];
     const list = (text) => ({ 'pyproject.toml': `[tool.setuptools]\n${text}\n` });
     const find = (text) => ({ 'pyproject.toml': `[tool.setuptools.packages.find]\n${text}\n` });
     const cfg = (text) => ({ 'setup.cfg': `[options]\n${text}\n` });
     const rows = [
-      [list('packages = ["shop"]'), ['shop.m'], ['shop.sub.m', 'shopp.m', 'bare.m', 'config', 'src.shop.m']],
-      [list('packages = ["shop.sub"]'), ['shop.sub.m'], ['shop.m']],
+      [list('packages = ["shop"]'), ['shop.m', 'shop.sub', 'shop.sub.m', 'shop.sub.deep.m', 'shop.plain.m'], ['shopp.m', 'bare.m', 'config', 'src.shop.m']],
+      [list('packages = ["shop.sub"]'), ['shop.sub.m', 'shop.sub.deep.m'], ['shop.m', 'shop.plain.m']],
       [list('packages = ["shop"]\npy-modules = ["config"]'), ['shop.m', 'config'], ['shopp.m']],
       [list('packages = ["shop"]\npy-modules = []'), ['shop.m'], ['config']],
       [list('py-modules = ["shop.m"]'), ['shop.m'], ['shop.sub.m', 'config']],
@@ -638,14 +638,17 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       [list('py-modules = ["shop", "config"]'), ['config'], ['shop', 'shop.m']],
       [list('py-modules = []'), [], ['shop.m', 'config']],
       [find(''), ['shop.m', 'shop.sub.m', 'bare.m', 'src.shop.m'], ['config', 'ez_setup.m']],
-      [find('namespaces = false'), ['shop.m', 'shop.sub.m'], ['bare.m', 'src.shop.m']],
-      [find('include = ["shop"]'), ['shop.m'], ['shop.sub.m', 'shopp.m']],
+      [find('namespaces = false'), ['shop.m', 'shop.sub.m', 'shop.plain.m'], ['bare.m', 'src.shop.m']],
+      [find('include = ["shop"]'), ['shop.m', 'shop.sub.m', 'shop.sub.deep.m', 'shop.plain.m'], ['shopp.m', 'bare.m']],
       [find('include = ["shop*"]'), ['shop.m', 'shop.sub.m', 'shopp.m'], ['bare.m', 'src.shop.m']],
-      [find('include = ["sho?"]'), ['shop.m'], ['shopp.m', 'shop.sub.m']],
+      [find('include = ["sho?"]'), ['shop.m', 'shop.sub.m'], ['shopp.m']],
       [find('include = ["*.sub"]'), ['shop.sub.m'], ['shop.m']],
       [find('include = ["SHOP*"]'), [], ['shop.m']],
       [find('exclude = ["shop"]'), ['shop.sub.m', 'shopp.m'], ['shop.m']],
-      [find('exclude = ["shop.*"]'), ['shop.m', 'shopp.m'], ['shop.sub.m']],
+      [find('exclude = ["shop.*"]'), ['shop.m', 'shopp.m'], ['shop.sub.m', 'shop.plain.m']],
+      // An excluded package under an installed one is left out with what lies under it, but for a package `include` names itself.
+      [find('include = ["shop"]\nexclude = ["shop.sub"]'), ['shop.m', 'shop.plain.m'], ['shop.sub', 'shop.sub.m', 'shop.sub.deep.m']],
+      [find('exclude = ["shop.sub"]'), ['shop.m', 'shop.sub.deep.m'], ['shop.sub.m']],
       // Read in part or not at all: a set in a pattern, an option that is no array of strings.
       [find('include = ["[st]hop", "bare"]'), ['bare.m'], ['shop.m']],
       [find('exclude = ["[ab]are"]'), [], ['shop.m', 'bare.m']],
@@ -705,8 +708,12 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     // An empty list without a src/ installs nothing, and the project's own files still find everything, from a directory below too.
     const empty = resolver({ 'svc/pyproject.toml': '[tool.setuptools]\npackages = []\n', 'svc/pkg/__init__.py': '', 'svc/pkg/m.py': '', 'svc/tools/run.py': '', 'svc/run.py': '', 'app/main.py': '' });
     expect(['app/main.py', 'svc/run.py', 'svc/tools/run.py'].map((from) => empty('pkg.m', from, 'python'))).toEqual([undefined, 'svc/pkg/m.py', 'svc/pkg/m.py']);
-    // An empty list leaves no root, so a package in src/ still finds itself.
+    // A test fixture's module is no module of the repository for the rest of it, whatever the fixture's list says.
+    const sample = resolver({ 'tests/one/pyproject.toml': '[tool.setuptools]\npackages = ["kit"]\n', 'tests/one/kit/m.py': '', 'tests/one/run.py': '', 'app/main.py': '' });
+    expect([sample('kit.m', 'tests/one/run.py', 'python'), sample('kit.m', 'app/main.py', 'python'), sample.explainMiss('kit.m', 'app/main.py', 'python')]).toEqual(['tests/one/kit/m.py', undefined, 'outside']);
+    // With an empty list a package in src/ still finds itself.
     expect(from(toml('packages = []'), { 'svc/src/own/__init__.py': '', 'svc/src/own/a.py': '', 'svc/src/own/b.py': '' })('own.a', 'svc/src/own/b.py', 'python')).toBe('svc/src/own/a.py');
+    expect(from(toml('packages = []'), { 'svc/src/own/__init__.py': '', 'svc/src/own/a.py': '', 'svc/src/own/b.py': '', 'svc/own/__init__.py': '', 'svc/own/a.py': '' })('own.a', 'svc/src/own/b.py', 'python')).toBe('svc/src/own/a.py');
     // Behind a backend of the project's own, and in a test fixture, src/ serves the project's own files alone.
     const only = { 'svc/src/only/m.py': '', 'tests/one/src/only2/m.py': '', 'tests/one/setup.py': '', 'tests/one/pyproject.toml': toml('packages = ["x"]')['pyproject.toml'], 'tests/one/run.py': '' };
     const own = from({ 'pyproject.toml': '[build-system]\nbuild-backend = "b"\nbackend-path = ["."]\n[tool.setuptools]\npackages = ["pkg"]\n' }, only);
@@ -754,10 +761,13 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
       'tests/sample/pyproject.toml': told, 'tests/sample/run.py': '', 'tests/sample/src/y.py': '', 'tests/sample/x/shop/m.py': '',
       // Without a src/: two services that each leave out a config.py, one of them listing a module of the same name as a package left out elsewhere.
       'one/pyproject.toml': '[tool.setuptools]\npackages = ["one"]\n', 'one/one/__init__.py': '', 'one/config.py': '', 'one/run.py': '', 'one/kit/__init__.py': '', 'one/kit/m.py': '',
+      // A subpackage under a listed package, one that `exclude` names, and one that two projects hold under a listed package.
+      'three/pyproject.toml': '[tool.setuptools]\npackages = ["part", "both"]\n', 'three/part/__init__.py': '', 'three/part/sub/m.py': '', 'three/both/sub/m.py': '', 'three/run.py': '',
+      'four/pyproject.toml': '[tool.setuptools.packages.find]\ninclude = ["part", "both"]\nexclude = ["part.sub"]\n', 'four/part/__init__.py': '', 'four/part/sub/m.py': '', 'four/both/sub/m.py': '', 'four/run.py': '',
       'two/pyproject.toml': '[tool.setuptools]\npy-modules = ["kit"]\n', 'two/config.py': '', 'two/kit.py': '', 'two/run.py': '',
     };
     const fresh = () => makeResolvePathToFile('/nonexistent', undefined, undefined, { files: listedFileView(Object.keys(contents), (p) => contents[p]) });
-    const questions = ['x.shop.m', 'shop.m', 'x.shop', 'shop', 'shop.m.name', 'y', 'config', 'kit', 'kit.m', 'one'].flatMap((specifier) => ['app/run.py', 'app/shop/n.py', 'svc/x/shop/m.py', 'tests/sample/run.py', 'one/run.py', 'two/run.py'].map((from) => [specifier, from, 'python']));
+    const questions = ['x.shop.m', 'shop.m', 'x.shop', 'shop', 'shop.m.name', 'y', 'config', 'kit', 'kit.m', 'one', 'part', 'part.sub.m', 'both.sub.m'].flatMap((specifier) => ['app/run.py', 'app/shop/n.py', 'svc/x/shop/m.py', 'tests/sample/run.py', 'one/run.py', 'two/run.py', 'three/run.py', 'four/run.py'].map((from) => [specifier, from, 'python']));
     const alone = questions.map((q) => fresh()(...q));
     const inOrder = fresh();
     expect(questions.map((q) => inOrder(...q))).toEqual(alone);
@@ -766,6 +776,9 @@ describe('makeResolvePathToFile — Python project roots discovered from manifes
     expect(fresh()('shop.m', 'app/run.py', 'python')).toBeUndefined();
     expect(['app/run.py', 'one/run.py', 'two/run.py'].map((from) => fresh()('config', from, 'python'))).toEqual([undefined, 'one/config.py', 'two/config.py']);
     expect(['app/run.py', 'one/run.py'].map((from) => fresh()('kit.m', from, 'python'))).toEqual(['two/kit.py', 'one/kit/m.py']);
+    const each = (specifier) => ['app/run.py', 'three/run.py', 'four/run.py'].map((from) => fresh()(specifier, from, 'python'));
+    expect(each('part.sub.m')).toEqual(['three/part/sub/m.py', 'three/part/sub/m.py', 'four/part/sub/m.py']);
+    expect(each('both.sub.m')).toEqual([undefined, 'three/both/sub/m.py', 'four/both/sub/m.py']);
   });
 
   it('a test finds its own project before what setuptools installs from another, also through the pythonpath of pytest', () => {

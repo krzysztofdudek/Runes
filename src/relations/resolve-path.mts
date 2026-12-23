@@ -1303,29 +1303,29 @@ function findPattern(pattern: string): RegExp | undefined {
   return new RegExp(`^${source}$`, 'su');
 }
 
-/** Whether setuptools, told `install`, puts the file at `belowDir`, a path below the project's directory, in the wheel: a listed module, or a file of an installed package. `isFile` answers for a path below that directory. */
+/** Whether the file at `belowDir`, a path below the project's directory, is installed when setuptools is told `install`: a listed module, or a file of a package that is listed or found, or that lies under one. A plain wheel leaves out the last kind, but an editable install and a wheel with package data hold it. What `exclude` names is not installed, wherever it lies. `isFile` answers for a path below that directory. */
 function setuptoolsInstalls(install: SetuptoolsInstall, isFile: (belowDir: string) => boolean): (belowDir: string) => boolean {
   const { packages = [], modules = [] } = install;
-  let holds: (pkg: string, dirs: readonly string[]) => boolean;
+  let names: (pkg: string, dirs: readonly string[]) => boolean;
+  let excludes: (pkg: string) => boolean = () => false;
   if ('namespaces' in packages) {
     const include = (packages.include ?? ['*']).flatMap((pattern) => findPattern(pattern) ?? []);
     const exclude = (packages.exclude ?? []).map(findPattern);
     // An `exclude` pattern nobody reads may leave out anything.
-    const readable = exclude.every((pattern) => pattern !== undefined);
-    holds = (pkg, dirs) =>
-      readable &&
-      pkg !== 'ez_setup' &&
-      include.some((pattern) => pattern.test(pkg)) &&
-      !exclude.some((pattern) => pattern!.test(pkg)) &&
-      (packages.namespaces || dirs.every((_, i) => isFile(`${dirs.slice(0, i + 1).join('/')}/__init__.py`)));
-  } else holds = (pkg) => packages.includes(pkg);
+    excludes = (pkg) => pkg === 'ez_setup' || exclude.some((pattern) => pattern === undefined || pattern.test(pkg));
+    names = (pkg, dirs) => include.some((pattern) => pattern.test(pkg)) && (packages.namespaces || dirs.every((_, i) => isFile(`${dirs.slice(0, i + 1).join('/')}/__init__.py`)));
+  } else names = (pkg) => packages.includes(pkg);
+  const holds = (dirs: readonly string[]): boolean => {
+    const pkg = dirs.join('.');
+    return dirs.length > 0 && !excludes(pkg) && (names(pkg, dirs) || holds(dirs.slice(0, -1)));
+  };
   return (belowDir) => {
     const dirs = belowDir.split('/');
     const module = dirs.pop()!.replace(/\.py$/, '');
     const pkg = dirs.join('.');
     // A listed module brings the `__init__.py` of its own package.
     const listed = (name: string): boolean => name === [...dirs, module].join('.') || (module === '__init__' && name.slice(0, Math.max(name.lastIndexOf('.'), 0)) === pkg);
-    return (dirs.length > 0 && holds(pkg, dirs)) || modules.some(listed);
+    return holds(dirs) || modules.some(listed);
   };
 }
 
@@ -1808,12 +1808,8 @@ function makePythonProjectRoots(
             return name !== undefined && (isDir(rel(name)) || plain.isFile(rel(`${name}.py`))) ? [name] : [];
           });
           found.push({ dir, roots: [guess], fixture: fixture || ownBackend, unclear, unfollowed: { guess, dirs: ownBackend ? [dir, guess] : [dir], names: [] } });
-        } else if (listed && guess !== dir) {
-          const nothing = [install.packages ?? [], install.modules ?? []].every((list) => Array.isArray(list) && list.length === 0);
-          found.push({ dir, roots: nothing ? [] : [dir], fixture, named: true, unfollowed: { guess, dirs: [guess, dir], names: [] }, installs: installs() });
         } else if (listed && !unreadable) {
-          // The directory stays a root when nothing is installed from it: the project's own files are searched for in it.
-          found.push({ dir, roots: [dir], fixture, named: true, installs: installs() });
+          found.push({ dir, roots: [dir], fixture, named: true, ...(guess === dir ? {} : { unfollowed: { guess, dirs: [guess, dir], names: [] } }), installs: installs() });
         } else if (configured.length > 0) found.push({ dir, roots: configured, fixture, named: true, moved });
         else if (unfollowed.length > 0 || read.some((m) => m.exclusive)) {
           const dirs = unfollowed.flatMap((u) => u.dirs).map(under);

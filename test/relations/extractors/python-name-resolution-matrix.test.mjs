@@ -161,6 +161,11 @@ describe('MATRIX — a file whose lines end with a lone CR reports the line an e
   it('python-config-root-setuptools-flat-module-left-out-silence', () => runCase('python-config-root-setuptools-flat-module-left-out-silence'));
   it('python-config-root-setuptools-flat-package-left-out-silence', () => runCase('python-config-root-setuptools-flat-package-left-out-silence'));
   it('python-config-root-setuptools-flat-services-config-silence', () => runCase('python-config-root-setuptools-flat-services-config-silence'));
+  it('python-config-root-setuptools-list-subpackage-unlisted-edge', () => runCase('python-config-root-setuptools-list-subpackage-unlisted-edge'));
+  it('python-config-root-setuptools-flat-subpackage-unlisted-edge', () => runCase('python-config-root-setuptools-flat-subpackage-unlisted-edge'));
+  it('python-config-root-setuptools-find-include-subpackage-edge', () => runCase('python-config-root-setuptools-find-include-subpackage-edge'));
+  it('python-config-root-setuptools-find-exclude-subpackage-silence', () => runCase('python-config-root-setuptools-find-exclude-subpackage-silence'));
+  it('python-config-root-setuptools-flat-subpackage-two-projects-silence', () => runCase('python-config-root-setuptools-flat-subpackage-two-projects-silence'));
   it('python-config-root-setuptools-packages-list-edge', () => runCase('python-config-root-setuptools-packages-list-edge'));
   it('python-config-root-setuptools-packages-subpackage-edge', () => runCase('python-config-root-setuptools-packages-subpackage-edge'));
   it('python-config-root-setuptools-py-modules-edge', () => runCase('python-config-root-setuptools-py-modules-edge'));
