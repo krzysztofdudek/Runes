@@ -429,21 +429,26 @@
     {
       "language": "bash",
       "wasmFile": "tree-sitter-bash.wasm",
-      "version": "0.25.1",
+      "repo": "https://github.com/WillBooster/tree-sitter-bash",
+      "commit": "d60ac397733811881a47e96fb72485268126ceff",
+      "version": "2.1.9",
+      "cli": "0.27.0",
+      "abi": 15,
+      "note": "The author moved on to a runtime of their own, and 2.1.9 is the last version for the standard one. To rebuild it, take the commit above with tree-sitter-cli 0.27.2: the bytes differ (1 105 366 of them, sha256 starting 4af34425) and the trees are the same.",
       "license": {
         "spdx": "MIT",
         "file": "licenses/bash.txt"
       },
       "source": {
         "kind": "npm",
-        "package": "tree-sitter-bash",
-        "version": "0.25.1",
+        "package": "@willbooster/tree-sitter-bash",
+        "version": "2.1.9",
         "wasmPath": "tree-sitter-bash.wasm",
         "nodeTypesPath": "src/node-types.json"
       },
       "sha256": {
-        "wasm": "8292919c88a0f7d3fb31d0cd0253ca5a9531bc1ede82b0537f2c63dd8abe6a7a",
-        "nodeTypes": "b644629f7f9460cb0af080cb88f3bef898e6c47b6f8a76ed512b67ae16ef5ac5"
+        "wasm": "edf297ee7ed7479ada6946294cf0ed63c60ff808eb3b79372e579d45a50ea0ce",
+        "nodeTypes": "2c59170bf7be8e51312e825b7c6a93a7916e659e7989faf6de8106e59662a6d8"
       }
     },
     {
