@@ -29,7 +29,14 @@ The patch, `patches/tree-sitter-swift-forms-and-versions.patch`, does three thin
 
 What this costs: a branch written for a Swift this grammar does not know shows an `ERROR`. That is the truth about it, and it is seen. In 22 projects it is three files more, against 300 hidden branches that now read, 209 of them in swift-collections with 16,523 lines. And `@available(iOS, *)`, which the compiler refuses, reads without an error, because a name of one's own may stand there. The other 292 of the author's 294 cases pass; the two that do not are these two.
 
-**What the tree does not say.** Swift lets a project define operators and their precedence, so an expression with several operators is a flat list of operands and operators. `yield` alone in `mutate { &b }` and `nonisolated(nonsending) @escaping` still give an error.
+**What the tree does not say.** Swift lets a project define operators and their precedence, so an expression with several operators is a flat list of operands and operators. Some sound forms still give an error, and a file with one is a damaged file, below:
+
+- `yield` alone in `mutate { &b }`;
+- `nonisolated(nonsending) @escaping` and `sending @escaping`;
+- `#available(_name, *)`;
+- an attribute before a `get` that has no body;
+- ``@available(`swift` 1.0)``, which also loses the declaration under it;
+- `#if` inside a branch of an `if` or a `switch` used as a value. After it the later members of a type read as declarations at the top of the file (one file of swift-testing, `ABI.EncodedIssue.swift`), which is why nothing a damaged file declares after its first error is taken for certain.
 
 **Long nested text.** Thousands of `(` one inside another, or of `/*` nobody closed, take the parser more than five seconds from 16 KB on. No file of the samples holds either. A consumer that reads files it does not know passes `progressCallback` with a budget, as for any grammar.
 
@@ -164,7 +171,7 @@ A generated file is not in the repository, so a name it declares is `outside`.
 
 A file with an `ERROR` or a missing token may declare less than it says, or in another place: a brace nobody opened puts the members of a class at the top of the file.
 
-- What it declares at its top before the first error stands.
+- What it declares at its top before the first error stands. A declaration with an error before its name is only possible, wherever it is: the error may have given it the name of another.
 - What it declares at its top after it, and each name that follows `struct`, `class`, `enum`, `actor`, `protocol` or `typealias` in the text of an error, is only possible. A search that meets such a name stops, `unfollowed`.
 - A type with an error in its body may hold more members than it shows, so the names in its text count as possible members.
 
