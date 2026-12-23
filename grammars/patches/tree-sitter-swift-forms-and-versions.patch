@@ -1,0 +1,122 @@
+diff --git a/grammar.js b/grammar.js
+index 9b682ac..4092e91 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -2455,6 +2455,7 @@ export default grammar({
+     $._back_deployed_at,
+     $._isolated_at,
+     $._convention_at,
++    $._loose_at,
+     $._export_kind,
+     $._attached_role,
+     $._freestanding_role,
+@@ -2940,6 +2941,7 @@ export default grammar({
+         "_runtime",
+         "_endian",
+         "_pointerBitWidth",
++        "objectFormat",
+       ),
+     _version_query: ($) => keywordName($, "swift", "compiler"),
+     _import_query: ($) => keywordName($, "canImport"),
+@@ -3118,6 +3120,7 @@ export default grammar({
+         builtinAttribute($, "freestanding"),
+         builtinAttribute($, "available"),
+         builtinAttribute($, "back_deployed"),
++        builtinAttribute($, "loose"),
+       ),
+     _attribute: ($) =>
+       choice(
+@@ -3238,6 +3241,7 @@ export default grammar({
+         $,
+         choice(
+           seq(special, $._availability_version),
++          seq($._member_name, ",", star),
+           seq(
+             $._member_name,
+             $._availability_version,
+@@ -3279,6 +3283,8 @@ export default grammar({
+           alias($.static_string, $.string_literal),
+         ),
+       ),
++    loose_arguments: ($) =>
++      attributeArguments($, repeat1($._attribute_token)),
+     back_deployed_arguments: ($) =>
+       attributeArguments(
+         $,
+diff --git a/src/scanner.c b/src/scanner.c
+index b4a150e..069fc3e 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -1614,7 +1614,12 @@ static bool attribute_at(TSLexer *l, const bool *valid) {
+     {"available", AVAILABLE_AT},
+     {"backDeployed", BACK_DEPLOYED_AT},
+     {"isolated", ISOLATED_AT},
+-    {"convention", CONVENTION_AT}
++    {"convention", CONVENTION_AT},
++    {"_documentation", LOOSE_AT},
++    {"_lifetime", LOOSE_AT},
++    {"_specialize", LOOSE_AT},
++    {"specialized", LOOSE_AT},
++    {"abi", LOOSE_AT}
+   };
+   l->mark_end(l);
+   bool escaped = take(l, '`');
+@@ -1915,29 +1920,6 @@ enum {
+   ITEM_LIST = 128,
+ };
+ 
+-static unsigned version_condition(TSLexer *l) {
+-  static const unsigned target[] = {6, 4, 4};
+-  bool less = take(l, '<');
+-  if (!less && !take_text(l, ">=")) return 0;
+-  int order = 0;
+-  unsigned index = 0;
+-  do {
+-    if (digit_value(l->lookahead) >= 10) return 0;
+-    unsigned part = 0;
+-    unsigned current = index < COUNT_OF(target) ? target[index] : 0;
+-    while (digit_value(l->lookahead) < 10) {
+-      if (part <= current) part = part * 10 + digit_value(l->lookahead);
+-      advance(l);
+-    }
+-    if (!order && part != current) order = part < current ? -1 : 1;
+-    ++index;
+-  } while (take(l, '.'));
+-  for (; !order && index < COUNT_OF(target); ++index)
+-    if (target[index]) order = -1;
+-  if (!skip_gap(l) || (take(l, ',') && !skip_gap(l)) || !take(l, ')')) return 0;
+-  return less == (order > 0) ? VERSION_MATCHED : VERSION_UNMATCHED;
+-}
+-
+ static unsigned condition_atom(TSLexer *l, bool *newline) {
+   Keyword name = {0};
+   bool quoted = take(l, '`');
+@@ -1954,8 +1936,6 @@ static unsigned condition_atom(TSLexer *l, bool *newline) {
+   }
+   *newline = read_layout(l, false, true).newline;
+   if (!*newline && take(l, '(')) {
+-    if (known && (!strcmp(name, "swift") || !strcmp(name, "compiler")))
+-      return skip_gap(l) ? version_condition(l) : 0;
+     return skip_group(l, MAX_TYPE_DEPTH) ? UNMATCHED | MATCHED : 0;
+   }
+   return known && !quoted && !strcmp(name, "true") ? MATCHED : UNMATCHED;
+@@ -3058,6 +3038,7 @@ static bool scan_source(Scanner *s, TSLexer *l, Literal *f, const bool *valid) {
+     !recovery &&
+     valid[BEFORE_BODY] &&
+     !valid[CLOSURE_LABEL] &&
++    !(valid[LOWER_E] && !left_space) &&
+     l->lookahead == 'e'
+   ) {
+     l->mark_end(l);
+diff --git a/src/tokens.h b/src/tokens.h
+index b0a3983..e241aa2 100644
+--- a/src/tokens.h
++++ b/src/tokens.h
+@@ -147,6 +147,7 @@ enum TokenType {
+   BACK_DEPLOYED_AT,
+   ISOLATED_AT,
+   CONVENTION_AT,
++  LOOSE_AT,
+   EXPORT_KIND,
+   ATTACHED_ROLE,
+   FREESTANDING_ROLE,

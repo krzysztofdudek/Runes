@@ -1,7 +1,7 @@
 /**
  * The language table: which file extensions a language owns, the grammar file it parses with, and the syntax-node types of its comments. The grammar pins themselves (repository, commit, sha256, how to build) live in grammars/manifest.json; this table only names the file a pin produces. Every `wasmFile` here is pinned in the manifest (a test checks it).
  *
- * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus CSS, SCSS, HTML, JSON, YAML and TOML. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
+ * The table covers the languages the relation extractors and AST checks read (TypeScript, TSX, JavaScript, Python, Go, Rust, Java, C#, C, C++, PHP, Ruby, Kotlin) plus Swift, CSS, SCSS, HTML, JSON, YAML and TOML. The manifest pins more grammars than this (a consumer may parse further languages with its own table, see `createParserHost` in `@chrisdudek/runes/ast`).
  */
 export interface LanguageDef {
     id: string;
