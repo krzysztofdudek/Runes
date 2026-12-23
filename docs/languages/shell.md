@@ -125,9 +125,11 @@ bats counts `load` and `$BATS_TEST_DIRNAME` from the folder of the test, also in
 
 `'script-part'` needs a folder and a name. After an unknown start `..` goes away with what stands before it, so `$ROOT/../lib/x.sh` is `lib/x.sh` too.
 
-**The commands Runes works out:** `dirname`, `realpath`, `readlink -f`, `cd … && pwd`, `echo`, one inside the other, with `$( … )` or backquotes, with `--` or without. Symbolic links are not followed. `${x%/}` and `${x:?…}` are `x`. Every other expansion has an unknown value.
+**The commands Runes works out:** `dirname`, `realpath`, `readlink -f`, `cd … && pwd`, `echo`, one inside the other, with `$( … )` or backquotes, with `--` or without. Symbolic links are not followed. `${x%/}` and `${x:?…}` are `x`. Every other expansion has an unknown value. `git rev-parse --show-toplevel` is the root only where the folder is known to lie in the repository: after a `cd ..` from the folder the shell stands in, or one that climbs out of the repository, it is nothing to go by.
 
-In zsh `$0` inside a function is the name of the function, so there it is unknown.
+A path put together from two values that each have a start, `$A/$B/lib/x.sh` or `$(pwd)/$(dirname "$0")`, is nothing to go by. An expansion without quotes is nothing to go by when its value holds a space, `*`, `?` or `[`, and no word at all when its value is empty: `cd $D` with an empty `D` goes home.
+
+In zsh and ksh `$0` inside a function is the name of the function, so there it is unknown. ksh keeps the script's name in a function written `f() { … }`, and Runes does not tell the two apart. In a `.bats` file `$0` and `BASH_SOURCE` are unknown everywhere, because bats runs a copy of the test from a folder of its own. zsh reads `$D:h`, `$D[1]`, `$=D`, `$~D`, `$^D` and `$+D` without braces, and those are nothing to go by.
 
 What another program prints is nothing to go by, also when a variable carries it. `brew --prefix`, `nix-build` and `bazel info` name folders outside the project: of 63 such paths in the trial, one led to a file of the project.
 
@@ -135,17 +137,24 @@ What another program prints is nothing to go by, also when a variable carries it
 
 - What a branch, a loop, the right side of `||`, or of `&&` after a test, gives it holds inside. After that the value is unknown. So `[ -n "$X" ] && D=/opt` makes `D` unknown for the lines below.
 - A name that a loop gives a value is unknown from the start of the loop: its second round begins with what the first one left. The folder is unknown there in the same way when the loop moves it.
-- What brackets, `$( … )` or a pipe give it is gone after them.
+- What brackets, `$( … )`, a pipe or a command sent off with `&` give it is gone after them. The last stage of a pipe in zsh and ksh, and in a script with `shopt -s lastpipe`, runs in the shell itself, so it counts as a branch. `${ …; }` is no process of its own.
 - A test of bats, from `@test` to its `}`, runs as a process of its own, once the top level of the file has run. It reads what a function reads, and what it sets, or a folder it moves to, is gone after its `}`. In the tree its commands stand on the level of the file, so the reader has to look for the two words.
-- A function reads the value of a name the top level of the file gives one value, and then its own. When the top level gives a name several values, a function does not know which one holds when it is called. A name that a function sets without `local` is unknown everywhere else.
-- `read`, `for`, `getopts`, `printf -v`, `mapfile`, `unset`, `+=` and an array make the name unknown in the whole file.
+- A function reads the value of a name the top level of the file gives one value, and then its own. When the top level gives a name several values, a function does not know which one holds when it is called. Neither does it know the value when the top level can call it before the line that gives one, when some other function of the file declares the name `local`, when a test of bats sets it, or when it stands in front of a call: `D=/opt f`.
+- A name that a function sets without `local` is unknown everywhere else. When several functions set it, each knows its own value until it calls a function of the file that sets a name for its caller, itself or through another one.
+- `read`, `for`, `getopts`, `printf -v`, `mapfile`, `let`, `unset`, `+=` and an array make the name unknown in the whole file.
+- A name the script computes may be any name: `read "$v"`, `printf -v "$v"`, `unset "$v"`, `declare "$v=…"`, `export $(…)`, `eval "$v=…"`, and every value given to a reference (`declare -n`, `nameref`). Below such a place every variable of that scope is unknown until it gets a value again. A call of a function that does so counts as such a place, unless the function keeps the name to itself with `local`. In 133 public projects with 25 501 uses that takes the answer from 7 uses, all in one script of Airflow.
+- `:`, `eval`, `export` and the other special commands keep an assignment written in front of them in `sh` and lose it in bash, so the name is unknown after them.
+- `export D=a E=$D/b` gives `E` the value `D` had before the line. Only ksh goes word by word.
+- A stretch the reader of the grammar cannot take apart counts as a loop, and what its text seems to assign or to move is unknown after it.
 
 **`cd` moves the folder** for what comes after it, by the same rules:
 
 - `cd ..` moves it by that path. `cd "$(dirname "$0")/.."` makes it known. `cd "$X"` makes it unknown, and `cd "$X/t"` followed by `./a.sh` reads as `t/a.sh` after an unknown start.
 - `pushd` and `popd` do the same and go back.
-- `cd a || exit` counts as done. A `cd` in a branch, a loop or after a test makes the folder unknown below it. A test is every command before `&&` but an assignment, `cd`, `pushd`, `popd`, `mkdir`, `pwd`, `export`, `source`, `.`, `echo`, `printf`, `true` and `:`. So `mkdir -p x && cd x` moves the folder, and `grep -q x f && cd ..` makes it unknown. The same list decides what a variable is worth after `&&`.
-- A function starts in the folder the script starts in, as long as the top level of the file never moves it. When it does, the folder is unknown at the start of a function, and of a test of bats.
+- `cd` is taken to succeed. `cd a || exit` counts as done, and so does `cd a || die "…"` when `die` is a function of the file whose every way ends in `exit`: its last command is `exit` or a call of another such function, in both arms of a last `if … else` too, and it holds no `return`. It has to be defined at the top level, above the line when that line is at the top level too. A function the file does not hold does not count. A `cd` in the condition of an `if` makes the folder unknown below the whole `if`. `cd -` always makes it unknown, and so does a plain name, `cd a`, once the script sets `CDPATH`. A `cd` in a branch, a loop or after a test makes the folder unknown below it. A test is every command before `&&` but an assignment, `cd`, `pushd`, `popd`, `mkdir`, `pwd`, `export`, `source`, `.`, `echo`, `printf`, `true` and `:`. So `mkdir -p x && cd x` moves the folder, and `grep -q x f && cd ..` makes it unknown. The same list decides what a variable is worth after `&&`.
+- A function starts in the folder the script starts in, as long as the top level of the file never moves it and no call finds the folder moved: `(cd a; f)`, or `cd a` in the function that calls it. Otherwise the folder is unknown at the start of a function. A test of bats starts in the folder of the start unless the top level moves it. bats reads the file again for each test, from where the last reading ended, so in such a file the folder is unknown at the top level too, until a `cd` to a known place.
+- A function of the file named `cd`, `pushd` or `popd` makes the folder unknown, unless it hands `"$@"` or `"$1"` to `builtin cd` or `command cd`. In zsh `command cd` moves nothing.
+- `HOME=…` in the script changes what `~` and `cd` alone mean.
 
 ## Which file a path names
 
@@ -178,8 +187,16 @@ The edge is wrong in two more cases. The shell reads a file that does not count,
 Three more places where the text of one script is not enough:
 
 - `$0` is the script somebody started. In a file that another script reads with `source`, it names the folder of that other script. Runes takes the folder of the file itself.
+- `$0` can be a relative path, and then `$(dirname "$0")` after a `cd` names another folder. Runes takes the folder of the script, the one it names when the script is started by its full path.
 - A file read with `source` may set the same variable or move the folder. Runes does not follow what it does.
-- A function of the script may move the folder for its caller, and `setup` of bats does it for every test. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
+- A function of the script may move the folder for its caller, and `setup` and `setup_file` of bats do it for every test. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
+
+And a few forms that change a name or the folder out of sight:
+
+- code in a string that runs later, `trap 'D=b' DEBUG`, and a function called through a variable, `"$@"` after `cd "$dir"`;
+- `IFS` with a character of the path in it, which cuts an expansion without quotes there;
+- a number the shell writes into a name: `exec {D}>f`, `wait -p D`, and an assignment inside a subscript, inside `${x:…}` or before `-gt` in `[[ … ]]`;
+- `${(P)v::=…}` of zsh. A loop of zsh without `do` can hide its first command in the arguments of another one.
 
 ## What a consumer does
 

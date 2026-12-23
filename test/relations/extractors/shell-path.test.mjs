@@ -51,6 +51,8 @@ table('the folder of the script', [
   ['', `"$(dirname "$0")"'/li'b/\\x.sh`, F, 'lib/x.sh'],
   ['', '"$(dirname "$0")/~/x.sh"', F, './~/x.sh'],
   ['', `"$(dirname "$0")"/$'x.sh'`, F, 'x.sh'],
+  ['D="$(dirname "$0")/"', '"${D%/}/x.sh"', F, 'x.sh'],
+  ['D="$(dirname "$0")/a b"', '"$D/x.sh"', F, 'a b/x.sh'],
 ]);
 
 table('bats knows the folder of the test', [['', '"$BATS_TEST_DIRNAME/../x.sh"', F, '../x.sh']], 'app/a.bats');
@@ -68,12 +70,32 @@ table('zsh', [
   ['', '"${0:A:h}/../x.zsh"', F, '../x.zsh'],
   ['', '"$(dirname "$0")/x.zsh"', F, 'x.zsh'],
   ['D=$(dirname "$0")', '$D/x.zsh', F, 'x.zsh'],
+  ['D=a/b', '"$D:h/x.zsh"', C],
+  ['D=a/b', '$D:h/x.zsh', C],
+  ['D=ab', '"$D[1]/x.zsh"', C],
+  ['D=a', '"$=D/x.zsh"', C],
+  ['D=a', '"$~D/x.zsh"', C],
+  ['D=a', '"$^D/x.zsh"', C],
+  ['D=a', '"$+D/x.zsh"', C],
+  ['D=a\nE=b', '"$D:$E/x.zsh"', P, 'a:b/x.zsh'],
+  ['D=a', '"$D/s/x.zsh"', P, 'a/s/x.zsh'],
+  ['D=a\n: ${D::=b}', '"$D/s/x.zsh"', U, 's/x.zsh'],
 ], 'app/a.zsh');
+table('in bash the same marks are text', [
+  ['D=a', '"$D:h/x.sh"', P, 'a:h/x.sh'],
+  ['D=a', '"$D[1]/x.sh"', P, 'a[1]/x.sh'],
+]);
 
 table('the root of the repository', [
   ['', '"$(git rev-parse --show-toplevel)/lib/x.sh"', R, 'lib/x.sh'],
   ['R=$(git rev-parse --show-toplevel)', '$R/x.sh', R, 'x.sh'],
   ['cd "$(git rev-parse --show-toplevel)"', './lib/x.sh', R, 'lib/x.sh'],
+  ['cd a', '"$(git rev-parse --show-toplevel)/x.sh"', R, 'x.sh'],
+  ['cd "$(dirname "$0")/.."', '"$(git rev-parse --show-toplevel)/x.sh"', R, 'x.sh'],
+  ['cd "$(git rev-parse --show-toplevel)/a"', '"$(git rev-parse --show-toplevel)/x.sh"', R, 'x.sh'],
+  ['cd "$(dirname "$0")/../.."', '"$(git rev-parse --show-toplevel)/x.sh"', C],
+  ['cd "$(git rev-parse --show-toplevel)/.."', '"$(git rev-parse --show-toplevel)/x.sh"', C],
+  ['cd ..', '"$(git rev-parse --show-toplevel)/x.sh"', C],
 ]);
 
 table('the folder the shell stands in', [
@@ -98,7 +120,12 @@ table('the folder the shell stands in', [
   ['D=lib', '$D/x.sh', P, 'lib/x.sh'],
   ['D=$(pwd)\ncd sub', '"$D/x.sh"', P, 'x.sh'],
   ['D=lib\ncd sub', '"$D/x.sh"', P, 'sub/lib/x.sh'],
+  ['D=/', '"${D%/}x.sh"', P, 'x.sh'],
+  ['HOME=/w', '~/x.sh', P, '/w/x.sh'],
+  ['HOME=/w', '~bob/x.sh', P, '~bob/x.sh'],
+  ['D=lib\nexport D=a E=$D/b', '"$E/x.sh"', P, 'lib/b/x.sh'],
 ]);
+table('ksh gives the names of one line their values one by one', [['D=lib\nexport D=a E=$D/b', '"$E/x.sh"', P, 'a/b/x.sh']], 'app/a.ksh');
 
 table('a variable with an unknown value', [
   ['', '"$ROOT/lib/x.sh"', U, 'lib/x.sh'],
@@ -144,6 +171,11 @@ table('nothing to go by', [
   ['D="*"', 'lib/$D', C],
   ['dirname() { echo /; }', '"$(dirname "$0")/y.sh"', C],
   ['cd "$X"\nR=$(git rev-parse --show-toplevel)', '"$R/lib/x.sh"', C],
+  ['', 'lib/@(a|b).sh', C],
+  ['D="$(dirname "$0")/a b"', '$D/x.sh', C],
+  ['D="$X/*"', '$D/s/x.sh', C],
+  ['D="$(dirname "$0")/"', '"${D%/}x.sh"', C],
+  ['read -r HOME', '~/lib/x.sh', C],
 ]);
 
 table('each way a variable becomes unknown', [
@@ -170,7 +202,59 @@ table('each way a variable becomes unknown', [
   ['f() { D=b; }\nD=lib', '"$D/s/x.sh"', U, 's/x.sh'],
   ['D=lib\nlocal D', '"$D/s/x.sh"', U, 's/x.sh'],
   ['D=lib\nif x; then D=b\nfi', '"$D/s/x.sh"', U, 's/x.sh'],
+  ['D=lib\nprintf -vD x', '"$D/s/x.sh"', U, 's/x.sh'],
+  ['D=lib\nlet D=2', '"$D/s/x.sh"', U, 's/x.sh'],
+  ['D=lib\nlet "D += 2"', '"$D/s/x.sh"', U, 's/x.sh'],
+  ['D=lib\ndeclare "D=b"', '"$D/s/x.sh"', U, 's/x.sh'],
+  ['D=lib\nexport "D=b"', '"$D/s/x.sh"', U, 's/x.sh'],
+  ['D=lib\nD=b :', '"$D/s/x.sh"', U, 's/x.sh'],
+  ['D=lib\nx=${ D=b; }', '"$D/s/x.sh"', P, 'b/s/x.sh'],
+  ['D=lib\nshopt -s lastpipe\necho | { D=b; }', '"$D/s/x.sh"', U, 's/x.sh'],
 ]);
+
+/** Each row: what stands above `. "$D/s/x.sh"`, where `D` was `lib` before. */
+const KNOWN = [P, 'lib/s/x.sh'];
+const LOST = [U, 's/x.sh'];
+table('a name that is computed may be any name', [
+  ['read "$v"', LOST],
+  ['read -rp "name: " "$v"', LOST],
+  ['read "${p}_x" y', LOST],
+  ['printf -v "$v" x', LOST],
+  ['printf -v"$v" x', LOST],
+  ['mapfile -t "$v" <f', LOST],
+  ['getopts ab "$v"', LOST],
+  ['unset "$v"', LOST],
+  ['unset -v "$v"', LOST],
+  ['declare "$v=b"', LOST],
+  ['declare -g "$v"=b', LOST],
+  ['readonly "$v=b"', LOST],
+  ['export $(cat .env)', LOST],
+  ['eval "$v=b"', LOST],
+  ['eval "${v}_x=\\"b\\""', LOST],
+  ['declare -n r=D\nr=b', LOST],
+  ['nameref r=D\nr=b', LOST],
+  ['declare -n r=D\nread r', LOST],
+  ['if x; then read "$v"; fi', LOST],
+  ['for i in 1 2; do read "$v"; done', LOST],
+  ['set_it() { read "$1"; }\nset_it D', LOST],
+  ['set_it() { read "$1"; }\nby() { set_it "$1"; }\nby D', LOST],
+  ['(read "$v")', KNOWN],
+  ['x=$(read "$v")', KNOWN],
+  ['read "$v" | cat', KNOWN],
+  ['set_it() { read "$1"; }', KNOWN],
+  ['set_it() { local "$1=b"; }\nset_it D', KNOWN],
+  ['read "a[$i]"', KNOWN],
+  ['read -p "$v" y', KNOWN],
+  ['read -rp"$v" y', KNOWN],
+  ['unset -f "$v"', KNOWN],
+  ['export -f "$v"', KNOWN],
+  ['declare -p "$v"', KNOWN],
+  ['eval "$v --a=b"', KNOWN],
+  ['eval "x=$v"', KNOWN],
+  ['local E="$v"', KNOWN],
+  ['read "$v"\nD=lib', KNOWN],
+].map(([above, [form, path]]) => [`D=lib\n${above}`, '"$D/s/x.sh"', form, path]));
+table('and in a loop it reaches the lines above it', [['D=lib\nfor i in 1 2; do', '"$D/s/x.sh"; read "$v"; done', U, 's/x.sh']]);
 
 table('what a branch holds inside, and what brackets take away', [
   ['if x; then\nD=$(dirname "$0")', '"$D/x.sh"\nfi', F, 'x.sh'],

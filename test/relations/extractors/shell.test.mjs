@@ -48,6 +48,27 @@ const moves = [
   ['a cd that may fail and go on', ['cd a || true'], UNKNOWN],
   ['cd || a message', ['cd a || echo no'], UNKNOWN],
   ['cd || braces that leave', ['cd a || { echo no; exit 1; }'], 'script-process a/y.sh'],
+  ['cd || a function that exits', ['die() { echo "$*" >&2; exit 1; }', 'cd a || die "no a"'], 'script-process a/y.sh'],
+  ['cd || a function that exits in a group', ['die() { { echo "$*"; exit 1; } >&2; }', 'cd a || die no >&2'], 'script-process a/y.sh'],
+  ['cd || a function that exits by another', ['die() { bye 1; }', 'bye() { exit "$1"; }', 'cd a || die'], 'script-process a/y.sh'],
+  ['cd || a function that exits in each arm', ['die() { if x; then exit 1; elif y; then exit 2; else bye; fi; }', 'bye() { exit; }', 'cd a || die'], 'script-process a/y.sh'],
+  ['cd || a function that exits and a comment', ['die() {', 'exit 1', '# the end', '}', 'cd a || die'], 'script-process a/y.sh'],
+  ['cd || braces that call it', ['die() { exit 1; }', 'cd a || { echo no; die; }'], 'script-process a/y.sh'],
+  ['cd || a function of another file', ['cd a || die no'], UNKNOWN],
+  ['cd || a function that may return', ['die() { [ -n "$1" ] || return; exit 1; }', 'cd a || die no'], UNKNOWN],
+  ['cd || a function without else', ['die() { if x; then exit 1; fi; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function with an arm that goes on', ['die() { if x; then exit 1; else echo; fi; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function with an elif that goes on', ['die() { if x; then exit 1; elif y; then :; else exit 1; fi; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function in brackets', ['die() ( exit 1 )', 'cd a || die'], UNKNOWN],
+  ['cd || a function that exits in brackets', ['die() { ( exit 1 ); }', 'cd a || die'], UNKNOWN],
+  ['cd || a function that exits in a pipe', ['die() { echo | exit 1; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function that sends the exit off', ['die() { exit 1 & }', 'cd a || die'], UNKNOWN],
+  ['cd || a function defined below', ['cd a || die', 'die() { exit 1; }'], UNKNOWN],
+  ['cd || a function defined in a branch', ['if x; then die() { exit 1; }; fi', 'cd a || die'], UNKNOWN],
+  ['cd || a function defined again', ['die() { exit 1; }', 'die() { :; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function defined again, the other way round', ['die() { :; }', 'die() { exit 1; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function that only calls itself', ['die() { die; }', 'cd a || die'], UNKNOWN],
+  ['cd || a function in brackets on the right', ['die() { exit 1; }', 'cd a || (die)'], UNKNOWN],
   ['eval of a variable that moves', ["c='cd ..'", 'eval "$c"'], UNKNOWN],
   ['cd in if', ['if x; then cd ..; fi'], UNKNOWN],
   ['cd in the condition', ['if ! cd a; then exit; fi'], UNKNOWN],
@@ -75,6 +96,16 @@ const moves = [
   ['CDPATH set and ./', ['CDPATH=/x', 'cd ./a'], 'script-process a/y.sh'],
   ['CDPATH emptied', ['CDPATH= cd a'], 'script-process a/y.sh'],
   ['a function that calls cd', ['f() { cd ..; }', 'f'], HERE],
+  ['cd $D of an empty name', ['D=', 'cd $D'], 'script-process ~/y.sh'],
+  ['cd "$D" of an empty name', ['D=', 'cd "$D"'], HERE],
+  ['cd after HOME=', ['HOME=/w', 'cd'], 'script-process /w/y.sh'],
+  ['cd in ${ }', ['x=${ cd a; }'], 'script-process a/y.sh'],
+  ['a function named cd', ['cd() { :; }', 'cd a'], UNKNOWN],
+  ['a function named cd that goes elsewhere', ['cd() { builtin cd /w; }', 'cd a'], UNKNOWN],
+  ['a function named cd and builtin cd', ['cd() { :; }', 'builtin cd a'], 'script-process a/y.sh'],
+  ['a function named cd that hands it on', ['cd() { builtin cd "$@" && ls; }', 'cd a'], 'script-process a/y.sh'],
+  ['functions that silence pushd and popd', ['pushd() { command pushd "$1" >/dev/null; }', 'popd() { command popd >/dev/null; }', 'pushd a', 'pushd b', 'popd'], 'script-process a/y.sh'],
+  ['cd in a stretch the reader could not take apart', ['cd a', 'a ) cd b'], 'script-part b/y.sh'],
   ['trap', ["trap 'cd /' EXIT"], HERE],
   ['bash -c', ["bash -c 'cd /'"], HERE],
 ];
@@ -127,6 +158,81 @@ describe('functions and tests of bats', () => {
     assert.deepEqual(await dots('f() { . ./y.sh; }\n(cd ..)\nf'), ['1 script-process y.sh']);
     assert.deepEqual(await dots('f() { . ./y.sh; }\ncd "$(dirname "$0")/.."\nf'), ['1 computed ./y.sh']);
   });
+  it('no call may find the folder moved', async () => {
+    const start = ['1 script-process y.sh'];
+    const unknown = ['1 computed ./y.sh'];
+    for (const [rest, expected] of [
+      ['(cd a; f)', unknown],
+      ['x=$(cd a; f)', unknown],
+      ['(cd a; run f)', unknown],
+      ['g() { cd a; f; }', unknown],
+      ['g() { cd a; h; }\nh() { f; }', unknown],
+      ['g() { for i in 1 2; do f; cd a; done; }', unknown],
+      ['g() { while x; do while x; do f; done; cd a; done; }', unknown],
+      ['g() { pushd a; f; popd; }', unknown],
+      ['g() { eval "cd a"; f; }', unknown],
+      ['(cd a); f', start],
+      ['g() { f; cd a; }', start],
+      ['g() { (cd a); f; }', start],
+      ['g() { cd a | cat; f; }', start],
+      ['g() { cd a; }\nh() { f; }', start],
+      ['g() { for i in 1 2; do (cd a); f; done; }', start],
+      ['g() { for i in 1 2; do cd a; done | cat; f; }', start],
+    ])
+      assert.deepEqual(await dots(`f() { . ./y.sh; }\n${rest}`), expected, rest);
+  });
+  it('a value the top level gives after the first call is not known', async () => {
+    assert.deepEqual(await dots('f() { . "$D/x.sh"; }\nf\nD=lib'), ['1 computed "$D/x.sh"']);
+    assert.deepEqual(await dots('f() { . "$D/x.sh"; }\ng() { f; }\ng\nD=lib'), ['1 computed "$D/x.sh"']);
+    assert.deepEqual(await dots('f() { . "$D/x.sh"; }\ng() { :; }\ng\nD=lib\nf'), ['1 script-process lib/x.sh']);
+  });
+  it('nor one that stands in front of a call, or that a test of bats sets', async () => {
+    assert.deepEqual(await dots('D=lib\nf() { . "$D/x.sh"; }\nD=b f'), ['2 computed "$D/x.sh"']);
+    assert.deepEqual(await dots('D=lib\nf() { . "$D/x.sh"; }\nD=b run f'), ['2 computed "$D/x.sh"']);
+    assert.deepEqual(await dots('D=lib\nf() { . "$D/x.sh"; }\nD=b g'), ['2 script-process lib/x.sh']);
+    assert.deepEqual(await dots('D=lib\nf() { . "$D/x.sh"; }\n@test "a" {\n  D=b\n  f\n}', 'app/a.bats'), ['2 computed "$D/x.sh"']);
+  });
+  it('a name that several functions set holds until one of them may be called', async () => {
+    const g = 'g() { D=b; }\n';
+    assert.deepEqual(await dots(`${g}f() { D=lib; g; . "$D/x.sh"; }`), ['2 computed "$D/x.sh"']);
+    assert.deepEqual(await dots(`${g}h() { g; }\nf() { D=lib; h; . "$D/x.sh"; }`), ['3 computed "$D/x.sh"']);
+    assert.deepEqual(await dots(`${g}f() { local D=lib; g; . "$D/x.sh"; }`), ['2 computed "$D/x.sh"']);
+    assert.deepEqual(await dots(`${g}f() { D=lib; for i in 1; do . "$D/x.sh"; g; done; }`), ['2 computed "$D/x.sh"']);
+    assert.deepEqual(await dots(`${g}f() { D=lib; . "$D/x.sh"; g; }`), ['2 script-process lib/x.sh']);
+    assert.deepEqual(await dots(`${g}f() { D=lib; (g); x=$(g); . "$D/x.sh"; }`), ['2 script-process lib/x.sh']);
+    assert.deepEqual(await dots(`${g}log() { local m=1; }\nf() { D=lib; log; . "$D/x.sh"; }`), ['3 script-process lib/x.sh']);
+    assert.deepEqual(await dots('g() { E=b; }\nf() { D=lib; g; . "$D/x.sh"; }'), ['2 script-process lib/x.sh']);
+  });
+  it('a computed name reaches what functions read', async () => {
+    assert.deepEqual(await dots('D=lib\nread "$v"\nf() { . "$D/x.sh"; }'), ['3 computed "$D/x.sh"']);
+    assert.deepEqual(await dots('D=lib\nf() { read "$1"; . "$D/x.sh"; }'), ['2 computed "$D/x.sh"']);
+  });
+  it('bats reads a file that moves the folder again from where it ended', async () => {
+    assert.deepEqual(await dots('. ./w.sh\ncd a\n. ./x.sh\ncd "$BATS_TEST_DIRNAME"\n. ./y.sh', 'app/a.bats'), ['1 computed ./w.sh', '3 script-part a/x.sh', '5 script-file y.sh']);
+    assert.deepEqual(await dots('(cd a)\n. ./w.sh', 'app/a.bats'), ['2 script-process w.sh']);
+    assert.deepEqual(await dots('. ./w.sh\ncd a', 'app/a.bash'), ['1 script-process w.sh']);
+  });
+  it('a function without a name in zsh', async () => {
+    assert.deepEqual(await dots('D=a\n() { local D=b; . "$D/s/x.zsh"; . "${0:h}/y.zsh"; }\n. "$D/s/x.zsh"\n. "${0:h}/y.zsh"', 'app/a.zsh'), ['2 script-process b/s/x.zsh', '2 computed "${0:h}/y.zsh"', '3 script-part s/x.zsh', '4 script-file y.zsh']);
+    assert.deepEqual(await dots('[[ a ]] && () { . "${0:h}/y.zsh"; }', 'app/a.zsh'), ['1 computed "${0:h}/y.zsh"']);
+  });
+  it('the last stage of a pipe in zsh and ksh is a branch, in bash a process', async () => {
+    assert.deepEqual(await dots('true | cd a\n. ./y.sh', 'app/a.zsh'), ['2 computed ./y.sh']);
+    assert.deepEqual(await dots('true | cd a\n. ./y.sh', 'app/a.ksh'), ['2 computed ./y.sh']);
+    assert.deepEqual(await dots('cd a | true\n. ./y.sh', 'app/a.zsh'), ['2 script-process y.sh']);
+    assert.deepEqual(await dots('true | cd a\n. ./y.sh'), ['2 script-process y.sh']);
+  });
+  it('what cd and pushd do in zsh', async () => {
+    assert.deepEqual(await dots('command cd a\n. ./x\nbuiltin cd a\n. ./x\nchdir b\n. ./x\npushd c\npushd\npopd\n. ./x', 'app/a.zsh'), ['2 script-process x', '4 script-process a/x', '6 script-process a/b/x', '10 script-process a/b/c/x']);
+    assert.deepEqual(await dots('pushd\n. ./x\npopd\n. ./x', 'app/a.zsh'), ['2 script-process ~/x', '4 script-process x']);
+    assert.deepEqual(await dots('chdir b\n. ./x'), ['2 script-process x']);
+  });
+  it('ksh: $0 in a function, and names of a function written without its word', async () => {
+    assert.deepEqual(await dots('function f { . "$(dirname "$0")/x"; }', 'app/a.ksh'), ['1 computed "$(dirname "$0")/x"']);
+    assert.deepEqual(await dots('D=a\nf() { typeset D=b; }\n. "$D/s/x"', 'app/a.ksh'), ['3 script-part s/x']);
+    assert.deepEqual(await dots('D=a\nfunction f { typeset D=b; }\n. "$D/s/x"', 'app/a.ksh'), ['3 script-process a/s/x']);
+    assert.deepEqual(await dots('D=a\nf() { :; }\nD=b f\n. "$D/s/x"', 'app/a.ksh'), ['4 script-part s/x']);
+  });
   it('a function in zsh does not know $0', async () => {
     assert.deepEqual(await dots('f() { . "${0:h}/x.zsh"; }', 'app/a.zsh'), ['1 computed "${0:h}/x.zsh"']);
   });
@@ -146,6 +252,10 @@ describe('functions and tests of bats', () => {
 });
 
 describe('what the walk hands over', () => {
+  it('an expansion that gives nothing is no word, unless it stands in quotes', async () => {
+    const got = await shellCommands('S=\n$S ./x $S a\n"$S" b "$S"\n$U c');
+    assert.deepEqual(got.slice(1).map((c) => c.words), [['./x', 'a'], ['"$S"', 'b', '"$S"'], ['$U', 'c']]);
+  });
   it('every command, with its name, assignments and the functions of the file', async () => {
     const got = await shellCommands('f() { :; }\na=1 b=2\nX=1 cmd y >z\nif [ -f x ]; then echo "$(g)"; fi\ncat <<E\n$(h)\nE\ncat <<\'E\'\n$(i)\nE\n');
     assert.deepEqual(got.map((c) => c.name ?? c.assignments.join(',')).sort(), [':', '[', 'a,b', 'cat', 'cat', 'cmd', 'echo', 'g', 'h'].sort());
@@ -234,6 +344,11 @@ describe('long and deep inputs, counted in visits of nodes', () => {
     ['2000 nested for', `${'for a in 1; do D=$a; '.repeat(2000)}b; ${'done; '.repeat(2000)}`, 1],
     ['10 000 characters of $(', `a ${'$('.repeat(5000)}b${')'.repeat(5000)}`, 1],
     ['10 000 characters of $( unclosed', `a ${'$('.repeat(5000)}`, 0],
+    ['5000 branches in a row', Array.from({ length: 5000 }, (_, i) => `if a; then D=${i}; cd x; else D=b; fi; . "$D/x"`).join('\n'), 25000],
+    ['10 000 names', `${Array.from({ length: 10000 }, (_, i) => `V${i}=a`).join('\n')}\n${Array.from({ length: 10000 }, (_, i) => `. "$V${i}/x"`).join('\n')}`, 20000],
+    ['5000 functions in a chain', Array.from({ length: 5000 }, (_, i) => `f${i}() { D${i}=a; cd x; f${i + 1}; . $D${i}/x; }`).join('\n'), 20000],
+    ['5000 functions that end in the next', `${Array.from({ length: 5000 }, (_, i) => `f${i}() { f${i + 1}; }`).join('\n')}\nf5000() { exit 1; }\ncd a || f0\n. ./x`, 5000],
+    ['5000 callers of a function that sets any name', `f() { read "$1"; D=a; cd b; }\n${Array.from({ length: 5000 }, (_, i) => `g${i}() { D=b; f; . $D/x; }\ng${i}`).join('\n')}`, 20000],
   ];
   for (const [name, code, commands] of inputs) {
     it(name, async () => {
@@ -242,6 +357,11 @@ describe('long and deep inputs, counted in visits of nodes', () => {
       assert.ok(done.visits <= 6 * done.nodes + 100, `${done.visits} visits for ${done.nodes} nodes`);
     });
   }
+});
+
+it('a word of 1 MB costs no more visits than a short one', async () => {
+  const words = [(n) => `. "${'a/'.repeat(n)}"`, (n) => `. ${'a'.repeat(n)}`, (n) => `eval '$${'a'.repeat(n)}'`, (n) => `eval '${' ;$a${a'.repeat(n / 4)}'`, (n) => `let '${'a['.repeat(n)}'`, (n) => `let '${'a'.repeat(n)}'`];
+  for (const word of words) assert.equal((await work(word(1 << 19))).visits, (await work(word(4))).visits, word(4));
 });
 
 describe('what the reader of the grammar leaves to the walk', () => {
@@ -256,6 +376,11 @@ describe('what the reader of the grammar leaves to the walk', () => {
   it('the body of a test on its first line cannot be read, so what follows in it has no known start', async () => {
     assert.deepEqual(await dots('@test "x" { cd ..; . ./y.sh\n. ./z.sh\n}\n. ./w.sh', 'app/a.bats'), ['1 computed ./y.sh', '2 computed ./z.sh', '4 script-process w.sh']);
     assert.deepEqual(await dots('@test "x" { load a }\n. ./w.sh', 'app/a.bats'), ['2 script-process w.sh']);
+  });
+  it('in an error, what the text seems to give or to move is unknown', async () => {
+    assert.deepEqual(await dots('D=lib\ncase x { (x) D=b;; }\n. "$D/s/x"', 'app/a.zsh'), ['3 script-part s/x']);
+    assert.deepEqual(await dots('for i in 1 2; { . ./x; cd a }\n. ./y', 'app/a.zsh').then((d) => d[0]), '1 computed ./x');
+    assert.deepEqual(await dots('D=lib\ncase x { (x) E=b;; }\ncase x { (x) D=b;; }\n. "$D/s/x"', 'app/a.zsh'), ['4 script-part s/x']);
   });
   it('a stray keyword says the structure is lost', async () => {
     assert.deepEqual(await dots('D=x\ncd ..\nfi\n. ./y.sh\n. "$(dirname "$0")/z.sh"', 'app/a.zsh'), ['4 computed ./y.sh', '5 script-file z.sh']);

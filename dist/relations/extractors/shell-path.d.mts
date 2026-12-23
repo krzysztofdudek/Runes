@@ -46,6 +46,8 @@ export interface WordContext {
         end: number;
     } | undefined;
     readonly zsh: boolean;
+    /** What a bare `~` stands for. */
+    readonly home: ShellValue;
 }
 /**
  * The value of one word as bash reads it: quotes and backslashes taken off, pieces glued together. `assigned` says the word is the value of an assignment, where nothing is split or matched against files.
