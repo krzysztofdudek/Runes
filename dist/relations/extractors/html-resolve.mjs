@@ -1,3 +1,7 @@
+import path from 'node:path';
+import { findElements } from '../embedded-views.mjs';
+import { joinRel } from '../file-view.mjs';
+import { readViteFolders, VITE_CONFIG_FILES } from './bundler-alias.mjs';
 const SCHEME_OR_HOST = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[\\/]{2})/;
 /** The address as a browser cuts it out: no control character or space at its ends, no tab or line end inside. */
 function trimmed(address) {
@@ -25,27 +29,208 @@ function decoded(name) {
         return undefined;
     }
 }
-/** The file an address of a page names. The start of the site and `<base href>` are not followed, so such an address is `unfollowed`. */
-export function resolvePageAddress(use, deps) {
-    const address = trimmed(use.specifier);
-    if (SCHEME_OR_HOST.test(address))
-        return { miss: 'outside' };
-    const name = decoded(address.replaceAll('\\', '/').split(/[?#]/, 1)[0]);
-    if (use.callForm === 'page-base' || name === undefined || name === '' || name.startsWith('/') || name.includes('\0'))
-        return { miss: 'unfollowed' };
-    const written = name.split('/');
-    const segments = use.fromFile.split('/').slice(0, -1);
-    for (const segment of written) {
-        if (segment === '..') {
-            if (segments.pop() === undefined)
-                return { miss: 'outside' };
+const UNFOLLOWED = { miss: 'unfollowed' };
+const OUTSIDE = { miss: 'outside' };
+/** What a base holds when a tool of templates, or a character reference, has a part in it. */
+const SIGN = /[{<$&]|\[\[|^@|%(?![0-9A-Fa-f]{2})|%[A-Z_]{3,}%/;
+/** The endings Vite adds to a name, in its order, which is not TypeScript's. */
+const VITE_ENDINGS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
+const reads = new WeakMap();
+function readOf(deps) {
+    let read = reads.get(deps);
+    if (read === undefined)
+        reads.set(deps, (read = { bases: new Map(), sites: new Map() }));
+    return read;
+}
+const folderOf = (file) => path.posix.dirname(file).replace(/^\.$/, '');
+/** The `href` of the first `<base>` of a page that has one; null without one. */
+function baseOf(page, deps) {
+    const { bases } = readOf(deps);
+    let base = bases.get(page);
+    if (base === undefined) {
+        const element = findElements(deps.files.read(page) ?? '', 'page').find(({ name, attributes }) => name === 'base' && attributes.has('href'));
+        bases.set(page, (base = element?.attributes.get('href') ?? null));
+    }
+    return base;
+}
+/** Whether a `package.json` names Vite among what the project needs to run and to be built. */
+function namesVite(manifest, deps) {
+    try {
+        const read = JSON.parse((deps.files.read(manifest) ?? '').replace(/^\uFEFF/, ''));
+        return ['dependencies', 'devDependencies'].some((field) => Object.hasOwn(read?.[field] ?? {}, 'vite'));
+    }
+    catch {
+        return false;
+    }
+}
+/** What the folder itself says: its configurations of Vite, else its `package.json`. */
+function ownSite(folder, deps) {
+    const configs = VITE_CONFIG_FILES.map((name) => joinRel(folder, name)).filter((file) => deps.files.isFile(file));
+    if (configs.length > 0) {
+        const read = configs.map((file) => {
+            const text = deps.files.read(file);
+            return text === undefined ? undefined : readViteFolders(text, folder);
+        });
+        const first = read[0];
+        return first !== undefined && read.every((each) => each?.root === first.root && each.publicDir === first.publicDir) ? { ...first, based: read.some((each) => each.based) } : 'unknown';
+    }
+    const manifest = joinRel(folder, 'package.json');
+    return deps.nearestPackageJson(manifest) === manifest && namesVite(manifest, deps) ? { root: folder, publicDir: joinRel(folder, 'public'), based: false } : null;
+}
+/** The nearest folder at or above this one that makes a Vite project. */
+function siteOf(folder, deps) {
+    const { sites } = readOf(deps);
+    const passed = [];
+    let site = null;
+    for (let dir = folder;; dir = folderOf(dir)) {
+        const known = sites.get(dir);
+        if (known !== undefined) {
+            site = known;
+            break;
         }
+        passed.push(dir);
+        site = ownSite(dir, deps);
+        if (site !== null || dir === '')
+            break;
+    }
+    for (const dir of passed)
+        sites.set(dir, site);
+    return site;
+}
+const holds = (folder, path) => folder === '' || path === folder || path.startsWith(`${folder}/`);
+/** What Vite does with a page: builds one of its root, copies one of its public folder as it stands, and leaves any other alone. */
+function roleOf(page, { root, publicDir }) {
+    if (holds(publicDir, page) && !holds(publicDir, root))
+        return 'copied';
+    return holds(root, page) ? 'built' : 'left';
+}
+/** The segments of a path after `.` and `..`, from those it starts at. `climbed`: a `..` had nothing to leave. */
+function walked(from, name) {
+    const segments = from === '' ? [] : from.split('/');
+    const written = name.split('/');
+    let climbed = false;
+    for (const segment of written) {
+        if (segment === '..')
+            climbed = segments.pop() === undefined || climbed;
         else if (segment !== '.')
             segments.push(segment);
     }
-    const last = written[written.length - 1];
+    // An empty segment is one a `..` leaves, as a browser counts it, and no part of a file's path.
+    return { segments, climbed, folder: ['', '.', '..'].includes(written[written.length - 1]) };
+}
+/** Step 3: an address from the folder of the page. */
+function fromPage(name, page, deps) {
+    const { segments, climbed, folder } = walked(folderOf(page), name);
+    if (climbed)
+        return OUTSIDE;
     const file = segments.filter((segment) => segment !== '').join('/');
-    if (last !== '' && last !== '.' && last !== '..' && deps.files.isFile(file))
+    if (!folder && deps.files.isFile(file))
         return { file };
-    return { miss: segments.slice(0, -1).includes('node_modules') ? 'outside' : 'unfollowed' };
+    return segments.slice(0, -1).includes('node_modules') ? OUTSIDE : UNFOLLOWED;
+}
+/** Step 4: an address from the start of the site, which only Vite's folders tell, and only for a page Vite serves. A `..` stops at the start. */
+function fromSite(name, page, module, deps) {
+    const site = siteOf(folderOf(page), deps);
+    if (site === null || site === 'unknown')
+        return UNFOLLOWED;
+    const role = roleOf(page, site);
+    // Vite writes `base` before an address of a page it builds, and none of one it copies.
+    if (role === 'left' || (role === 'copied' && site.based))
+        return UNFOLLOWED;
+    const { segments, folder } = walked('', name.slice(1));
+    const rest = segments.filter((segment) => segment !== '').join('/');
+    if (!folder) {
+        for (const start of role === 'copied' ? [site.publicDir] : [site.publicDir, site.root]) {
+            const file = joinRel(start, rest);
+            if (deps.files.isFile(file))
+                return { file };
+        }
+    }
+    if (rest.startsWith('node_modules/'))
+        return OUTSIDE;
+    return (module && role === 'built' ? imported(rest, joinRel(site.root, path.posix.basename(page)), deps) : undefined) ?? UNFOLLOWED;
+}
+/** Whether Vite may take another file than TypeScript did: a file of the same name with another ending, one beside the folder whose index it is, or a file of types, which Vite never takes. */
+function disputed(file, deps) {
+    if (/\.d\.[cm]?ts$/.test(file))
+        return true;
+    const ending = path.posix.extname(file);
+    const stem = file.slice(0, file.length - ending.length);
+    const stems = path.posix.basename(stem) === 'index' ? [stem, folderOf(file)] : [stem];
+    return stems.some((each) => VITE_ENDINGS.some((other) => `${each}${other}` !== file && deps.files.isFile(`${each}${other}`)));
+}
+/** Step 6: the file an `import` of the name would take, written in `from`. Only one under that name and one ending: `rootDirs`, `moduleSuffixes` and `types` of a `package.json` are TypeScript's alone. */
+function imported(name, from, deps) {
+    const answer = deps.asTypeScript(/^\.{1,2}(?:\/|$)/.test(name) ? name : `./${name}`, from);
+    if (answer === undefined || !('file' in answer))
+        return undefined;
+    const asked = walked(folderOf(from), name).segments.filter((segment) => segment !== '').join('/').replace(/\.[cm]?jsx?$/, '');
+    const named = answer.file.startsWith(asked) && /^(?:\/index)?\.\w+$/.test(answer.file.slice(asked.length));
+    return named && !disputed(answer.file, deps) ? answer : undefined;
+}
+/** Whether the site of the page starts below the root of its server, where a browser counts a base from. */
+function movedSite(page, deps) {
+    const site = siteOf(folderOf(page), deps);
+    return site !== null && site !== 'unknown' && site.based;
+}
+/** Step 5: an address after `<base href>`. A browser counts it from the base, a bundler from the page. */
+function afterBase(name, page, deps) {
+    const written = baseOf(page, deps);
+    if (written === null)
+        return UNFOLLOWED;
+    const base = trimmed(written);
+    if (SIGN.test(base))
+        return UNFOLLOWED;
+    if (SCHEME_OR_HOST.test(base))
+        return OUTSIDE;
+    if (name.startsWith('/'))
+        return fromSite(name, page, false, deps);
+    const address = base.replaceAll('\\', '/').split(/[?#]/, 1)[0];
+    // The last part of a base names a file of the server and no folder, unless it is `.` or `..`.
+    const folder = decoded(/(?:^|\/)\.{1,2}$/.test(address) ? `${address}/` : address.slice(0, address.lastIndexOf('/') + 1));
+    if (folder === undefined || folder.includes('\0'))
+        return UNFOLLOWED;
+    if (folder.startsWith('/') && movedSite(page, deps))
+        return UNFOLLOWED;
+    const based = folder.startsWith('/') ? fromSite(folder + name, page, false, deps) : fromPage(folder + name, page, deps);
+    const beside = fromPage(name, page, deps);
+    if (beside === undefined || !('file' in beside))
+        return based;
+    if (based === undefined || !('file' in based))
+        return UNFOLLOWED;
+    return based.file === beside.file ? based : { miss: { split: [based.file, beside.file].sort() } };
+}
+/** The file an address of a page names. */
+export function resolvePageAddress(use, deps) {
+    const address = trimmed(use.specifier);
+    if (SCHEME_OR_HOST.test(address))
+        return OUTSIDE;
+    const name = decoded(address.replaceAll('\\', '/').split(/[?#]/, 1)[0]);
+    if (name === undefined || name === '' || name.includes('\0'))
+        return UNFOLLOWED;
+    // A `..` above the start of the site stays there for a browser, and climbs out of the root for a build of Vite's.
+    if (name.startsWith('/') && walked('', name.slice(1)).climbed)
+        return UNFOLLOWED;
+    if (use.callForm === 'page-base')
+        return afterBase(name, use.fromFile, deps);
+    const module = use.callForm === 'page-module';
+    if (name.startsWith('/'))
+        return fromSite(name, use.fromFile, module, deps);
+    const found = fromPage(name, use.fromFile, deps);
+    if (!module || found === undefined || 'file' in found || found.miss !== 'unfollowed')
+        return found;
+    const site = siteOf(folderOf(use.fromFile), deps);
+    if (site === null || (site !== 'unknown' && roleOf(use.fromFile, site) !== 'built'))
+        return found;
+    return imported(name, use.fromFile, deps) ?? found;
+}
+/** What an address in a style of a page means apart from the rules of stylesheets: from `/` it counts as the page's own, and after a `<base href>` a relative one is not followed. null: the rules of stylesheets hold. */
+export function resolvePageStyleAddress(specifier, page, deps) {
+    const address = trimmed(specifier);
+    if (SCHEME_OR_HOST.test(address))
+        return null;
+    const based = baseOf(page, deps) !== null;
+    if (/^[\\/]/.test(address))
+        return resolvePageAddress({ specifier, fromFile: page, callForm: based ? 'page-base' : 'page' }, deps);
+    return based ? UNFOLLOWED : null;
 }
