@@ -133,7 +133,6 @@ e2e/pictograms-react/components-test.js:14	e2e/test-utils/icon-package.js
 e2e/pictograms/PublicAPI-test.js:12	e2e/test-utils/icon-package.js
 e2e/pictograms/components-test.js:12	packages/icon-build-helpers/src/index.js
 e2e/pictograms/components-test.js:14	e2e/test-utils/icon-package.js
-examples/class-prefix/index.html:11	examples/class-prefix/src/main.jsx
 examples/class-prefix/src/index.scss:1	packages/react/index.scss
 examples/class-prefix/src/main.jsx:1	examples/class-prefix/src/index.scss
 examples/class-prefix/src/main.jsx:5	examples/class-prefix/src/App.jsx
@@ -141,15 +140,12 @@ examples/codesandbox-styles/index.html:21	examples/codesandbox-styles/main.js
 examples/codesandbox-styles/index.html:9	examples/codesandbox-styles/favicon.svg
 examples/codesandbox-styles/main.js:1	examples/codesandbox-styles/style.scss
 examples/codesandbox-styles/style.scss:1	packages/styles/index.scss
-examples/custom-theme/index.html:11	examples/custom-theme/src/main.jsx
-examples/custom-theme/index.html:5	examples/custom-theme/src/favicon.svg
 examples/custom-theme/src/index.scss:17	packages/react/scss/components/button/_tokens.scss
 examples/custom-theme/src/index.scss:20	packages/react/index.scss
 examples/custom-theme/src/index.scss:3	packages/react/scss/_themes.scss
 examples/custom-theme/src/index.scss:6	packages/react/scss/_theme.scss
 examples/custom-theme/src/main.jsx:1	examples/custom-theme/src/index.scss
 examples/custom-theme/src/main.jsx:5	examples/custom-theme/src/App.jsx
-examples/id-prefix/index.html:11	examples/id-prefix/src/main.jsx
 examples/id-prefix/src/index.scss:1	packages/react/index.scss
 examples/id-prefix/src/main.jsx:1	examples/id-prefix/src/index.scss
 examples/id-prefix/src/main.jsx:5	examples/id-prefix/src/App.jsx
@@ -166,8 +162,6 @@ examples/nextjs/src/scss/styles.scss:3	packages/react/scss/_layer.scss
 examples/nextjs/src/scss/styles.scss:4	packages/react/scss/_themes.scss
 examples/nextjs/src/scss/styles.scss:5	packages/react/scss/_theme.scss
 examples/nextjs/src/scss/styles.scss:6	packages/react/scss/components/button/_index.scss
-examples/v10-token-compat-in-v11/index.html:11	examples/v10-token-compat-in-v11/src/main.jsx
-examples/v10-token-compat-in-v11/index.html:5	examples/v10-token-compat-in-v11/src/favicon.svg
 examples/v10-token-compat-in-v11/src/index.scss:1	packages/react/index.scss
 examples/v10-token-compat-in-v11/src/index.scss:2	examples/v10-token-compat-in-v11/src/type.scss
 examples/v10-token-compat-in-v11/src/index.scss:3	examples/v10-token-compat-in-v11/src/layout.scss
