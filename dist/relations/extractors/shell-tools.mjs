@@ -1,4 +1,4 @@
-import { calledBy } from './shell-command.mjs';
+import { calledBy, unquoted } from './shell-command.mjs';
 import { pathFrom, SCRIPT_FOLDER, shellValue } from './shell-path.mjs';
 const SHELLCHECK = /^#\s*shellcheck\s/;
 const SOURCE = /\ssource=(?:"([^"]*)"|'([^']*)'|(\S+))/;
@@ -20,7 +20,8 @@ function directivesIn(root, content) {
                 if (alone()) {
                     if (pending !== undefined && row !== pending.row + 1)
                         pending = undefined;
-                    const text = cursor.nodeText.replace(/\r+$/, '');
+                    // A second `#` begins a remark.
+                    const text = cursor.nodeText.replace(/\r+$/, '').replace(/\s#.*$/, '');
                     const found = SHELLCHECK.test(text) ? SOURCE.exec(text) : null;
                     const source = found === null ? undefined : (found[1] ?? found[2] ?? found[3]);
                     // `/dev/null` speaks to ShellCheck alone.
@@ -83,16 +84,16 @@ export function sourcePath(command, source) {
 }
 /** Whether the command reads a file with `source` or `.` of the shell itself. */
 export function isSource(command, bats) {
-    const { name, inShell } = calledBy(command.words, bats);
-    const text = name?.text.replace(/["'\\\r]/g, '');
-    return inShell && (text === 'source' || text === '.') && !command.functions.has(text);
+    const { name, inShell } = calledBy(command, bats);
+    const text = name === undefined ? '' : unquoted(name.text);
+    return inShell && (text === 'source' || text === '.');
 }
 /** `load x` of bats: the word, and its two readings, `x.bash` and then `x`. */
 export function loadUse(command, bats) {
-    const { name, args, behind } = calledBy(command.words, bats);
+    const { name, args, behind } = calledBy(command, bats);
     const word = args[0];
     // `load` is a function of bats: `builtin` and `command` pass it by, and another program cannot call it.
-    if (word === undefined || name?.text !== 'load' || command.functions.has('load') || [...behind].some((b) => b !== 'run' && b !== 'time'))
+    if (word === undefined || name === undefined || unquoted(name.text) !== 'load' || [...behind].some((b) => b !== 'run' && b !== 'time'))
         return undefined;
     const plain = pathFrom(command.testFolder, word.value, word.text);
     if (plain.callForm === 'computed' || plain.specifier.endsWith('/'))

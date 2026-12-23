@@ -90,10 +90,17 @@ The line of a use is the line its path starts on. The kind is `'import'`.
 | `# shellcheck source=x` above a `source` | the author names the file. It goes first, and the path in the command after it. `/dev/null` names nothing, and Runes reads the command as if the line were not there |
 | `./x`, `a/x`, `"$D/x"` as a command | a program or a script of the project, in any language |
 | `bash x`, also with `sh`, `dash`, `ash`, `ksh`, `mksh`, `zsh` | the first argument that is no option |
-| `python x.py`, `node x.mjs` | the first argument that is no option, when it ends as a file of that language does |
+| `python x.py`, also with `python2`, `python3` and `python3.12` | the first argument that is no option, when it ends in `.py` |
+| `node x.mjs` | the first argument that is no option, when it ends in `.js`, `.mjs`, `.cjs` or `.jsx` |
 | `install=x` in a `PKGBUILD` | the script of the package, beside the `PKGBUILD` |
 
 Words that run another command do not hide it: `builtin`, `command`, `exec`, `sudo`, `env`, `time`, `timeout`, `nohup`, `nice`, `xargs`, and `run` in bats. Neither does the folder of a system program, `/usr/bin/env bash x`.
+
+Runes knows the options of these words and which of them take a value. An option it does not know means no use, because nobody can tell which word is the command. So do the options that move the folder, hold the command in a string or run it elsewhere: `env -C`, `env -S`, `sudo -i`, `sudo -D`, `sudo -R` and `sudo -h`. `run` counts in a `.bats` file alone: a `.bash` helper does not say that bats reads it.
+
+`bash -n x.sh` and `node --check x.mjs` check a file without running it, and they are uses too.
+
+**ShellCheck's line** stands in the block of comment lines directly above the command, and holds for every `source` in that command, also inside an `if` or a function. A blank line ends the block. ShellCheck itself reads more: it passes over blank lines, and a line above the first command of a file holds for the whole file.
 
 A use stands wherever the shell runs it: in a condition, a loop, a function, brackets, `$( … )`, and in a here-document whose mark has no quotes.
 
@@ -104,7 +111,8 @@ A use stands wherever the shell runs it: in a condition, a loop, a function, bra
 - **Code in a string:** `eval "…"`, `bash -c "…"`, `trap "…"`, `ssh h "…"`, `python -c`, `python -m`.
 - **Data:** `cat x`, `cp x y`, `[ -f x ]`, `awk -f x`, `docker build -f x`, `make -C x`, `source <(x)`.
 - **Text:** a comment, a string, a here-document whose mark has quotes.
-- `source`, `.` or `load` in a file that defines a function of that name.
+- **A function of the file:** a file that defines a function named `source`, `.` or `load`, or like a word that runs another command, a shell or an interpreter (`sudo`, `run`, `env`, `bash`, `python`), calls that function. `command sudo ./x.sh`, `/usr/bin/sudo ./x.sh` and `env bash x.sh` pass it by, and so they are uses.
+- **The list of a loop** in zsh, `for f (a/x.zsh b/y.zsh)`. Runes looks for it because the grammar reads a command there.
 - **Names:** a function, a variable, an alias, `autoload` of zsh. The script does not say which file they come from.
 
 ## Where a path starts

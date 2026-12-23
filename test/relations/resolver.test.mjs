@@ -1070,6 +1070,8 @@ describe('a use written in a shell script', () => {
     ['app/a.sh', 'bash "$ROOT/lib/y.sh"', 'lib/y.sh'],
     ['app/a.sh', '. "$ROOT/l/two.bash"', { ambiguous: ['one/l/two.bash', 'two/l/two.bash'] }],
     ['app/a.sh', '. z.sh', { ambiguous: ['one/z.sh', 'two/z.sh'] }],
+    ['app/a.zsh', 'source "$ROOT/l/two.bash"', { ambiguous: ['one/l/two.bash', 'two/l/two.bash'] }],
+    ['app/a.zsh', 'source /etc/x.zsh', { reason: 'outside' }],
     ['app/a.sh', '. "$f"', { reason: 'unfollowed' }],
     ['app/a.sh', '. /etc/x.sh', { reason: 'outside' }],
     ['app/a.sh', '# shellcheck source=lib/y.sh\n. "$X"', 'lib/y.sh'],
@@ -1112,6 +1114,20 @@ describe('a use written in a shell script', () => {
       }
     });
   }
+  it('passes over the files the consumer excludes', () => {
+    const files = listedFileView(['app/b.sh', 'one/l/x.sh', 'out/l/x.sh'], () => '');
+    const resolve = makeResolvePathToFile('/nowhere', undefined, (file) => file.startsWith('out/') || file === 'app/b.sh', { files });
+    expect(resolve('b.sh', 'app/a.sh', 'bash', false, undefined, 'script-file')).toBe(undefined);
+    expect(resolve('l/x.sh', 'app/a.sh', 'bash', false, undefined, 'script-part')).toBe('one/l/x.sh');
+  });
+  it('asks no other language about several files in the edge walk', () => {
+    const asked = [];
+    const resolvePathToFile = Object.assign(() => undefined, { explainMiss: (specifier, from, language) => { asked.push(language); return { split: ['a', 'b'] }; } });
+    const resolver = makeResolver({ ownerIndex: { ownerOf: (f) => f }, symbolTable: new SymbolTable(), resolvePathToFile });
+    for (const language of ['go', 'php', 'python', 'typescript', 'css', 'scss', 'html', 'c', 'cpp', 'rust', 'java', 'kotlin', 'ruby', 'csharp']) expect(resolver.classify({ kind: 'path', specifier: 'x' }, 'app/a', language).kind).toBe('absent');
+    expect(asked).toEqual([]);
+    expect(resolver.classify({ kind: 'path', specifier: 'x', callForm: 'script-part' }, 'app/a', 'bash')).toEqual({ kind: 'ambiguous' });
+  });
   it('is found only under the exact case of its name', () => {
     const resolve = makeResolvePathToFile('/nowhere', undefined, undefined, { files: listedFileView(['app/B.sh'], () => '') });
     expect(resolve('b.sh', 'app/a.sh', 'bash', false, undefined, 'script-file')).toBe(undefined);

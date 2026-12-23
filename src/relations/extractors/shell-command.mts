@@ -19,12 +19,12 @@ export interface ShellCall {
   readonly args: readonly ShellWord[];
   /** Whether the shell itself runs it, so that `source`, `.` or `load` of the shell can stand there. */
   readonly inShell: boolean;
-  /** Whether only `builtin`, `command` or `time` stand in front, or nothing. */
+  /** The words taken off. */
   readonly behind: ReadonlySet<string>;
 }
 
 /** The text of a word as the shell looks a command up: quotes and backslashes aside. */
-const unquoted = (text: string): string => text.replace(/["'\\\r]/g, '');
+export const unquoted = (text: string): string => text.replace(/["'\\\r]/g, '');
 
 /** The name a word writes, for the words Runes knows: a program of the machine by its full path counts by its last part, and a variable names nothing. */
 function known(word: ShellWord): string | undefined {
@@ -91,11 +91,11 @@ const OPTIONS: Readonly<Record<string, Options>> = {
     longValues: ['close-from', 'group', 'prompt', 'role', 'type', 'command-timeout', 'user'],
     longOptional: ['preserve-env'],
   },
-  // `-C` moves the folder and `-S` holds the command in a string.
+  // `-C` moves the folder, `-S` holds the command in a string, and `-0` is refused with a command.
   env: {
-    flags: 'i0v',
+    flags: 'iv',
     values: 'ua',
-    longFlags: ['ignore-environment', 'null', 'debug', 'list-signal-handling'],
+    longFlags: ['ignore-environment', 'debug', 'list-signal-handling'],
     longValues: ['unset', 'argv0'],
     longOptional: ['block-signal', 'default-signal', 'ignore-signal'],
     other: /^-$/,
@@ -125,10 +125,9 @@ const assignsName = (word: ShellWord): boolean => unquoted(word.text).replace(/\
 function replaced(args: readonly ShellWord[], end: number): string | undefined {
   for (let i = 0; i < end; i++) {
     const text = unquoted(args[i]!.text);
-    if (text === '-I') return unquoted(args[i + 1]?.text ?? '') || undefined;
-    if (/^-I./.test(text)) return text.slice(2);
-    if (text === '-i' || text === '--replace') return '{}';
-    if (/^-i./.test(text)) return text.slice(2);
+    const short = /^-[0oprtx]*([Ii])(.*)$/.exec(text);
+    if (short !== null) return short[2]! || (short[1] === 'i' ? '{}' : unquoted(args[i + 1]?.text ?? '') || undefined);
+    if (text === '--replace') return '{}';
     if (text.startsWith('--replace=')) return text.slice('--replace='.length) || '{}';
   }
   return undefined;
@@ -136,8 +135,8 @@ function replaced(args: readonly ShellWord[], end: number): string | undefined {
 
 const computed = (word: ShellWord): ShellWord => ({ ...word, value: { base: 'nothing', up: 0, text: '' } });
 
-/** Takes the words that run another command off the front. `bats` says that `run` is one of them. */
-export function calledBy(words: readonly ShellWord[], bats: boolean): ShellCall {
+/** Takes the words that run another command off the front. `bats` says that `run` is one of them. A function of the file goes before a program or a builtin of its name, unless `builtin`, `command` or another program looks the name up: such a call names no command. */
+export function calledBy({ words, functions }: ShellCommand, bats: boolean): ShellCall {
   let at = 0;
   let inShell = true;
   let fill: string | undefined;
@@ -146,6 +145,7 @@ export function calledBy(words: readonly ShellWord[], bats: boolean): ShellCall 
   for (;;) {
     const word = words[at];
     if (word === undefined) return none;
+    if (inShell && !behind.has('builtin') && !behind.has('command') && functions.has(unquoted(word.text))) return none;
     const name = known(word);
     const options = name !== undefined && Object.hasOwn(OPTIONS, name) && (name !== 'run' || bats) ? OPTIONS[name] : undefined;
     if (options === undefined) {
@@ -156,7 +156,8 @@ export function calledBy(words: readonly ShellWord[], bats: boolean): ShellCall 
     inShell &&= STAY_IN_SHELL.has(name!);
     let next = afterOptions(words, at + 1, options);
     if (next === undefined) return none;
-    if (name === 'sudo' || name === 'env') while (next < words.length && assignsName(words[next]!)) next++;
+    // sudo reads `--` as the end of its assignments too.
+    if (name === 'env' || (name === 'sudo' && unquoted(words[next - 1]!.text) !== '--')) while (next < words.length && assignsName(words[next]!)) next++;
     // The duration.
     if (name === 'timeout') next++;
     if (name === 'xargs') fill = replaced(words.slice(at + 1), next - at - 1);
@@ -225,17 +226,17 @@ function shellScript(args: readonly ShellWord[]): ShellWord | undefined {
 interface Interpreter {
   /** The endings of a file of its language. */
   readonly endings: RegExp;
-  /** Options after which the code is not a file of the arguments. */
+  /** Options that take the code from elsewhere, or run none. */
   readonly code: RegExp;
   /** Options that take the next word. */
   readonly values: ReadonlySet<string>;
 }
 
-const PYTHON: Interpreter = { endings: /\.py$/i, code: /^-[bBdEhiIOPqsSuvVx?]*[cm]/, values: new Set(['-W', '-X', '--check-hash-based-pycs']) };
+const PYTHON: Interpreter = { endings: /\.py$/i, code: /^(?:-[bBdEiIOPqsSuvx]*[cmhV?]|--help|--version)/, values: new Set(['-W', '-X', '--check-hash-based-pycs']) };
 const NODE: Interpreter = {
   endings: /\.(?:js|mjs|cjs|jsx)$/i,
-  code: /^(?:-e|-p|-pe|--eval|--print|--run)(?:=|$)/,
-  values: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--title', '--input-type', '--test-reporter', '--test-reporter-destination', '--test-name-pattern', '--watch-path', '--inspect-port']),
+  code: /^(?:-e|-p|-pe|-h|-v|--eval|--print|--run|--help|--version)(?:=|$)/,
+  values: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--env-file-if-exists', '--disable-warning', '--dns-result-order', '--icu-data-dir', '--redirect-warnings', '--unhandled-rejections', '--test-concurrency', '--test-global-setup', '--title', '--input-type', '--test-reporter', '--test-reporter-destination', '--test-name-pattern', '--watch-path', '--inspect-port']),
 };
 
 const interpreterOf = (name: string): Interpreter | undefined => (/^python(?:\d(?:\.\d+)?)?$/.test(name) ? PYTHON : name === 'node' ? NODE : undefined);
@@ -260,12 +261,12 @@ const isProcess = (word: ShellWord): boolean => /^[<>]\(/.test(word.text);
 
 /** What the command reads or runs. */
 export function commandUse(command: ShellCommand, bats: boolean): ShellRun | undefined {
-  const { name, args, inShell } = calledBy(command.words, bats);
+  const { name, args, inShell } = calledBy(command, bats);
   if (name === undefined) return undefined;
   const run = (word: ShellWord | undefined): ShellRun | undefined => (word === undefined || isProcess(word) ? undefined : { word, path: pathFrom(command.folder, word.value, word.text) });
   const called = known(name);
   if (called === 'source' || called === '.') {
-    if (!inShell || command.functions.has(called)) return undefined;
+    if (!inShell) return undefined;
     const first = args[0]?.text === '--' ? 1 : 0;
     const option = args[first]?.text ?? '';
     // `-p` looks the file up in a list of folders that the script gives.
@@ -278,5 +279,5 @@ export function commandUse(command: ShellCommand, bats: boolean): ShellRun | und
   if (called !== undefined && SHELLS.has(called)) return run(shellScript(args));
   const interpreter = called === undefined ? undefined : interpreterOf(called);
   if (interpreter !== undefined) return run(program(args, interpreter));
-  return command.functions.has(name.text) ? undefined : runByPath(name, command.folder);
+  return runByPath(name, command.folder);
 }

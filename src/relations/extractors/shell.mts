@@ -106,6 +106,12 @@ const ASSIGNS_IN_EXPANSION = /^\$\{([A-Za-z_]\w*):?=/;
 const MOVES_IN_CODE = /(?:^|[^\w.-])(?:cd|pushd|popd)(?![\w.-])/;
 const ASSIGNS_IN_CODE = /(?:^|[^\w$])([A-Za-z_]\w*)\+?=/g;
 
+/** A function at the start of a line, for a file the grammar reads with errors: zsh ends one with `{ : }`, and the tree then holds no function. */
+const FUNCTION_LINE = /^[ \t]*(?:function[ \t]+([^\s(){}]+)|([^\s(){}]+)[ \t]*\([ \t]*\))/gm;
+
+/** Whether the words up to this one are `for f`, given whether those before it were. */
+const namesLoop = (part: Node, before: boolean): boolean => part.type === 'for' || (before && part.type === 'word');
+
 const nameOf = (command: Node): Node | null => command.childForFieldName('name');
 
 /** A command's name past `builtin` and `command`, and the arguments behind it, as written. */
@@ -218,6 +224,13 @@ function eventsOf(root: Node, context: Context): Events {
       const name = node.childForFieldName('name');
       if (name !== null) events.functions.add(name.text);
       functions.push({ depth, locals: new Set(), sets: new Set() });
+    } else if (type === 'ERROR') {
+      // The names of `for a b (…)` of zsh, which the grammar does not read.
+      let looped = false;
+      for (const { node: part } of children(node)) {
+        if (looped && part.type === 'word') lose(part.text, part.startIndex);
+        looped = namesLoop(part, looped);
+      }
     } else if (type === 'heredoc_redirect') {
       heredocs.push(node.id);
     } else if (type === 'heredoc_body') {
@@ -415,6 +428,7 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
   const lastPipeStays = context.zsh || file.endsWith('.ksh');
   const testFolder = context.bats || name === 'setup_suite.bash' ? SCRIPT_FOLDER : UNKNOWN;
   const events = eventsOf(root, context);
+  if (root.hasError) for (const match of script.content.matchAll(FUNCTION_LINE)) events.functions.add(match[1] ?? match[2]!);
   const lineOf = lineReader(script.content);
   const substitutions = new Map<number, { value: ShellValue; end: number }>();
   const printed = new Map<number, ShellValue>();
@@ -513,8 +527,16 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
   /** Statements one after another: `&` sends one to a process of its own, and a test of bats runs later, by itself. */
   const sequence = (list: readonly Child[]): void => {
     const out: Task[] = [];
+    let looped = false;
     for (let i = 0; i < list.length; i++) {
       const { node } = list[i]!;
+      // `for f (a b)` of zsh: the list is data, though the grammar reads an error and a subshell.
+      if (looped && node.type === 'subshell') {
+        looped = false;
+        out.push(all(substitutionsIn([node])));
+        continue;
+      }
+      looped = node.type === 'ERROR' ? children(node).reduce((before, part) => namesLoop(part.node, before), false) : namesLoop(node, looped);
       if (!node.isNamed) continue;
       if (node.type === 'heredoc_body' && heredocsTaken.has(node.id)) continue;
       const test = context.bats && node.type === 'command' ? testOf(bare(nameOf(node)?.text ?? ''), children(node).filter((p) => p.field === 'argument').map((p) => written(p.node))) : undefined;

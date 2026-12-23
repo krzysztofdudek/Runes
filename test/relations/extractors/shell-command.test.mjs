@@ -54,10 +54,13 @@ describe('words that run another command', () => {
     ['sudo --user root --preserve-env=HOME ./x.sh', ['1 script-process x.sh']],
     ['sudo --user=root -C 3 -p "pw: " -r role -t type -T 5 ./x.sh', ['1 script-process x.sh']],
     ['sudo -s ./x.sh', ['1 script-process x.sh']],
+    // Behind `--` sudo looks for a program named `A=1`.
+    ['sudo -- A=1 ./x.sh', []],
     ['sudo -l ./x.sh\nsudo -e ./x.sh\nsudo -v\nsudo -h host ./x.sh\nsudo -i ./x.sh\nsudo -D /d ./x.sh\nsudo -R /d ./x.sh\nsudo --nonsense ./x.sh\nsudo -U u ./x.sh\nsudo --other-user=u ./x.sh', []],
     ['env A=1 "B=$C" ./x.sh', ['1 script-process x.sh']],
     ['env -i -u X -a name --unset=Y - A=1 ./x.sh', ['1 script-process x.sh']],
-    ['env -C dir ./x.sh\nenv -S "./x.sh -v"\nenv --chdir=dir ./x.sh\nenv', []],
+    ['env -C dir ./x.sh\nenv -S "./x.sh -v"\nenv --chdir=dir ./x.sh\nenv\nenv -0 ./x.sh\nenv --null ./x.sh', []],
+    ['env -- A=1 ./x.sh', ['1 script-process x.sh']],
     ['timeout 5 ./x.sh', ['1 script-process x.sh']],
     ['timeout -k 5 -s KILL --foreground -v 10 ./x.sh', ['1 script-process x.sh']],
     ['timeout --kill-after=5 --signal KILL -- 10 ./x.sh', ['1 script-process x.sh']],
@@ -70,6 +73,7 @@ describe('words that run another command', () => {
     ['xargs -0 -n 1 -P 4 -L1 -s 100 -a f -d , -E end ./x.sh', ['1 script-process x.sh']],
     ['xargs -I {} -r -t -x bash x.sh {}', ['1 script-process x.sh']],
     ['xargs -I % bash lib/%\nxargs -i sh {}', ['1 computed lib/%', '2 computed {}']],
+    ['xargs -0I % bash lib/%\nxargs -rI% bash lib/%\nxargs -0i sh {}\nxargs -tix sh a/x.sh\nxargs --replace sh {}\nxargs --replace=x sh a/x.sh', ['1 computed lib/%', '2 computed lib/%', '3 computed {}', '4 computed a/x.sh', '5 computed {}', '6 computed a/x.sh']],
     ['xargs --max-args 1 --replace={} --no-run-if-empty ./x.sh', ['1 script-process x.sh']],
     ['sudo env A=1 nice -n 5 timeout 5 ./x.sh', ['1 script-process x.sh']],
     ['/usr/bin/env bash x.sh\n/usr/bin/sudo ./y.sh', ['1 script-process x.sh', '2 script-process y.sh']],
@@ -95,6 +99,8 @@ describe('shells and interpreters', () => {
     ['python x.py -a\npython3 -u -W ignore -X dev y.py\nnode z.mjs\nnode -r ./s.js --max-old-space-size=1 w.cjs', ['1 script-process x.py', '2 script-process y.py', '3 script-process z.mjs', '4 script-process w.cjs']],
     ['python -m a.b x.py\npython -c "p" x.py\nnode -e "p" x.js\nnode -p 1 x.js\npython configure\npython "$f"\nruby x.rb\nperl x.pl\nphp x.php\nawk -f x.awk\nmake -C x\ndocker build -f a/Dockerfile .', []],
     ['python "$(brew --prefix)/x.py"', ['1 computed "$(brew --prefix)/x.py"']],
+    ['python -V x.py\npython -uh x.py\npython "-?" x.py\npython --version x.py\npython --help x.py\nnode -v x.js\nnode -h x.js\nnode --version x.js\nnode --help x.js', []],
+    ['node --env-file-if-exists ./s.js --unhandled-rejections=warn x.js', ['1 script-process x.js']],
   ]);
 });
 
@@ -117,4 +123,79 @@ describe('what is no use', () => {
     ['install=x.install', []],
     ['autoload -Uz x\nbats_load_library x', []],
   ]);
+});
+
+describe('a function of the file named like a word Runes knows', () => {
+  table([
+    ['sudo() { :; }\nsudo ./x.sh', []],
+    ['function env { :; }\nenv A=1 ./x.sh', []],
+    ['run() { :; }\nrun ./x.sh', []],
+    ['bash() { :; }\nbash x.sh\n"bash" x.sh\ntime bash x.sh\nsh y.sh', ['5 script-process y.sh']],
+    ['python() { :; }\npython x.py\npython3 y.py', ['3 script-process y.py']],
+    ['node() { :; }\nnode x.js', []],
+    ['sudo ./x.sh\nsudo() { :; }', []],
+    // `command`, `builtin`, a full path and another program pass the function by.
+    ['sudo() { command sudo "$@"; }\ncommand sudo ./x.sh\n/usr/bin/sudo ./y.sh', ['2 script-process x.sh', '3 script-process y.sh']],
+    ['bash() { :; }\nenv bash x.sh\nexec bash y.sh', ['2 script-process x.sh', '3 script-process y.sh']],
+    ['source() { :; }\nbuiltin source x.sh\ncommand source y.sh', ['2 script-process x.sh', '3 script-process y.sh']],
+  ]);
+  describe('in bats', () => {
+    table([['run() { :; }\n@test "t" {\n  run ./x.sh\n}', []]], 'app/a.bats');
+  });
+  // zsh needs no `;` before the brace, and the grammar gives an error for that.
+  describe('in zsh', () => {
+    table([
+      ['sudo() { : }\nsudo ./x.sh', []],
+      ['function source { : }\nsource ./x.sh\n. ./y.sh', ['3 script-process y.sh']],
+    ], 'app/a.zsh');
+  });
+});
+
+describe('a loop of zsh over a list in brackets', () => {
+  table([
+    ['for f (a/x.sh b/y.sh) source $f', ['1 computed $f']],
+    ['for f (a/x.sh $(./y.sh)) :', ['1 script-process y.sh']],
+    ['f=a/x.sh\nfor f (b/y.sh) :\nsource $f', ['3 computed $f']],
+    ['for f (a/x.sh) { : }\n(./y.sh)', ['2 script-process y.sh']],
+  ], 'app/a.zsh');
+});
+
+// Every option of every word, alone and with a value that would be a path of its own: the command behind it stays the use.
+describe('the options of the words that run another command', () => {
+  const words = {
+    sudo: { flags: '-A -b -B -E -H -k -n -N -P -S -s --askpass --background --bell --preserve-env --set-home --reset-timestamp --no-update --non-interactive --preserve-groups --stdin --shell --preserve-env=A', values: '-C -g -p -r -t -T -u --close-from --group --prompt --role --type --command-timeout --user' },
+    env: { flags: '-i -v - --ignore-environment --debug --list-signal-handling --block-signal --block-signal=INT --default-signal=INT --ignore-signal=INT', values: '-u -a --unset --argv0' },
+    'command time': { flags: '-p -a -v -q --portability --append --verbose --quiet', values: '-o -f --output --format' },
+    timeout: { flags: '-f -p -v --foreground --preserve-status --verbose', values: '-k -s --kill-after --signal', first: '5 ' },
+    nice: { flags: '-5 --5 -+5 -n5', values: '-n --adjustment' },
+    nohup: { flags: '', values: '' },
+    exec: { flags: '-c -l', values: '-a' },
+    command: { flags: '-p', values: '' },
+    xargs: { flags: '-0 -o -p -r -t -x -e -i -l -eEND -l2 --null --open-tty --interactive --no-run-if-empty --show-limits --verbose --exit --eof --replace --max-lines --max-lines=2', values: '-a -d -E -I -L -n -P -s --arg-file --delimiter --max-args --max-procs --max-chars --process-slot-var' },
+  };
+  for (const [word, { flags, values, first = '' }] of Object.entries(words)) {
+    it(word, async () => {
+      const alone = flags.split(' ').filter(Boolean);
+      const taking = values.split(' ').filter(Boolean).flatMap((v) => [`${v} ./no.sh`, v.startsWith('--') ? `${v}=./no.sh` : `${v}./no.sh`]);
+      const lines = ['', '--', ...alone, ...taking].map((option) => `${word} ${option} ${first}./x.sh`);
+      assert.deepEqual(await shellUses(lines.join('\n')), lines.map((_, i) => `${i + 1} script-process x.sh`));
+      const refused = `${word} --no-such-option ${first}./x.sh\n${word} -${word === 'nohup' ? 'a' : 'Z'} ${first}./x.sh`;
+      assert.deepEqual(await shellUses(refused), []);
+    });
+  }
+  const interpreters = [
+    ['bash', './x.sh', '-e -x --debug --debugger --login --noediting --noprofile --norc --posix --restricted --verbose --xtrace', '-o -O +o --rcfile --init-file'],
+    ['python3', './x.py', '-u -B -b -d -E -i -I -O -P -q -s -S -x', '-W -X --check-hash-based-pycs'],
+    ['node', './x.mjs', '--no-warnings --test --check --max-old-space-size=1', '-r --require --import --loader --experimental-loader -C --conditions --env-file --env-file-if-exists --disable-warning --dns-result-order --icu-data-dir --redirect-warnings --unhandled-rejections --test-concurrency --test-global-setup --title --input-type --test-reporter --test-reporter-destination --test-name-pattern --watch-path --inspect-port'],
+  ];
+  for (const [word, file, flags, values] of interpreters) {
+    it(word, async () => {
+      const lines = ['', '--', ...flags.split(' '), ...values.split(' ').map((v) => `${v} ${file.replace('x', 'no')}`)].map((option) => `${word} ${option} ${file}`);
+      assert.deepEqual(await shellUses(lines.join('\n')), lines.map((_, i) => `${i + 1} script-process ${file.slice(2)}`));
+    });
+  }
+  it('no program runs', async () => {
+    const lines = [...'-m -c -h -V -um -qc'.split(' ').map((o) => `python3 ${o} x.py`), ...'-e -p -pe -h -v --eval --print --run --eval=1'.split(' ').map((o) => `node ${o} x.js`), ...'-c -s -ec --help --version'.split(' ').map((o) => `bash ${o} x.sh`)];
+    assert.deepEqual(await shellUses(lines.join('\n')), []);
+  });
 });

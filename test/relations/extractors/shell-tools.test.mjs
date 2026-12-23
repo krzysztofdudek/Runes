@@ -18,6 +18,7 @@ describe("ShellCheck's line", () => {
     ['# shellcheck source=lib/x.sh\nif true; then\n  . "$X"\n  source "$Y"\nfi\n. "$Z"', [`3 ${both}`, '4 script-process lib/x.sh | computed "$Y"', '6 computed "$Z"']],
     ['if a; then\n  # shellcheck source=lib/x.sh\n  . "$X"\nfi', [`3 ${both}`]],
     ['cd sub\n# shellcheck source=lib/x.sh\n. "$X"', ['3 script-process sub/lib/x.sh | computed "$X"']],
+    ['# shellcheck disable=SC1090 # source=lib/x.sh\n. "$X"', ['2 computed "$X"']],
     ['# shellcheck source=/dev/null\n. ./y.sh', ['2 script-process y.sh']],
     ['# shellcheck source=lib/x.sh\necho a\n. "$X"', ['3 computed "$X"']],
     ['# shellcheck source=lib/x.sh\n\n. "$X"', ['3 computed "$X"']],
@@ -43,6 +44,7 @@ describe('load of bats', () => {
     ['load "$f"', ['1 computed "$f"']],
     ['load', []],
     ['load() { :; }\nload x', []],
+    ['\\load x\n"load" y', ['1 script-file x.bash | script-file x', '2 script-file y.bash | script-file y']],
     ['@test "t" {\n  load x\n  run load y\n}', ['2 script-file x.bash | script-file x', '3 script-file y.bash | script-file y']],
     ['sudo load x\ncommand load x\nbuiltin load x', []],
   ], 'app/a.bats');

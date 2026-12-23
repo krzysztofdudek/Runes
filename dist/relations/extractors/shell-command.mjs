@@ -1,6 +1,6 @@
 import { pathFrom } from './shell-path.mjs';
 /** The text of a word as the shell looks a command up: quotes and backslashes aside. */
-const unquoted = (text) => text.replace(/["'\\\r]/g, '');
+export const unquoted = (text) => text.replace(/["'\\\r]/g, '');
 /** The name a word writes, for the words Runes knows: a program of the machine by its full path counts by its last part, and a variable names nothing. */
 function known(word) {
     const text = unquoted(word.text);
@@ -62,11 +62,11 @@ const OPTIONS = {
         longValues: ['close-from', 'group', 'prompt', 'role', 'type', 'command-timeout', 'user'],
         longOptional: ['preserve-env'],
     },
-    // `-C` moves the folder and `-S` holds the command in a string.
+    // `-C` moves the folder, `-S` holds the command in a string, and `-0` is refused with a command.
     env: {
-        flags: 'i0v',
+        flags: 'iv',
         values: 'ua',
-        longFlags: ['ignore-environment', 'null', 'debug', 'list-signal-handling'],
+        longFlags: ['ignore-environment', 'debug', 'list-signal-handling'],
         longValues: ['unset', 'argv0'],
         longOptional: ['block-signal', 'default-signal', 'ignore-signal'],
         other: /^-$/,
@@ -93,22 +93,19 @@ const assignsName = (word) => unquoted(word.text).replace(/\$\{[^}]*\}|\$\([^)]*
 function replaced(args, end) {
     for (let i = 0; i < end; i++) {
         const text = unquoted(args[i].text);
-        if (text === '-I')
-            return unquoted(args[i + 1]?.text ?? '') || undefined;
-        if (/^-I./.test(text))
-            return text.slice(2);
-        if (text === '-i' || text === '--replace')
+        const short = /^-[0oprtx]*([Ii])(.*)$/.exec(text);
+        if (short !== null)
+            return short[2] || (short[1] === 'i' ? '{}' : unquoted(args[i + 1]?.text ?? '') || undefined);
+        if (text === '--replace')
             return '{}';
-        if (/^-i./.test(text))
-            return text.slice(2);
         if (text.startsWith('--replace='))
             return text.slice('--replace='.length) || '{}';
     }
     return undefined;
 }
 const computed = (word) => ({ ...word, value: { base: 'nothing', up: 0, text: '' } });
-/** Takes the words that run another command off the front. `bats` says that `run` is one of them. */
-export function calledBy(words, bats) {
+/** Takes the words that run another command off the front. `bats` says that `run` is one of them. A function of the file goes before a program or a builtin of its name, unless `builtin`, `command` or another program looks the name up: such a call names no command. */
+export function calledBy({ words, functions }, bats) {
     let at = 0;
     let inShell = true;
     let fill;
@@ -117,6 +114,8 @@ export function calledBy(words, bats) {
     for (;;) {
         const word = words[at];
         if (word === undefined)
+            return none;
+        if (inShell && !behind.has('builtin') && !behind.has('command') && functions.has(unquoted(word.text)))
             return none;
         const name = known(word);
         const options = name !== undefined && Object.hasOwn(OPTIONS, name) && (name !== 'run' || bats) ? OPTIONS[name] : undefined;
@@ -129,7 +128,8 @@ export function calledBy(words, bats) {
         let next = afterOptions(words, at + 1, options);
         if (next === undefined)
             return none;
-        if (name === 'sudo' || name === 'env')
+        // sudo reads `--` as the end of its assignments too.
+        if (name === 'env' || (name === 'sudo' && unquoted(words[next - 1].text) !== '--'))
             while (next < words.length && assignsName(words[next]))
                 next++;
         // The duration.
@@ -207,11 +207,11 @@ function shellScript(args) {
     }
     return undefined;
 }
-const PYTHON = { endings: /\.py$/i, code: /^-[bBdEhiIOPqsSuvVx?]*[cm]/, values: new Set(['-W', '-X', '--check-hash-based-pycs']) };
+const PYTHON = { endings: /\.py$/i, code: /^(?:-[bBdEiIOPqsSuvx]*[cmhV?]|--help|--version)/, values: new Set(['-W', '-X', '--check-hash-based-pycs']) };
 const NODE = {
     endings: /\.(?:js|mjs|cjs|jsx)$/i,
-    code: /^(?:-e|-p|-pe|--eval|--print|--run)(?:=|$)/,
-    values: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--title', '--input-type', '--test-reporter', '--test-reporter-destination', '--test-name-pattern', '--watch-path', '--inspect-port']),
+    code: /^(?:-e|-p|-pe|-h|-v|--eval|--print|--run|--help|--version)(?:=|$)/,
+    values: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--env-file-if-exists', '--disable-warning', '--dns-result-order', '--icu-data-dir', '--redirect-warnings', '--unhandled-rejections', '--test-concurrency', '--test-global-setup', '--title', '--input-type', '--test-reporter', '--test-reporter-destination', '--test-name-pattern', '--watch-path', '--inspect-port']),
 };
 const interpreterOf = (name) => (/^python(?:\d(?:\.\d+)?)?$/.test(name) ? PYTHON : name === 'node' ? NODE : undefined);
 /** The program an interpreter is told to run: the first argument that is no option, when it ends as a file of its language does. */
@@ -235,13 +235,13 @@ function program(args, of) {
 const isProcess = (word) => /^[<>]\(/.test(word.text);
 /** What the command reads or runs. */
 export function commandUse(command, bats) {
-    const { name, args, inShell } = calledBy(command.words, bats);
+    const { name, args, inShell } = calledBy(command, bats);
     if (name === undefined)
         return undefined;
     const run = (word) => (word === undefined || isProcess(word) ? undefined : { word, path: pathFrom(command.folder, word.value, word.text) });
     const called = known(name);
     if (called === 'source' || called === '.') {
-        if (!inShell || command.functions.has(called))
+        if (!inShell)
             return undefined;
         const first = args[0]?.text === '--' ? 1 : 0;
         const option = args[first]?.text ?? '';
@@ -257,5 +257,5 @@ export function commandUse(command, bats) {
     const interpreter = called === undefined ? undefined : interpreterOf(called);
     if (interpreter !== undefined)
         return run(program(args, interpreter));
-    return command.functions.has(name.text) ? undefined : runByPath(name, command.folder);
+    return runByPath(name, command.folder);
 }

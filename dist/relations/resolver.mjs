@@ -732,7 +732,7 @@ export function makeResolver(deps) {
             if (fallback !== undefined)
                 return classifyJvm(fallback, told);
             // A shell path that several files fit ends its use: the next reading of it is asked only when this one names nothing.
-            const stops = language === 'bash' || language === 'zsh';
+            const stops = hint.callForm === 'script-process' || hint.callForm === 'script-part';
             if (!told && !stops)
                 return { kind: 'absent' };
             const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);

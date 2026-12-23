@@ -32,7 +32,7 @@ export interface ResolverDeps {
  *  - `resolved`  — the hint names exactly one definition (a unique mapped owner). That is
  *                  the binding: emit one edge, stop the group.
  *  - `ambiguous` — the hint names a key that WOULD bind here but has ≥2 definitions (a real
- *                  unresolvable ambiguity, symbol axis only). Stop the group with silence;
+ *                  unresolvable ambiguity), or a path of a shell script that several files fit. Stop the group with silence;
  *                  do NOT fall through to a farther candidate. It means that and nothing else:
  *                  no other reason for silence answers `ambiguous`, so a consumer may count it
  *                  as "declared in more than one place".
@@ -780,15 +780,15 @@ export function makeResolver(deps: ResolverDeps): TargetResolver & Required<Pick
       return outcome.kind === 'resolved' && !takesCall(hint, files, language, fromFile) ? { kind: 'absent' } : outcome;
     }
     // Path axis (PHP/Java/TS/JS/Py/Go/Rust/C/C++): resolution maps to AT MOST ONE file,
-    // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The one
-    // exception is Java's miss fallback into the shared JVM namespace, where a duplicate
-    // declaration or a split package IS an ambiguity.
+    // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The two
+    // exceptions are Java's miss fallback into the shared JVM namespace, where a duplicate
+    // declaration or a split package IS an ambiguity, and a shell path that several files fit.
     const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
     if (!file) {
       const fallback = jvmOutcome(hint, language, true, fromFile);
       if (fallback !== undefined) return classifyJvm(fallback, told);
       // A shell path that several files fit ends its use: the next reading of it is asked only when this one names nothing.
-      const stops = language === 'bash' || language === 'zsh';
+      const stops = hint.callForm === 'script-process' || hint.callForm === 'script-part';
       if (!told && !stops) return { kind: 'absent' };
       const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
       if (typeof miss !== 'object') return { kind: 'absent' };
