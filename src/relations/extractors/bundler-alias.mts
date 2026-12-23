@@ -153,6 +153,66 @@ export function readBundlerAliases(text: string, kind: BundlerKind, configDir: s
   return lists;
 }
 
+/** The `css.preprocessorOptions.scss.loadPaths` of a Vite configuration, as repository folders: one list for each place that writes it, `'unknown'` where the list or the way to it is not written out, an entry climbs out of the repository, or an importer stands beside it. Empty: the file writes none. */
+export function readViteLoadPaths(text: string, configDir: string): Array<string[] | 'unknown'> {
+  const tokens = tokenize(text);
+  if (tokens === undefined) return text.includes('loadPaths') ? ['unknown'] : [];
+  const written = tokens.flatMap((tok, i) => ((tok.t === 'id' || tok.t === 'str') && tok.v === 'loadPaths' ? [i] : []));
+  if (written.length === 0) return [];
+  const { close, open, parent } = brackets(tokens);
+  const structure = configurationObjects(tokens, close, open, parent);
+  if (structure === 'unknown') return ['unknown'];
+  const keyOf = (at: number): string | undefined => (tokens[at - 1]?.v === ':' && (tokens[at - 3]?.v === '{' || tokens[at - 3]?.v === ',') ? tokens[at - 2].v : undefined);
+  const env: ReadEnv = {
+    kind: 'vite',
+    configDir,
+    pathImported: tokens.some((tok) => tok.t === 'str' && (tok.v === 'path' || tok.v === 'node:path')),
+    rootSet: false,
+    dirnameDeclared: tokens.some((tok, i) => tok.t === 'id' && tok.v === '__dirname' && declares(tokens, close, parent, i)),
+  };
+  // The value of `key`, when no spread after it may replace it.
+  const settled = (at: number, key: string): boolean => {
+    const all = membersOf(tokens, close, at);
+    const k = all?.findIndex((m) => m.key === key && !m.shorthand) ?? -1;
+    return k !== -1 && !all!.slice(k + 1).some((m) => m.spread);
+  };
+  const entry = ([start, end]: [number, number]): string | undefined => {
+    const value = tokens[start].v;
+    const plain = end === start + 1 && tokens[start].t === 'str' && value !== '' && !value.startsWith('/') && !value.includes('\\') && !/^[A-Za-z]:/.test(value);
+    // A string that starts at `/` is a folder of the disk here, not of the project.
+    if (end === start + 1 && tokens[start].t === 'str') return plain ? pathOf(joinInside(configDir, value)) : undefined;
+    return pathOf(replacementOf(tokens, close, start, end, env));
+  };
+  const pathOf = (read: AliasAnswer): string | undefined => {
+    return read.kind === 'path' ? read.path : undefined;
+  };
+  const mentions = new Map<string, number>();
+  for (const tok of tokens) if (tok.t === 'id') mentions.set(tok.v, (mentions.get(tok.v) ?? 0) + 1);
+  return written.flatMap((i): Array<string[] | 'unknown'> => {
+    const scss = parent[i];
+    const options = scss === -1 ? -1 : parent[scss];
+    const css = options === -1 ? -1 : parent[options];
+    const config = css === -1 ? -1 : parent[css];
+    const language = scss === -1 ? undefined : keyOf(scss);
+    const placed = config !== -1 && keyOf(options) === 'preprocessorOptions' && keyOf(css) === 'css' && structure.objects.has(config);
+    // The indented syntax has a list of its own.
+    if (placed && language === 'sass') return [];
+    if (!placed || language !== 'scss' || !settled(scss, 'loadPaths') || !settled(options, 'scss') || !settled(css, 'preprocessorOptions') || !settled(config, 'css')) return ['unknown'];
+    // An importer of the project's own is asked before the load paths, and may take any name.
+    if (membersOf(tokens, close, scss)!.some((m) => m.key === 'importers' || m.key === 'importer')) return ['unknown'];
+    let at = i + 2;
+    if (tokens[at]?.t === 'id') {
+      const name = tokens[at].v;
+      // A list the file touches anywhere else, as `dirs.push(…)`, may hold more than its declaration shows.
+      const bound = mentions.get(name) === 2 && (tokens[at + 1]?.v === ',' || tokens[at + 1]?.v === '}') ? structure.named(structure.objects.get(config)!, name) : undefined;
+      if (bound === undefined || tokens[bound.at]?.v !== '[' || !structure.endsDeclaration(close[bound.at] + 1)) return ['unknown'];
+      at = bound.at;
+    } else if (tokens[at]?.v !== '[' || (tokens[close[at] + 1]?.v !== ',' && tokens[close[at] + 1]?.v !== '}')) return ['unknown'];
+    const list = segments(tokens, close, at).map(entry);
+    return [list.every((dir): dir is string => dir !== undefined) ? list : 'unknown'];
+  });
+}
+
 /** Whether a Vite configuration may set `root` or `publicDir`, which move what an address from `/` starts at: the word stands as a key, a shorthand or an assigned member, or the text cannot be read. */
 export function viteMovesRoot(text: string): boolean {
   const tokens = tokenize(text);
