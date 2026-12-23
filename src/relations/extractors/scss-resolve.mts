@@ -3,8 +3,8 @@ import { joinRel, type FileSource } from '../file-view.mjs';
 import { joinUnder, matchSubpathKey, normalizeExports, splitPackageSpecifier } from './typescript-resolve.mjs';
 import { pickStyleTarget, resolveStylePackage, type StylePackageAsk } from './style-package.mjs';
 import { ENDING, partial, viteTakes, webpackTakes, webpackTakesInFolder, type Taken } from './scss-tools-resolve.mjs';
-import type { StyleSettings } from './style-project.mjs';
-import type { StyleResolveDeps } from './css-resolve.mjs';
+import type { StyleSettings, StyleTool } from './style-project.mjs';
+import { agreed as together, type StyleResolveDeps } from './css-resolve.mjs';
 import type { StyleAnswer, StyleUse } from './types.mjs';
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -73,7 +73,7 @@ interface Load {
   importOnly: boolean;
 }
 
-const uses = ({ settings }: Load, tool: 'vite' | 'webpack'): boolean => settings.bundler?.tools.includes(tool) === true;
+const uses = ({ settings }: Load, tool: StyleTool): boolean => settings.bundler?.tools.includes(tool) === true;
 
 /** One answer from the file Sass takes and those the tools take. `known`: whether the tools are those of a configuration, or only the two a package may be built with, of which one that takes Sass's file is enough. */
 function agreed(sass: string | undefined, taken: Taken[], known: boolean): StyleAnswer {
@@ -213,7 +213,7 @@ const throughAlias = (name: string, { settings }: Load): string[] =>
   });
 
 /**
- * An address beside the file that loads, then by an alias of the build tool, in a package of the repository and on the load paths. `aliases`: false for what an alias has handed on.
+ * An address beside the file that loads, then by an alias of the build tool, in a package of the repository and on the load paths. `aliases`: false for what an alias has handed on. undefined: nothing is there.
  */
 function search(written: string, load: Load, aliases: boolean): StyleAnswer {
   const { use, settings } = load;
@@ -222,8 +222,8 @@ function search(written: string, load: Load, aliases: boolean): StyleAnswer {
   if (place === undefined) return OUTSIDE;
   const tilde = /^~(?!\/)/.test(written);
   const name = tilde ? written.slice(1) : written;
-  // webpack takes the `~` off before it asks an alias.
-  const alias = settings.alias(written) ?? (tilde ? settings.alias(name) : undefined);
+  // No tool takes a relative address of Sass through an alias, and webpack takes the `~` off before it asks one.
+  const alias = /^\.{1,2}(?:\/|$)/.test(written) ? undefined : settings.alias(written) ?? (tilde ? settings.alias(name) : undefined);
   const found = beside(load, place, folderOnly, aliases && alias !== undefined);
   if (found !== undefined) return found;
 
@@ -234,7 +234,7 @@ function search(written: string, load: Load, aliases: boolean): StyleAnswer {
     if (rooted !== undefined) return uses(load, 'vite') ? UNFOLLOWED : rooted;
   }
   if (aliases && settings.bundler !== undefined && alias !== undefined) {
-    if (alias.kind === 'path') return handed(load, alias.path, folderOnly, throughAlias(settings.alias(written) === undefined ? name : written, load)) ?? UNFOLLOWED;
+    if (alias.kind === 'path') return handed(load, alias.path, folderOnly, throughAlias(settings.alias(written) === undefined ? name : written, load));
     if (alias.kind === 'request') return search(alias.request, load, false);
   }
 
@@ -246,20 +246,33 @@ function search(written: string, load: Load, aliases: boolean): StyleAnswer {
   // Vite and webpack take a dependency that has the file before any load path, and what it holds is not seen.
   if (loaded !== undefined) return foreign ? UNFOLLOWED : loaded;
   // An alias, or a `paths` of a tsconfig, may take the name where nothing was found.
-  if (alias !== undefined || inPackage === 'nothing') return UNFOLLOWED;
-  return tilde || foreign ? OUTSIDE : UNFOLLOWED;
+  if (alias !== undefined) return UNFOLLOWED;
+  return inPackage !== 'nothing' && (tilde || foreign) ? OUTSIDE : undefined;
 }
 
 /** `/a`: the folder of the build tool's configuration, and without one the root of the disk. */
 function fromRoot(written: string, load: Load): StyleAnswer {
   const { settings } = load;
   const alias = settings.bundler === undefined ? undefined : settings.alias(written);
-  if (alias?.kind === 'path') return handed(load, alias.path, endsAsFolder(written), throughAlias(written, load)) ?? UNFOLLOWED;
+  if (alias?.kind === 'path') return handed(load, alias.path, endsAsFolder(written), throughAlias(written, load));
   if (alias?.kind === 'request') return search(alias.request, load, false);
   if (settings.bundler === undefined) return OUTSIDE;
   if (settings.bundler.movesRoot || written.startsWith('//')) return UNFOLLOWED;
   const place = placeOf(settings.bundler.dir, `.${written}`);
-  return (place === undefined ? undefined : handed(load, place, endsAsFolder(written))) ?? UNFOLLOWED;
+  return place === undefined ? undefined : handed(load, place, endsAsFolder(written));
+}
+
+/** Whether two configured tools hold different aliases for an address, or only one of them holds any. `~/a` is left out: webpack reads it from its root first, and `search` settles it for both. */
+function aliasesDiffer(written: string, { settings }: Load): boolean {
+  const { alias, bundler } = settings;
+  if (bundler === undefined || bundler.tools.length < 2 || written.startsWith('~/')) return false;
+  return [written, written.replace(/^~(?!\/)/, '')].some((name) => new Set(bundler.tools.map((tool) => JSON.stringify(alias(name, tool)))).size > 1);
+}
+
+/** The load as if `tool` alone were configured. */
+function underTool(tool: StyleTool, load: Load): Load {
+  const { settings } = load;
+  return { ...load, settings: { ...settings, bundler: { ...settings.bundler!, tools: [tool] }, alias: (name) => settings.alias(name, tool) } };
 }
 
 /** The file a Sass load names (`sass-use`, `sass-import`): Sass's own order, and what the build tools add to it. */
@@ -275,5 +288,6 @@ export function resolveScssLoad(use: StyleUse, deps: StyleResolveDeps): StyleAns
     const found = packaged(written, load);
     return found === undefined ? OUTSIDE : found === 'nothing' ? UNFOLLOWED : found;
   }
-  return written.startsWith('/') ? fromRoot(written, load) : search(written, load, true);
+  const read = (by: Load): StyleAnswer => (written.startsWith('/') ? fromRoot(written, by) : search(written, by, true));
+  return (aliasesDiffer(written, load) ? together(load.settings.bundler!.tools.map((tool) => read(underTool(tool, load)))) : read(load)) ?? UNFOLLOWED;
 }

@@ -3,6 +3,9 @@ import { describe, it } from '../../helpers/expect.mjs';
 import { runCase } from '../reference-case-runner.mjs';
 
 describe('SCSS: packages, load paths and build tools', () => {
+  it('scss-alias-of-one-tool-beside-package-silence', async () => {
+    await runCase('scss-alias-of-one-tool-beside-package-silence');
+  });
   it('scss-workspace-package-subpath-edge', async () => {
     await runCase('scss-workspace-package-subpath-edge');
   });

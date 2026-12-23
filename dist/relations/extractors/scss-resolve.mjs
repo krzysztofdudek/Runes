@@ -3,6 +3,7 @@ import { joinRel } from '../file-view.mjs';
 import { joinUnder, matchSubpathKey, normalizeExports, splitPackageSpecifier } from './typescript-resolve.mjs';
 import { pickStyleTarget, resolveStylePackage } from './style-package.mjs';
 import { ENDING, partial, viteTakes, webpackTakes, webpackTakesInFolder } from './scss-tools-resolve.mjs';
+import { agreed as together } from './css-resolve.mjs';
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const UNFOLLOWED = { miss: 'unfollowed' };
 const OUTSIDE = { miss: 'outside' };
@@ -211,7 +212,7 @@ const throughAlias = (name, { settings }) => spelled(name).flatMap((spelling) =>
     return alias?.kind === 'path' ? [alias.path] : [];
 });
 /**
- * An address beside the file that loads, then by an alias of the build tool, in a package of the repository and on the load paths. `aliases`: false for what an alias has handed on.
+ * An address beside the file that loads, then by an alias of the build tool, in a package of the repository and on the load paths. `aliases`: false for what an alias has handed on. undefined: nothing is there.
  */
 function search(written, load, aliases) {
     const { use, settings } = load;
@@ -221,8 +222,8 @@ function search(written, load, aliases) {
         return OUTSIDE;
     const tilde = /^~(?!\/)/.test(written);
     const name = tilde ? written.slice(1) : written;
-    // webpack takes the `~` off before it asks an alias.
-    const alias = settings.alias(written) ?? (tilde ? settings.alias(name) : undefined);
+    // No tool takes a relative address of Sass through an alias, and webpack takes the `~` off before it asks one.
+    const alias = /^\.{1,2}(?:\/|$)/.test(written) ? undefined : settings.alias(written) ?? (tilde ? settings.alias(name) : undefined);
     const found = beside(load, place, folderOnly, aliases && alias !== undefined);
     if (found !== undefined)
         return found;
@@ -235,7 +236,7 @@ function search(written, load, aliases) {
     }
     if (aliases && settings.bundler !== undefined && alias !== undefined) {
         if (alias.kind === 'path')
-            return handed(load, alias.path, folderOnly, throughAlias(settings.alias(written) === undefined ? name : written, load)) ?? UNFOLLOWED;
+            return handed(load, alias.path, folderOnly, throughAlias(settings.alias(written) === undefined ? name : written, load));
         if (alias.kind === 'request')
             return search(alias.request, load, false);
     }
@@ -249,16 +250,16 @@ function search(written, load, aliases) {
     if (loaded !== undefined)
         return foreign ? UNFOLLOWED : loaded;
     // An alias, or a `paths` of a tsconfig, may take the name where nothing was found.
-    if (alias !== undefined || inPackage === 'nothing')
+    if (alias !== undefined)
         return UNFOLLOWED;
-    return tilde || foreign ? OUTSIDE : UNFOLLOWED;
+    return inPackage !== 'nothing' && (tilde || foreign) ? OUTSIDE : undefined;
 }
 /** `/a`: the folder of the build tool's configuration, and without one the root of the disk. */
 function fromRoot(written, load) {
     const { settings } = load;
     const alias = settings.bundler === undefined ? undefined : settings.alias(written);
     if (alias?.kind === 'path')
-        return handed(load, alias.path, endsAsFolder(written), throughAlias(written, load)) ?? UNFOLLOWED;
+        return handed(load, alias.path, endsAsFolder(written), throughAlias(written, load));
     if (alias?.kind === 'request')
         return search(alias.request, load, false);
     if (settings.bundler === undefined)
@@ -266,7 +267,19 @@ function fromRoot(written, load) {
     if (settings.bundler.movesRoot || written.startsWith('//'))
         return UNFOLLOWED;
     const place = placeOf(settings.bundler.dir, `.${written}`);
-    return (place === undefined ? undefined : handed(load, place, endsAsFolder(written))) ?? UNFOLLOWED;
+    return place === undefined ? undefined : handed(load, place, endsAsFolder(written));
+}
+/** Whether two configured tools hold different aliases for an address, or only one of them holds any. `~/a` is left out: webpack reads it from its root first, and `search` settles it for both. */
+function aliasesDiffer(written, { settings }) {
+    const { alias, bundler } = settings;
+    if (bundler === undefined || bundler.tools.length < 2 || written.startsWith('~/'))
+        return false;
+    return [written, written.replace(/^~(?!\/)/, '')].some((name) => new Set(bundler.tools.map((tool) => JSON.stringify(alias(name, tool)))).size > 1);
+}
+/** The load as if `tool` alone were configured. */
+function underTool(tool, load) {
+    const { settings } = load;
+    return { ...load, settings: { ...settings, bundler: { ...settings.bundler, tools: [tool] }, alias: (name) => settings.alias(name, tool) } };
 }
 /** The file a Sass load names (`sass-use`, `sass-import`): Sass's own order, and what the build tools add to it. */
 export function resolveScssLoad(use, deps) {
@@ -284,5 +297,6 @@ export function resolveScssLoad(use, deps) {
         const found = packaged(written, load);
         return found === undefined ? OUTSIDE : found === 'nothing' ? UNFOLLOWED : found;
     }
-    return written.startsWith('/') ? fromRoot(written, load) : search(written, load, true);
+    const read = (by) => (written.startsWith('/') ? fromRoot(written, by) : search(written, by, true));
+    return (aliasesDiffer(written, load) ? together(load.settings.bundler.tools.map((tool) => read(underTool(tool, load)))) : read(load)) ?? UNFOLLOWED;
 }

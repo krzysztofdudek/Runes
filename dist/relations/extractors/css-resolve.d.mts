@@ -23,6 +23,8 @@ export interface CssLookup {
 export declare function stylesheetLookup(files: FileSource, packages: TsResolveDeps): CssLookup;
 /** How an image, a font or any other file is looked up: under its exact name, a folder never. */
 export declare function fileLookup(files: FileSource): CssLookup;
+/** One answer from every reading that finds something: the file they agree on, or all their files. A reading that leaves the repository, or finds a file Runes cannot see, may lead anywhere. */
+export declare function agreed(readings: StyleAnswer[]): StyleAnswer;
 /** The file an address names, looked up as `lookup` says: the steps a stylesheet and an asset address share. */
 export declare function resolveCssAddress(use: StyleUse, deps: StyleResolveDeps, lookup: CssLookup): StyleAnswer;
 /** The file a stylesheet address names (`style-import`, `style-from`). */
