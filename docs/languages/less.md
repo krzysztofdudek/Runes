@@ -57,6 +57,8 @@ An `@{name}` inside a quoted string has no node. It shows in the text of the str
 
 These give an error in the tree: a string over several lines without `\`, `(~".x")` as a selector, `!ie`, `@scope`, `border-${a}-b`, a mixin whose name starts with a digit, `@container @a (…)`, `@media #ns.m()[@a]`, and `:not (` with a space. A comma in the default value of a parameter splits that parameter in the tree without an error, when `;` stands between the parameters.
 
+A long run of `@value a /*` is read without an error, but its time grows with the square of its length: 256 KB of it takes over a minute. Parse with a limit of time, as for every file.
+
 `@compose` and `@use` of Less 5 are not read. Less 5 is a trial release.
 
 ## What is a use
@@ -79,9 +81,13 @@ The line of a use is the line its address starts on.
 | any of these with a variable in the address: `"@{a}/b"`, `"${a}/b"`, `url(@a)`, `url($a)`, `"@{m[k]}"` | `'computed'` |
 | `--x: url(a.png)`, or the `initial-value` of `@property`, when the address has no scheme and starts with neither `/` nor `~` | `'computed'` |
 
+Less writes `@value` over several lines on one and puts a space between `from` and its address, so both give their use here, where in a `.css` file the tool reads neither.
+
 The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`.
 
 `specifier` is the address as the file writes it. In a `url()` without quotes the white space before `)` belongs to it, as it does for Less: `@import url(a )` leads to no file. In the five `less-` forms nothing is decoded, because Less decodes nothing there: `%20` names a file with these characters in its name, and `\61` is no letter, but `/61` (below). In the other forms the escapes are read as in CSS. A `'computed'` hint is always `unfollowed`. `@import`, `@plugin` and `url` count in lower case only: Less refuses `@Import "a"` and `URL(a.png)`.
+
+**A string behind `~` that is one whole `url(…)`,** as `~"url(a.png)"` or `~'url("@{d}/a.png")'`, is that `url()`, in lower case: Less writes it without the quotes, and the tools load the file. It counts where a `url()` counts, with the form `'url'`, or `'computed'` when `@{…}` or `${…}` stands in it.
 
 **An `@import` counts wherever it stands.** Less reads every import before it works anything out. So one in a mixin nobody calls, behind `when (false)`, in a rule, in `@media` or in an unused detached ruleset loads its file too. It also counts under an `ERROR` node.
 
@@ -100,8 +106,11 @@ Such an import counts only at the top level of the file, after rules as well, be
 
 - an empty address, `url(#id)`, `?x=1` alone, and `data:`;
 - anything in a comment. `//` opens one inside a value too: in `a: 1px, //"q"; @import "b";` the import is part of the comment. `//@magento_import` is a comment;
-- an address in a string: `content: "url(a.png)"`, `~"url(a.png)"`;
+- an address in a string: `content: "url(a.png)"`, `e("url(a.png)")`, `~"url(a.png) no-repeat"`. One string is different, the one under this list;
+- a string behind `~` in `composes`, `@value`, `:import`, `var(… from …)`, `image-set()`, `src()`, `@reference` or `@config`: Less writes it without its quotes, and no tool loads it;
 - a `url()` in a selector, in the condition of an at-rule or in `@namespace`;
+- a `url()` that a function of Less drops or turns into text: an argument of `length()`, `get-unit()`, `range()`, `escape()`, `isdefined()` or one of the `is…()` tests, or of `e()`, which writes `[object Object]` for it. The same holds for what `%()` puts into its format, and for what `replace()` puts in, when the first argument is a quoted string without `~` and the call is the value of a property. Where a later step can make a `url()` again, as `e()` of a variable that holds such a text, the use stays. So does an argument of every other function;
+- an address of `url()`, `src()` or `image-set()`, of an `@import` that Less leaves in its output, or the string of a `composes … from` or an `:import()`, that holds a name of `@value` as a whole word (`url(./a.png)` beside `@value a: red`): the tools put the value in its place, as in CSS;
 - a broken `url()`, as in CSS: one with a space inside an address without quotes, for one;
 - a mixin call, a variable, a map, `:extend()` and a function of a plugin. The file does not say which of its imports a name comes from, and the `@import` already gives the edge.
 
@@ -206,8 +215,8 @@ Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.
 | a loaded sheet, in the rows of the last table that say "the starting sheet" | the tool reads the address from another folder. The edge is wrong if a file of that name stands in both places. In 21 projects with 2,558 sheets, 1,439 of which a sheet of another folder loads, these forms have 2 relative addresses, and both lead to a file beside the sheet | write the address through an alias, or write `url()` |
 | a project that runs `lessc` without `--rewrite-urls=all` | `url()` and `data-uri()` count from the starting sheet. In 32 projects 3417 relative addresses lead to a file beside the sheet and 15 only to one beside the starting sheet | set `rewriteUrls` |
 | a `.css` file that a Less sheet of another folder loads with `inline` | webpack and Angular read its addresses from the starting sheet, and Runes from the file, as in every `.css` file | load it with `less` in place of `inline` |
+| an address that Less puts together from strings or functions, as `e("url(a.png)")` or `%()` do | no use. No project read for this page writes it with `e()` | write `url()` |
 | a plugin with a file lookup of its own (`less-plugin-glob`, OpenUI5's `rootPaths`) | it may take any address elsewhere | check an edge of such a project against what the plugin gives |
-| a name of `@value` inside an address | the tools put its value there, and Runes does not | rename the value |
 | `~a`, where a folder `a` with an index stands beside the sheet | webpack takes that folder, even before a package `a`. Runes does not look at it | write `./a` |
 | a `//` comment in a file whose lines end in CR alone | the grammar ends the comment at LF, so it reads the rest of the file as part of it and gives no uses there | end the lines with LF or CR LF |
 | a run of thousands of `[;` | the parse rejects with `ERUNTIMEABORTED`, as PHP can. 9 KB of `[; ` is enough | parse in a process you can start again |
@@ -219,7 +228,7 @@ Asked of Less 4.9.1, less-loader 13.1.3 with webpack 5.114.2 and css-loader 7.1.
 | an address with a variable, even one that has a single definition in the file | `modifyVars` and a sheet that loads this one can both replace it. In 12 projects 28 of 3623 imports hold one |
 | `#a.less` through the `imports` of a `package.json` | Vite and Angular find it, webpack does not. No project read for this page writes it in Less. Such an address is `unfollowed` |
 | `additionalData`, `globalVars` and `modifyVars` | the text stands in a configuration, not in the sheet |
-| `composes: x from v` where `@value v: "a.css"` gives the name | none of 32 projects writes it in Less |
+| `composes: x from v` and `@value a from v` where `@value v: "a.css"` gives the name | none of 32 projects writes `composes … from v` in Less |
 | `<style type="text/less">` in a page | only Less running in the browser reads it |
 | `styles` in `angular.json` and in a component | uses of other languages, as for CSS |
 | `.config`, `.variables` and `.overrides` of Semantic UI | they are Less under names of their own. They can be targets, and no use is read from them |

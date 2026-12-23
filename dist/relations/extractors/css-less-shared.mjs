@@ -90,6 +90,8 @@ export function unquoted(body) {
     }
     return out.join('');
 }
+/** Whether a tool puts the value of a name of `@value` into `text`: it replaces a whole word wherever one stands, in a string and in a `url()` too. */
+export const valueNamed = (names, text) => names.size > 0 && (text.match(/\$?[\w-]+/g) ?? []).some((word) => names.has(word));
 export const isQuoted = (text) => text[0] === '"' || text[0] === "'";
 /** Where the character `offset` of `text` stands, `text` being the source from `start` on. */
 export function placeIn(start, text, offset) {

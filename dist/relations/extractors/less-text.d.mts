@@ -17,6 +17,10 @@ export interface LessAddress extends Start {
  */
 export declare function lessAddress(node: Node): LessAddress | undefined;
 /**
+ * The address of the `url()` that a string behind `~` is as a whole: Less writes it without the quotes, so a tool reads that `url()`. Only `@{a}` and `${a}` are variables there, since Less puts nothing else into a string.
+ */
+export declare function lessUrlInString(node: Node): LessAddress | undefined;
+/**
  * The use an address gives under `callForm`, on `line`: the `specifier` of a `less-` form is what the file writes, of any other the address with its escapes read; a computed address takes the form `computed`. undefined: it names no file, being empty, a query alone, `data:`, or, in a `url` or `url-string`, a fragment.
  */
 export declare function lessUse(address: LessAddress, callForm: Exclude<StyleCallForm, 'computed'>, line: number): DetectedDep | undefined;

@@ -1,5 +1,7 @@
 import { lineReader } from './lines.mjs';
+import { valueNamed } from './css-less-shared.mjs';
 import { lessAddress, lessUse } from './less-text.mjs';
+import { lessValueNames } from './less-value.mjs';
 /** A `css` right behind `.`, `#`, `&` or `?`, at the end of the address or before `?` or `;`: Less reads such a name as a stylesheet of CSS. */
 const CSS_NAME = /[.#&?]css(?:[?;]|$)/;
 /** Less looks at the last line of an address that has several. */
@@ -51,8 +53,8 @@ function isLayered(behind) {
     }
     return true;
 }
-/** One `@import`: the use it gives, or none. `top`: it stands in no block. */
-function importUse(statement, content, top, line) {
+/** One `@import`: the use it gives, or none. `top`: it stands in no block. `names`: those `@value` gives in the sheet. */
+function importUse(statement, content, top, names, line) {
     const keyword = statement.firstChild;
     if (keyword?.text !== '@import')
         return undefined;
@@ -74,12 +76,15 @@ function importUse(statement, content, top, line) {
     // What stays in the output counts only where Less moves it to the top: not from a block, and not when `reference` drops it. An address written out without its quotes names nothing: one behind `~`, and beside `layer(…)` a `url()` without quotes too.
     if (!top || reference || (kept ? address.escaped && found.address.type === 'string_value' : address.escaped || !/["']/.test(content[address.startIndex])))
         return undefined;
+    if (valueNamed(names, address.specifier))
+        return undefined;
     return lessUse(address, 'style-import', line(address));
 }
 /** What Less itself opens: `@import`, `@plugin`, `data-uri()`, `image-size()` and its two neighbours; and which `@import` Less leaves in its output. */
 export function lessLoadUses(file) {
     const { content } = file;
     const lineOf = lineReader(content);
+    const names = lessValueNames(file);
     const out = [];
     // In document order, a block before what stands in it: an `@import` that starts before the furthest end of a block stands in one.
     let blocksUntil = 0;
@@ -90,7 +95,7 @@ export function lessLoadUses(file) {
             blocksUntil = Math.max(blocksUntil, node.endIndex);
             continue;
         }
-        const use = importUse(node, content, node.startIndex >= blocksUntil, lineOf);
+        const use = importUse(node, content, node.startIndex >= blocksUntil, names, lineOf);
         if (use !== undefined)
             out.push(use);
     }

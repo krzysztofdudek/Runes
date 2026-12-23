@@ -279,4 +279,7 @@ describe('Less: what an @import loads', () => {
   it('less-import-tilde-path-beside-edge', async () => {
     await runCase('less-import-tilde-path-beside-edge');
   });
+  it('less-css-import-value-name-silence', async () => {
+    await runCase('less-css-import-value-name-silence');
+  });
 });

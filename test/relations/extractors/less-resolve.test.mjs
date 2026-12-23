@@ -86,7 +86,7 @@ describe('an address that names the folder of the file', () => {
     for (const address of ['~', 'c~.']) expect(lessImportOf(use(address), ['webpack'], deps(['d.less', 'd/index.less']))).toEqual(file('d.less'));
   });
   it('is outside where it is the folder above the repository', () => {
-    for (const address of ['..', '../..']) expect(resolveLessImport(use(address, 'm.less'), deps(['index.less']))).toEqual({ miss: 'outside' });
+    for (const address of ['..', '../..']) expect(resolveLessImport({ ...use(address), fromFile: 'm.less' }, deps(['index.less']))).toEqual({ miss: 'outside' });
   });
   it('is the index alone at the root of the repository', () => {
     expect(lessImportOf(use('..'), ['webpack'], deps(['.less', 'index.less']))).toEqual(file('index.less'));

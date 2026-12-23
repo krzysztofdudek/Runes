@@ -55,6 +55,9 @@ describe('the address of a url() in Less', () => {
     expect(await value('url( a.png )')).toEqual([['a.png ', 'a.png', false, false]]);
     expect(await value('url(a.png\r\n)')).toEqual([['a.png\n', 'a.png', false, false]]);
   });
+  it('keeps the escapes of a computed address', async () => {
+    expect(await value('url(@{a}\\62 )')).toEqual([['@{a}\\62 ', '@{a}\\62', true, false]]);
+  });
   it('is computed with a variable at its start or `@{…}` anywhere', async () => {
     for (const address of ['@a', '@@a', '$a', '$a/x', '@{a}/x', 'x@{a}.png', '@m[k]']) expect(await value(`url(${address})`)).toEqual([[address, address, true, false]]);
     expect(await value('url(a@b.png)')).toEqual(plain('a@b.png'));

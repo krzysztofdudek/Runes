@@ -1,5 +1,6 @@
 import type { Node } from 'web-tree-sitter';
 import { cssDropped } from './css-dropped.mjs';
+import { valueNamed } from './css-less-shared.mjs';
 import { cssAddress } from './css-text.mjs';
 import { lineReader, type Start } from './lines.mjs';
 import { single, type DetectedDep, type ParsedFile, type StyleCallForm } from './types.mjs';
@@ -46,9 +47,6 @@ export function valueNames(file: ParsedFile): ReadonlySet<string> {
   const rules = file.tree.rootNode.descendantsOfType('at_rule').filter((node) => node.firstChild?.text.toLowerCase() === '@value');
   return new Set(rules.flatMap(namesOf));
 }
-
-/** Whether a tool puts the value of a name of `@value` into `text`: it replaces a whole word wherever one stands, in a string and in a `url()` too. */
-export const valueNamed = (names: { size: number; has(name: string): boolean }, text: string): boolean => names.size > 0 && (text.match(/\$?[\w-]+/g) ?? []).some((word) => names.has(word));
 
 /**
  * What CSS Modules and Tailwind write: `composes … from`, `@value … from`, `:import()`, `var(--x from …)`, `@reference`, `@config` and `@plugin`.

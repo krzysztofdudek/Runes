@@ -13,6 +13,8 @@ describe('the form of an @import', () => {
     ['(inline) "a"', 'less-inline'],
     ['(css, inline) "a.css"', 'less-inline'],
     ['(css) "a"', 'style-import'],
+    ['(once) "a.css"', 'style-import'],
+    ['(optional, multiple) "a.css"', 'style-import'],
     ['(less, css) "a"', 'style-import'],
     ['(css, less) "a.css"', 'less-import'],
     ['(less) "a.css"', 'less-import'],
@@ -48,6 +50,17 @@ describe('the form of an @import', () => {
   for (const [written, form] of rows) it(written, async () => expect(await forms(`@import ${written};`)).toEqual([form]));
   it('is plain CSS without white space behind the word', async () => {
     for (const code of ['@import"a";', "@import'a';", '@import/* c */"a";', '@import/* c */ "a";', '@import/* c */url(a.css);', '@import//c\n"a.less";']) expect(await forms(code)).toEqual(['style-import']);
+  });
+  it('is none where a name of `@value` stands in an address Less leaves in its output', async () => {
+    for (const address of ['"./a.css"', '(css) "./a"', 'url(a.css)', '"a.less" layer(q)']) {
+      expect(await uses(`@value a: q;\n@import ${address};`)).toEqual([]);
+      expect(await uses(`@import ${address};\n@value a, b from "q.css";`)).toEqual(['2:style-from:q.css']);
+      expect(await forms(`@value ab: q;\n@import ${address};`)).toEqual(['style-import']);
+    }
+    expect(await uses('@value a: q;\n@import "./a";')).toEqual(['2:less-import:./a']);
+  });
+  it('is none without an address', async () => {
+    for (const code of ['@import foo("a");', '@import url(var(--x));', '@import;']) expect(await uses(code)).toEqual([]);
   });
   it('is none with options and no white space behind the word, because no tool takes the file', async () => {
     for (const options of ['(less)', '(css)', '(inline)', '(optional)', '(css, less)', '/* c */(less)', '//c\n(less) ', '(less) ', '(less)/* c */']) {

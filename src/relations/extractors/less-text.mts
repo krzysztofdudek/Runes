@@ -19,6 +19,8 @@ export interface LessAddress extends Start {
 const INTERPOLATION = /[@$]\{[\w-]+(?:\[[^\][{}]*\])*\}/;
 const VARIABLE_AT_START = /^(?:@@?|\$)[\w-]/;
 const ESCAPED_STRING = /^~\s*["']/;
+/** A string that holds one `url()` and nothing else. Every branch starts with its own character, so the match is linear. */
+const WHOLE_URL = /^\s*url\(\s*(?:"[^"\\]*(?:\\[^][^"\\]*)*"|'[^'\\]*(?:\\[^][^'\\]*)*'|(?:[^"'()\s\\]|\\[^])*)\s*\)\s*$/;
 
 /** The string at the start of `text`, `~` before it or not; `open` is where its quote stands, `end` the place behind it. */
 function quoted(text: string): { written: string; specifier: string; computed: boolean; escaped: boolean; open: number; end: number } | undefined {
@@ -73,6 +75,22 @@ export function lessAddress(node: Node): LessAddress | undefined {
   const computed = VARIABLE_AT_START.test(written) || INTERPOLATION.test(written);
   const specifier = computed ? trimmed(body) : unquoted(body);
   return specifier === undefined ? undefined : { written, specifier, computed, escaped: false, ...place };
+}
+
+/**
+ * The address of the `url()` that a string behind `~` is as a whole: Less writes it without the quotes, so a tool reads that `url()`. Only `@{a}` and `${a}` are variables there, since Less puts nothing else into a string.
+ */
+export function lessUrlInString(node: Node): LessAddress | undefined {
+  const string = quoted(node.text);
+  if (string?.escaped !== true || string.end !== node.text.length || !WHOLE_URL.test(string.written)) return undefined;
+  let start = string.written.indexOf('(') + 1;
+  while (SPACE.has(string.written[start] ?? '')) start++;
+  const body = string.written.slice(start, string.written.lastIndexOf(')'));
+  const read = isQuoted(body) ? quoted(body) : undefined;
+  const written = read?.written ?? trimmed(body);
+  const computed = INTERPOLATION.test(written);
+  const specifier = computed ? written : read === undefined ? unquoted(body) : read.specifier;
+  return specifier === undefined ? undefined : { written, specifier, computed, escaped: true, ...placeIn(node, node.text, string.open + 1 + start) };
 }
 
 /**

@@ -1,5 +1,6 @@
 import { cssDropped } from './css-dropped.mjs';
-import { valueNamed, valueNames } from './css-from.mjs';
+import { valueNames } from './css-from.mjs';
+import { valueNamed } from './css-less-shared.mjs';
 import { cssAddress } from './css-text.mjs';
 import { lineReader } from './lines.mjs';
 import { single } from './types.mjs';

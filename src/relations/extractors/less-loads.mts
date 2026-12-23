@@ -1,6 +1,8 @@
 import type { Node } from 'web-tree-sitter';
 import { lineReader } from './lines.mjs';
+import { valueNamed } from './css-less-shared.mjs';
 import { lessAddress, lessUse } from './less-text.mjs';
+import { lessValueNames } from './less-value.mjs';
 import type { DetectedDep, ParsedFile } from './types.mjs';
 
 /** A `css` right behind `.`, `#`, `&` or `?`, at the end of the address or before `?` or `;`: Less reads such a name as a stylesheet of CSS. */
@@ -48,8 +50,8 @@ function isLayered(behind: string): boolean {
   return true;
 }
 
-/** One `@import`: the use it gives, or none. `top`: it stands in no block. */
-function importUse(statement: Node, content: string, top: boolean, line: (address: { startIndex: number; startPosition: Node['startPosition'] }) => number): DetectedDep | undefined {
+/** One `@import`: the use it gives, or none. `top`: it stands in no block. `names`: those `@value` gives in the sheet. */
+function importUse(statement: Node, content: string, top: boolean, names: ReadonlySet<string>, line: (address: { startIndex: number; startPosition: Node['startPosition'] }) => number): DetectedDep | undefined {
   const keyword = statement.firstChild;
   if (keyword?.text !== '@import') return undefined;
   const found = parts(statement);
@@ -65,6 +67,7 @@ function importUse(statement: Node, content: string, top: boolean, line: (addres
   if (!kept && (inline || !isLayered(content.slice(found.address.endIndex, statement.endIndex)))) return lessUse(address, inline ? 'less-inline' : 'less-import', line(address));
   // What stays in the output counts only where Less moves it to the top: not from a block, and not when `reference` drops it. An address written out without its quotes names nothing: one behind `~`, and beside `layer(…)` a `url()` without quotes too.
   if (!top || reference || (kept ? address.escaped && found.address.type === 'string_value' : address.escaped || !/["']/.test(content[address.startIndex]!))) return undefined;
+  if (valueNamed(names, address.specifier)) return undefined;
   return lessUse(address, 'style-import', line(address));
 }
 
@@ -72,6 +75,7 @@ function importUse(statement: Node, content: string, top: boolean, line: (addres
 export function lessLoadUses(file: ParsedFile): DetectedDep[] {
   const { content } = file;
   const lineOf = lineReader(content);
+  const names = lessValueNames(file);
   const out: DetectedDep[] = [];
   // In document order, a block before what stands in it: an `@import` that starts before the furthest end of a block stands in one.
   let blocksUntil = 0;
@@ -81,7 +85,7 @@ export function lessLoadUses(file: ParsedFile): DetectedDep[] {
       blocksUntil = Math.max(blocksUntil, node.endIndex);
       continue;
     }
-    const use = importUse(node, content, node.startIndex >= blocksUntil, lineOf);
+    const use = importUse(node, content, node.startIndex >= blocksUntil, names, lineOf);
     if (use !== undefined) out.push(use);
   }
   return out;
