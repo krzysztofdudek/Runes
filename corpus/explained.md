@@ -28874,3 +28874,18 @@ The address of `new URL(…, import.meta.url)` names one exact file. `logical-pr
 
 - `vitepress` `-` `__tests__/unit/client/theme-default/logical-properties.test.ts:9` `src/client/theme-default/index.ts`: commit d5cc011: the address names a folder.
 - `vitepress` `typescript:recall-loss` `__tests__/unit/client/theme-default/logical-properties.test.ts:9` `../../../../src/client/theme-default/` `silent` `src/client/theme-default/index.ts`: commit d5cc011: TypeScript resolves the folder as a module, which `new URL` does not.
+
+## Angular components (commit d67f388)
+
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/api-authorization/login/login.component.ts:9` `src/Web/ClientApp/src/api-authorization/login/login.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/api-authorization/register/register.component.ts:11` `src/Web/ClientApp/src/api-authorization/register/register.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/app.component.ts:6` `src/Web/ClientApp/src/app/app.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/counter/counter.component.ts:6` `src/Web/ClientApp/src/app/counter/counter.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/fetch-data/fetch-data.component.ts:7` `src/Web/ClientApp/src/app/fetch-data/fetch-data.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/home/home.component.ts:6` `src/Web/ClientApp/src/app/home/home.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/nav-menu/nav-menu.component.ts:8` `src/Web/ClientApp/src/app/nav-menu/nav-menu.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/nav-menu/nav-menu.component.ts:9` `src/Web/ClientApp/src/app/nav-menu/nav-menu.component.scss`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/theme-toggle/theme-toggle.component.ts:7` `src/Web/ClientApp/src/app/theme-toggle/theme-toggle.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/todo/todo.component.ts:11` `src/Web/ClientApp/src/app/todo/todo.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/todo/todo.component.ts:12` `src/Web/ClientApp/src/app/todo/todo.component.scss`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).
+- `CleanArchitecture` `+` `src/Web/ClientApp/src/app/weather/weather.component.ts:7` `src/Web/ClientApp/src/app/weather/weather.component.html`: `templateUrl` or `styleUrls` of the `@Component` on this line names this file of the component's folder (d67f388).

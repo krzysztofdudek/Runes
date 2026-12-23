@@ -12,7 +12,7 @@ import {
 } from '@chrisdudek/runes/grammars';
 import { makeTempRepo } from './helpers/internal/testkit.mjs';
 import {
-  validateGrammarManifest, parseGrammarManifest, GRAMMAR_MANIFEST_SCHEMA, shippedGrammarsDir, syntaxNodeTypesFile,
+  validateGrammarManifest, parseGrammarManifest, GRAMMAR_MANIFEST_SCHEMA, shippedGrammarsDir, syntaxNodeTypesFile, sparseParseTable,
 } from './helpers/internal/grammars.mjs';
 
 const require = createRequire(import.meta.url);
@@ -42,9 +42,9 @@ describe('the shipped manifest', () => {
     assert.equal(manifest.runtime.wasmSha256, sha(readFileSync(require.resolve('web-tree-sitter/web-tree-sitter.wasm'))));
   });
 
-  test('pins the union of the two family grammar sets: 16 shared languages, 7 more, the two stylesheet ones and HTML', () => {
+  test('pins the union of the two family grammar sets: 16 shared languages, 7 more, the two stylesheet ones, HTML and Swift', () => {
     const shared = ['typescript', 'tsx', 'javascript', 'python', 'go', 'rust', 'java', 'csharp', 'c', 'cpp', 'php', 'ruby', 'json', 'kotlin', 'yaml', 'toml'];
-    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css', 'html'];
+    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css', 'html', 'swift'];
     assert.deepEqual(manifest.grammars.map((g) => g.language), [...shared, ...more]);
   });
 
@@ -69,7 +69,43 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 10);
+    assert.equal(named.size, 11);
+  });
+
+  test('every pin has its licence text in grammars/licenses/, and no other file is there', () => {
+    const dir = path.join(shippedGrammarsDir(), 'licenses');
+    assert.deepEqual(readdirSync(dir).sort(), manifest.grammars.map((g) => `${g.language}.txt`).sort());
+    const text = (language) => readFileSync(path.join(dir, `${language}.txt`), 'utf8');
+    for (const g of manifest.grammars) {
+      assert.match(text(g.language), /Permission is hereby granted, free of charge/, g.language);
+    }
+    for (const language of ['typescript', 'tsx']) {
+      assert.match(text(language), /Copyright \(c\) 2017 Max Brunsfeld/, `${language}: tree-sitter-typescript`);
+      assert.ok(text(language).includes(text('javascript')), `${language}: tree-sitter-javascript, whose grammar it is built from`);
+    }
+    assert.equal(text('css'), text('scss'));
+    assert.match(text('groovy'), /hold no licence file[\s\S]*Copyright \(c\) Amaan Qureshi\n/);
+    assert.ok(text('groovy').endsWith(text('java')), 'groovy: tree-sitter-java, whose grammar it extends');
+    assert.match(text('html'), /Copyright \(c\) 2014 Max Brunsfeld[\s\S]*Copyright © WHATWG[\s\S]*BSD 3-Clause License/, 'html: the table of character references its scanner carries');
+  });
+
+  test('every pin names its licence: the SPDX expression of the text in its file', () => {
+    const other = { html: 'MIT AND BSD-3-Clause', swift: 'MIT AND Unicode-3.0' };
+    for (const g of manifest.grammars) assert.deepEqual(g.license, { spdx: other[g.language] ?? 'MIT', file: `licenses/${g.language}.txt` }, g.language);
+    const swift = readFileSync(path.join(shippedGrammarsDir(), 'licenses', 'swift.txt'), 'utf8');
+    assert.match(swift, /^MIT License\n\nCopyright \(c\) 2026 konomanoasa\n[\s\S]*\n\nUNICODE LICENSE V3\n[\s\S]*Copyright © 1991-2026 Unicode, Inc\./);
+  });
+
+  test('Swift is generated from one commit of its source with one patch and the sparse table, and its note says what the patch gives up', () => {
+    const swift = byLanguage.get('swift');
+    assert.equal(swift.repo, 'https://github.com/konomanoasa/tree-sitter-swift');
+    assert.equal(swift.commit, '70ca9d371a42e999799e8284645a886cde4ab0f0');
+    assert.equal(swift.cli, '0.27.2');
+    assert.equal(swift.abi, 15);
+    assert.equal(swift.wasmFile, 'tree-sitter-swift.wasm');
+    assert.deepEqual(swift.source, { kind: 'source', dir: '.', generate: true, sparseTable: true, patches: ['patches/tree-sitter-swift-forms-and-versions.patch'] });
+    assert.deepEqual(swift.sha256, { wasm: '6f1e19692950e42f6850dceb1cfb48ec32e1d41ddf0098c47e4f4804d41c7825', nodeTypes: '5632030901b4f79b4767889f8a8eeb0de276d2b75339b3f999b051a50b522191' });
+    assert.match(swift.note, /gives up[\s\S]*@available\(iOS, \*\)/);
   });
 
   test('CSS and SCSS are two files of one commit: SCSS as the repository stands, CSS generated with one patch', () => {
@@ -87,7 +123,7 @@ describe('the shipped manifest', () => {
     assert.equal(typeof css.note, 'string');
   });
 
-  test('HTML is built from one commit of its source with two patches, and its note carries the licence and the old-tree warning', () => {
+  test('HTML is built from one commit of its source with two patches, and its note carries the old-tree warning', () => {
     const html = byLanguage.get('html');
     assert.equal(html.repo, 'https://github.com/WillBooster/tree-sitter-html');
     assert.equal(html.commit, '825bd9b4eaa24429b1d0a178dc83819615b3bc62');
@@ -96,7 +132,7 @@ describe('the shipped manifest', () => {
     assert.equal(html.wasmFile, 'tree-sitter-html.wasm');
     assert.deepEqual(html.source, { kind: 'source', dir: '.', generate: true, patches: ['patches/tree-sitter-html-standard-runtime.patch', 'patches/tree-sitter-html-comments.patch'] });
     assert.deepEqual(html.sha256, { wasm: '4ff4cf8317a9086494e9f0a1acdab89d2bbd006653522ee6044de62102f20c88', nodeTypes: '4ca298450d5e98a3cfb13c1025498de749ef9e6fb09356e0a20a9dac7d27e469' });
-    assert.match(html.note, /MIT, Copyright \(c\) 2014 Max Brunsfeld/);
+    assert.doesNotMatch(html.note, /Licen[cs]e/);
     assert.match(html.note, /old tree/);
   });
 
@@ -148,8 +184,132 @@ describe('validateGrammarManifest', () => {
     assert.deepEqual(validateGrammarManifest(m), ["manifest.grammars[0].cli: a source build must name the manifest's cli.version (0.27.0)"]);
   });
 
+  const pinned = (source, extra = {}) => ({ ...base, grammars: [{ language: 'toy', wasmFile: 't.wasm', repo: 'https://x/y', commit: '0'.repeat(40), cli: '0.27.0', source: { kind: 'source', dir: '.', generate: true, ...source }, sha256: { wasm: hex('a'), nodeTypes: hex('b') }, ...extra }] });
+
+  test('a source may ask for the sparse table of a generated parser, and a pin may name its licence', () => {
+    assert.deepEqual(validateGrammarManifest(pinned({ sparseTable: true }, { license: { spdx: 'MIT AND Unicode-3.0', file: 'licenses/toy.txt' } })), []);
+    assert.deepEqual(validateGrammarManifest(pinned({ generate: false, sparseTable: false })), []);
+  });
+
+  test('sparseTable without generate, and a licence that is not an SPDX expression with a file under licenses/, are refused', () => {
+    const errorsOf = (source, extra) => validateGrammarManifest(pinned(source, extra));
+    assert.deepEqual(errorsOf({ sparseTable: 'yes' }), ['manifest.grammars[0].source.sparseTable: expected a boolean']);
+    assert.deepEqual(errorsOf({ generate: false, sparseTable: true }), ['manifest.grammars[0].source.sparseTable: needs generate, which writes the parser.c it changes']);
+    assert.deepEqual(errorsOf({}, { license: 'MIT' }), ['manifest.grammars[0].license: expected spdx and file']);
+    assert.deepEqual(errorsOf({}, { license: { spdx: '', file: 'patches/toy.txt', url: 'x' } }), ["manifest.grammars[0].license: unknown key 'url'", 'manifest.grammars[0].license.spdx: missing', 'manifest.grammars[0].license.file: expected a path under licenses/']);
+    for (const file of ['licenses/../toy.txt', '/licenses/toy.txt', 'licenses/']) assert.deepEqual(errorsOf({}, { license: { spdx: 'MIT', file } }), ['manifest.grammars[0].license.file: expected a path under licenses/'], file);
+  });
+
   test('syntaxNodeTypesFile names the node-types.json beside a grammar', () => {
     assert.equal(syntaxNodeTypesFile('tree-sitter-c_sharp.wasm'), 'tree-sitter-c_sharp.node-types.json');
+  });
+});
+
+const DENSE_PARSER = `#define STATE_COUNT 6
+#define LARGE_STATE_COUNT 4
+
+static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
+  [STATE(0)] = {
+    [ts_builtin_sym_end] = ACTIONS(1),
+  },
+  [STATE(1)] = {
+    [sym_source] = STATE(5),
+    [anon_sym_a] = ACTIONS(3),
+  },
+  [STATE(2)] = {
+    [anon_sym_a] = ACTIONS(5),
+    [anon_sym_b] = ACTIONS(7),
+    [sym_item] = STATE(3),
+    [ts_builtin_sym_end] = ACTIONS(7),
+  },
+  [STATE(3)] = {
+    [anon_sym_a] = ACTIONS(9),
+  },
+};
+
+static const uint16_t ts_small_parse_table[] = {
+  [0] = 1,
+    ACTIONS(11), 1,
+      anon_sym_b,
+  [4] = 1,
+    ACTIONS(13), 1,
+      anon_sym_a,
+};
+
+static const uint32_t ts_small_parse_table_map[] = {
+  [SMALL_STATE(4)] = 0,
+  [SMALL_STATE(5)] = 4,
+};
+
+static const TSParseActionEntry ts_parse_actions[] = {
+  [0] = {.entry = {.count = 0, .reusable = false}},
+};
+`;
+
+const SPARSE_PARSER = `#define STATE_COUNT 6
+#define LARGE_STATE_COUNT 2
+
+static const uint16_t ts_parse_table[LARGE_STATE_COUNT][SYMBOL_COUNT] = {
+  [STATE(0)] = {
+    [ts_builtin_sym_end] = ACTIONS(1),
+  },
+  [STATE(1)] = {
+    [sym_source] = STATE(5),
+    [anon_sym_a] = ACTIONS(3),
+  },
+};
+
+static const uint16_t ts_small_parse_table[] = {
+  [0] = 3,
+    ACTIONS(7), 2, anon_sym_b, ts_builtin_sym_end,
+    ACTIONS(5), 1, anon_sym_a,
+    STATE(3), 1, sym_item,
+  [11] = 1,
+    ACTIONS(9), 1, anon_sym_a,
+  [15] = 1,
+    ACTIONS(11), 1,
+      anon_sym_b,
+  [19] = 1,
+    ACTIONS(13), 1,
+      anon_sym_a,
+};
+
+static const uint32_t ts_small_parse_table_map[] = {
+  [SMALL_STATE(2)] = 0,
+  [SMALL_STATE(3)] = 11,
+  [SMALL_STATE(4)] = 15,
+  [SMALL_STATE(5)] = 19,
+};
+
+static const TSParseActionEntry ts_parse_actions[] = {
+  [0] = {.entry = {.count = 0, .reusable = false}},
+};
+`;
+
+describe('the sparse parse table', () => {
+  test('every dense row but the first two moves into the sparse table with its entries, and the rows already there move behind them', () => {
+    assert.equal(sparseParseTable(DENSE_PARSER, 'toy'), SPARSE_PARSER);
+  });
+
+  test('a parser.c of another shape is refused with the name of the pin', () => {
+    const refused = (from, to, why) => {
+      const changed = DENSE_PARSER.replace(from, to);
+      assert.notEqual(changed, DENSE_PARSER, String(from));
+      assert.throws(() => sparseParseTable(changed, 'toy'), (err) => err.message.startsWith('grammar toy: ') && why.test(err.message), why.source);
+    };
+    refused('  [STATE(3)] = {\n    [anon_sym_a] = ACTIONS(9),\n  },\n', '', /3 rows .* LARGE_STATE_COUNT is 4/);
+    refused('[STATE(2)]', '[STATE(7)]', /row 2 of the parse table is of state 7/);
+    refused('#define LARGE_STATE_COUNT 4\n', '', /no LARGE_STATE_COUNT/);
+    refused('static const uint16_t ts_parse_table[', 'static const uint16_t other[', /no ts_parse_table/);
+    refused('static const uint16_t ts_small_parse_table[]', 'static const uint16_t other[]', /no ts_small_parse_table/);
+    refused('static const uint32_t ts_small_parse_table_map[]', 'static const uint32_t other[]', /no ts_small_parse_table_map/);
+    refused('[sym_item] = STATE(3),', '[sym_item] = SHIFT(3),', /row 2 .* an entry that is neither ACTIONS nor STATE/);
+    refused('#define STATE_COUNT 6\n', '', /no STATE_COUNT/);
+    refused('  [4] = 1,', '  [0x4] = 1,', /1 rows in the small parse table, 2 in its map, and 2 states/);
+    refused('  [SMALL_STATE(5)] = 4,\n', '', /2 rows in the small parse table, 1 in its map, and 2 states/);
+    refused('[SMALL_STATE(5)] = 4,', '[SMALL_STATE(5)] = 4u,', /2 rows in the small parse table, 1 in its map, and 2 states/);
+    refused('[SMALL_STATE(5)] = 4,', '[SMALL_STATE(5)] = 0,', /state 5 .* small parse table/);
+    refused('[SMALL_STATE(4)] = 0,', '[SMALL_STATE(5)] = 0,', /state 4 .* small parse table/);
   });
 });
 
@@ -325,6 +485,27 @@ describe('buildGrammars and verifyGrammarFiles', () => {
     }
   });
 
+  test('sparseTable rewrites the generated parser.c before the build', { skip: process.platform === 'win32' && 'the stand-in CLI is a shell script, and Windows refuses source builds anyway' }, async () => {
+    const out = tmp();
+    const grammar = makeTempRepo({ files: { 'dense.c': DENSE_PARSER } });
+    try {
+      const cliDir = path.join(out, 'proj', 'node_modules', 'tree-sitter-cli');
+      mkdirSync(cliDir, { recursive: true });
+      writeFileSync(path.join(cliDir, 'package.json'), JSON.stringify({ name: 'tree-sitter-cli', version: manifest.cli.version }));
+      writeFileSync(path.join(cliDir, 'tree-sitter'), `#!/bin/sh\ncase "$1" in\n  --version) echo "tree-sitter ${manifest.cli.version}";;\n  generate) mkdir -p src && cp dense.c src/parser.c && echo '[]' > src/node-types.json;;\n  build) cat "$5/src/parser.c" > "$4";;\nesac\n`, { mode: 0o755 });
+      const m = { ...structuredClone(manifest), grammars: [{
+        language: 'toy', wasmFile: 'tree-sitter-toy.wasm', repo: grammar.dir, commit: grammar.git('rev-parse', 'HEAD').trim(), cli: manifest.cli.version,
+        source: { kind: 'source', dir: '.', generate: true, sparseTable: true },
+        sha256: { wasm: sha(SPARSE_PARSER), nodeTypes: sha('[]\n') },
+      }] };
+      await buildGrammars({ outDir: path.join(out, 'g'), manifest: m, resolveFrom: path.join(out, 'proj'), cacheDir: path.join(out, 'cache'), shippedDir: path.join(out, 'none-shipped') });
+      assert.equal(readFileSync(path.join(out, 'g', 'tree-sitter-toy.wasm'), 'utf8'), SPARSE_PARSER);
+    } finally {
+      grammar.cleanup();
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
   // A github-release pin downloads its WASM from the release and its node-types.json from the pinned commit; the fetch is stubbed, so the test needs no network.
   test('a github-release pin is downloaded with retries on a server error, never on a client error, and verified', async () => {
     const out = tmp();
@@ -445,6 +626,17 @@ describe('the language table', () => {
     assert.equal(getLanguageDisplayName('html'), 'HTML');
     assert.deepEqual(LANGUAGES.html.commentTypes, ['comment']);
     assert.deepEqual(LANGUAGES.html.commentDelimiters, ['<!--']);
+  });
+
+  test('.swift is Swift; .swiftinterface and .gyb have no language', () => {
+    assert.equal(getLanguageForExtension('.swift'), 'swift');
+    assert.equal(getLanguageForExtension('.SWIFT'), 'swift');
+    assert.equal(languageOfPath('Package.swift'), 'swift');
+    for (const name of ['a.swiftinterface', 'a.swift.gyb', 'a.gyb']) assert.equal(languageOfPath(name), null, name);
+    assert.equal(getLanguageDisplayName('swift'), 'Swift');
+    assert.deepEqual(LANGUAGES.swift.commentTypes, ['line_comment', 'block_comment']);
+    assert.deepEqual(LANGUAGES.swift.commentDelimiters, ['//', '/*']);
+    assert.equal(LANGUAGES.swift.externalScanner, true);
   });
 
   test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {

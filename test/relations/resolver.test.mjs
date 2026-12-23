@@ -1029,8 +1029,11 @@ describe('a use written in a stylesheet', () => {
   });
   it('of every other form is answered, with no file yet', () => {
     for (const language of ['css', 'scss']) {
-      for (const form of ['url', 'url-string', 'style-tool']) expect(use(form, language)).toEqual({ kind: 'absent' });
+      for (const form of ['url', 'url-string']) expect(use(form, language)).toEqual({ kind: 'absent' });
     }
+  });
+  it('that names a script by a bare name leaves the repository', () => {
+    for (const language of ['css', 'scss']) expect(use('style-tool', language)).toEqual({ kind: 'absent', reason: 'outside' });
   });
   it('that Sass loads is answered with the file', () => {
     for (const form of ['sass-use', 'sass-import']) expect(use(form, 'scss')).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.css' });
@@ -1045,7 +1048,8 @@ describe('a use written in a page', () => {
   it('that is computed is not followed', () => {
     expect(use('computed')).toEqual({ kind: 'absent', reason: 'unfollowed' });
   });
-  it('of every other form is answered, with no file yet', () => {
-    for (const form of ['page', 'page-base', 'page-module']) expect(use(form)).toEqual({ kind: 'absent' });
+  it('names its file, and after a base it is not followed', () => {
+    for (const form of ['page', 'page-module']) expect(use(form)).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.js' });
+    expect(use('page-base')).toEqual({ kind: 'absent', reason: 'unfollowed' });
   });
 });

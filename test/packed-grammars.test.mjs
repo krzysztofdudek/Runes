@@ -89,9 +89,15 @@ function packedPackage() {
 test('the packed package carries every pinned grammar, and buildGrammars installs all of them from it offline', { timeout: 900_000 }, async () => {
   const { files, pkg } = await packedPackage();
   const shipped = files.filter((p) => p.startsWith('grammars/built/')).sort();
-  assert.equal(manifest.grammars.length, 26);
+  assert.equal(manifest.grammars.length, 27);
   assert.deepEqual(shipped, manifest.grammars.flatMap((g) => [`grammars/built/${g.wasmFile}`, `grammars/built/${nodeTypesFile(g.wasmFile)}`]).sort(), 'the tarball holds exactly the two files of each pin');
   assert.deepEqual(files.filter((p) => p.startsWith('grammars/npm/')), [], 'the grammar packages folder is not packed');
+  assert.deepEqual(files.filter((p) => p.startsWith('grammars/licenses/')).sort(), manifest.grammars.map((g) => `grammars/licenses/${g.language}.txt`).sort(), 'the tarball holds a licence text for each pin');
+  for (const g of manifest.grammars) {
+    assert.ok(files.includes(`grammars/${g.license.file}`), `${g.language}: ${g.license.file}`);
+    const file = path.join('grammars', 'licenses', `${g.language}.txt`);
+    assert.deepEqual(readFileSync(path.join(pkg, file)), readFileSync(path.join(root, file)), file);
+  }
   const installed = await import(pathToFileURL(path.join(pkg, 'dist', 'grammars', 'index.mjs')).href);
   const dir = mkdtempSync(path.join(work, 'consumer-'));
   const cacheDir = path.join(dir, 'empty-cache');

@@ -7,7 +7,7 @@ export declare const GRAMMAR_MANIFEST_SCHEMA = "runes-grammars/1";
  *
  * - `npm`: the prebuilt WASM and node-types.json inside an npm package, exactly as published. The installed package version must equal `version`.
  * - `github-release`: a WASM asset of an upstream GitHub release that never reached npm, downloaded from `url`. node-types.json is read from the pin's `repo` at its `commit`.
- * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
+ * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `sparseTable`, only with `generate`, moves every row of the parse table but the first two into the sparse form in that parser.c, which keeps the trees and makes the WASM smaller and parsing slower; `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
  */
 export type GrammarSource = {
     kind: 'npm';
@@ -22,6 +22,7 @@ export type GrammarSource = {
     kind: 'source';
     dir: string;
     generate: boolean;
+    sparseTable?: boolean;
     patches?: string[];
     deps?: Array<{
         path: string;
@@ -51,6 +52,11 @@ export interface GrammarPin {
     };
     /** Why this pin is what it is, when that is not obvious from the fields. */
     note?: string;
+    /** The licence of the grammar: an SPDX expression, and the file with its text as a path under `licenses/` in grammars/. */
+    license?: {
+        spdx: string;
+        file: string;
+    };
 }
 export interface GrammarManifest {
     schema: typeof GRAMMAR_MANIFEST_SCHEMA;

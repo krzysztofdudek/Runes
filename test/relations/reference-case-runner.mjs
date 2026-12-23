@@ -14,7 +14,7 @@ import { expect } from '../helpers/expect.mjs';
 import { withParsedFiles, CATALOGUE_ROOT } from '../helpers/tree-sitter.mjs';
 import { getLanguageForExtension, relationLanguageForPath } from '@chrisdudek/runes/grammars';
 import {
-  extractorForLanguage, sfcScriptView, buildCsharpProjectScopes, buildCsharpReachability, SymbolTable, makeResolver, resolveDetectedEdges, makeResolvePathToFile, listedFileView,
+  extractorForLanguage, embeddedViews, buildCsharpProjectScopes, buildCsharpReachability, SymbolTable, makeResolver, resolveDetectedEdges, makeResolvePathToFile, listedFileView,
 } from '@chrisdudek/runes/relations';
 import {
   csharpUses, collectGlobalUsings, collectGlobalUsingAliases, collectGlobalUsingStatics,
@@ -31,6 +31,14 @@ const CONFIG_EXTENSIONS = new Set(['.csproj']);
 
 /** TS/JS project files the TS resolver reads (tsconfig*.json, package.json). They carry a `.json` extension, which maps to the JSON grammar, so they are recognised by basename before the language lookup: materialized for the resolver, never parsed, never owned. */
 const TS_CONFIG_BASENAME = /^(?:(?:tsconfig|jsconfig)(?:\.[\w-]+)*\.json|package\.json)$/;
+
+const COMPONENT_EXTENSIONS = new Set(['.vue', '.svelte']);
+
+/** What is parsed of a file: the file itself, or each view of a component, under the view's grammar extension. */
+function piecesOf(f) {
+  if (!COMPONENT_EXTENSIONS.has(path.extname(f.path))) return [{ path: f.path, code: f.code, language: f.language }];
+  return embeddedViews(f.path, f.code).map((view) => ({ path: view.parsePath, code: view.content, language: view.language }));
+}
 
 /** The owner a file belongs to: the basename of its parent directory. */
 function ownerOfPath(filePath) {
@@ -93,8 +101,8 @@ export function loadCaseDoc(id, mdPath) {
     if (fence === 'asset') { assets.push({ path: fpath, code, owner: owner ?? ownerOfPath(fpath) }); continue; }
     const ext = path.extname(fpath);
     const base = path.posix.basename(fpath);
-    // A Vue/Svelte component has no grammar of its own; relation extraction reads its `<script>` view (sfcScriptView), and so does this runner.
-    const lang = TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base) ? null : (getLanguageForExtension(ext) ?? sfcScriptView(fpath, code)?.language ?? null);
+    // A Vue/Svelte component has no grammar of its own; relation extraction reads its views (embeddedViews), and so does this runner. The language of the component is the one of its first view.
+    const lang = TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base) ? null : (getLanguageForExtension(ext) ?? (COMPONENT_EXTENSIONS.has(ext) ? embeddedViews(fpath, code)[0]?.language ?? 'javascript' : null));
     if (lang) files.push({ path: fpath, language: lang, code, owner: owner ?? ownerOfPath(fpath) });
     else if (CONFIG_BASENAMES.has(base) || CONFIG_EXTENSIONS.has(ext) || TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base)) configFiles.push({ path: fpath, code });
     else throw new Error(`reference-case ${id}: no language for extension '${ext}' (${fpath})`);
@@ -166,22 +174,19 @@ function materializeProject(files) {
 
 /** The cross-owner edges the real pipeline emits for one case: `{ fromFile, line, owner }`. By default the resolvers read a throwaway directory holding the case's files; with `through: 'view'` they read a `listedFileView` of the same files and the project root names a directory that does not exist, so any read that bypasses the view finds nothing and the case fails. With `answers`, it returns instead the answers of the uses on each line the case's `answers` lines name, as a map from `<file>:<line>` to the set of answers written as those lines write them. */
 export async function caseEdges(doc, through = 'disk', { answers: wantAnswers = false } = {}) {
+  const pieces = doc.files.flatMap((f) => piecesOf(f).map((piece) => ({ file: f, piece })));
   return withParsedFiles(
-    doc.files.map((f) => {
-      // A component is parsed as its script view, under the view's grammar extension.
-      const view = sfcScriptView(f.path, f.code);
-      return view === null ? { path: f.path, code: f.code, language: f.language } : { path: view.parsePath, code: view.content, language: f.language };
-    }),
+    pieces.map(({ piece }) => piece),
     async (parsedFiles) => {
-      const parsedByPath = new Map();
-      doc.files.forEach((f, i) => parsedByPath.set(f.path, { ...parsedFiles[i], path: f.path }));
+      const parsedByPath = new Map(doc.files.map((f) => [f.path, []]));
+      pieces.forEach(({ file, piece }, i) => parsedByPath.get(file.path).push({ ...parsedFiles[i], path: file.path, language: piece.language }));
 
       // The universe symbol table: extractor.declarations() over every file of the case.
       const symbolTable = new SymbolTable();
       for (const f of doc.files) {
-        const extractor = extractorForLanguage(f.language);
-        if (!extractor) continue;
-        for (const decl of extractor.declarations(parsedByPath.get(f.path))) symbolTable.declare(f.language, decl.symbolKey, f.path);
+        for (const parsed of parsedByPath.get(f.path)) {
+          for (const decl of extractorForLanguage(parsed.language)?.declarations(parsed) ?? []) symbolTable.declare(parsed.language, decl.symbolKey, f.path);
+        }
       }
 
       const owned = new Map([...doc.files, ...doc.assets].map((f) => [f.path, f.owner]));
@@ -197,9 +202,9 @@ export async function caseEdges(doc, through = 'disk', { answers: wantAnswers = 
           projectRoot,
           doc.files.filter((f) => f.language === 'csharp').map((f) => ({
             path: f.path,
-            globalPrefixes: collectGlobalUsings(parsedByPath.get(f.path)),
-            globalAliases: collectGlobalUsingAliases(parsedByPath.get(f.path)),
-            globalStatics: collectGlobalUsingStatics(parsedByPath.get(f.path)),
+            globalPrefixes: collectGlobalUsings(parsedByPath.get(f.path)[0]),
+            globalAliases: collectGlobalUsingAliases(parsedByPath.get(f.path)[0]),
+            globalStatics: collectGlobalUsingStatics(parsedByPath.get(f.path)[0]),
           })),
           { files },
         );
@@ -207,22 +212,22 @@ export async function caseEdges(doc, through = 'disk', { answers: wantAnswers = 
         const resolver = makeResolver({ ownerIndex, symbolTable, resolvePathToFile: makeResolvePathToFile(projectRoot, ownerIndex.ownerOf, undefined, { files }), reach });
         const edges = [];
         const answers = new Map();
-        for (const f of doc.files) {
-          const extractor = extractorForLanguage(f.language);
+        for (const f of doc.files) for (const parsed of parsedByPath.get(f.path)) {
+          const { language } = parsed;
+          const extractor = extractorForLanguage(language);
           if (!extractor) continue;
-          const parsed = parsedByPath.get(f.path);
           const fromOwner = f.owner;
-          const detected = f.language === 'csharp'
+          const detected = language === 'csharp'
             ? csharpUses(parsed, { projectGlobalUsings: csharpScopes.get(f.path)?.usings ?? [], projectGlobalUsingAliases: csharpScopes.get(f.path)?.aliases ?? [], projectGlobalStatics: csharpScopes.get(f.path)?.statics ?? [] })
             : extractor.uses(parsed);
-          for (const { line, owner } of resolveDetectedEdges(detected, resolver, f.path, f.language)) {
+          for (const { line, owner } of resolveDetectedEdges(detected, resolver, f.path, language)) {
             if (owner !== fromOwner) edges.push({ fromFile: f.path, line, owner });
           }
           for (const dep of detected) {
             const at = `${f.path}:${dep.line}`;
             if (!doc.expectAnswers?.has(at)) continue;
             if (!answers.has(at)) answers.set(at, new Set());
-            answers.get(at).add(typeof resolver.classifyUse === 'function' ? describeAnswer(resolver.classifyUse(dep.candidates, f.path, f.language)) : 'no answer: the resolver has no classifyUse');
+            answers.get(at).add(typeof resolver.classifyUse === 'function' ? describeAnswer(resolver.classifyUse(dep.candidates, f.path, language)) : 'no answer: the resolver has no classifyUse');
           }
         }
         return wantAnswers ? answers : edges;

@@ -1,6 +1,6 @@
 # HTML
 
-**(not built yet: the uses of a page.)** Runes parses `.html` and `.htm` and reads no use from them yet; Runes 1.2.0 answered `null` for `.html`. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
+**(not built yet: most uses of a page.)** Runes parses `.html` and `.htm` and reads from them what their elements load, the table "What is a use" below, each from the folder of the page: a `<base href>` is not read yet, and an address that starts with `/` is `unfollowed`. Runes 1.2.0 answered `null` for `.html`. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
 
 What Runes reads in an HTML file, which file each address leads to, and what a consumer does to get it. Runes gives an edge where the browser loads a file and the page itself says which one. Where only the server or another tool knows, it says that it does not know.
 
@@ -32,7 +32,8 @@ The official grammar makes up elements from the text of a `<textarea>` on 380 of
 - Names of elements and attributes come as they are written, `<IMG SRC=…>` too. Compare them in lower case.
 - `&amp;` in a value is an `entity` node. Nothing is decoded.
 - `<textarea>`, `<title>` and `<iframe>` hold text and no elements.
-- A `<` followed by white space and a name is read as the start of a tag, where the browser reads text: `<p>a < img src=x.png></p>` holds an image, and the tree has no error.
+- A `<` followed by white space and a name is read as the start of a tag, where the browser reads text: `<p>a < img src=x.png></p>` holds an image, and the tree has no error. Runes asks the text and gives no use for such an element. A rule asks it too: only a letter after `<` makes an element. `< script` is read as a script, so what follows it may be lost to the reader.
+- A tag written inside another one that has no `>` yet (`<p <img src=x.png>`), and a tag inside `<!x …>`, `</ …>` or `<![CDATA[…]]>`, is an element to the reader and none to a browser. The tree has an error there, and Runes gives the uses all the same: **a known limit**, met on none of 1096 pages compared.
 - Which element stands in which can differ from the browser without an error, most often for a script after `</body>`. Elements and attributes were the same on all but ten of 5315 pages compared.
 
 ## Pages, templates and files read in part
@@ -49,7 +50,7 @@ The official grammar makes up elements from the text of a `<textarea>` on 380 of
 
 The last line is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. The review of this design read 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl): of 2183 addresses 284 reach a file, 283 of them right. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance. The one wrong edge is of this kind: PaperMod, a Hugo theme, writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file.
 
-**How a consumer learns that a file was read in part:** the tree has an error (`rootNode.hasError`), or the file gives uses that answer `unfollowed`. A page with an error still gives the uses the tree shows. The reader reports an error in 24 of the 12 088 pages and in 147 of the 1801 other files.
+**How a consumer learns that a file was read in part:** the tree has an error (`rootNode.hasError`), or the file gives uses that answer `unfollowed`. A page with an error still gives the uses the tree shows: an error is no reason to pass a page over. Some legal pages report one (a `<p>` left open at the end of the file, `a <3`, `<br/ >`), and with `<html><body><p>b` the whole tree is one error node. Its elements are read all the same. The reader reports an error in 24 of the 12 088 pages and in 147 of the 1801 other files.
 
 ## What is a use
 
@@ -57,7 +58,7 @@ The line of a use is the line its address starts on, so each address of a `srcse
 
 | Element | Attribute | Counts when |
 |---|---|---|
-| `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`. Without a `type`, an old `language` decides: `JavaScript1.5` runs, `vbscript` does not |
+| `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`, the last without white space at its ends. A `type` of white space alone is a type and no JavaScript one. Without a `type`, an old `language` decides, taken as written: `JavaScript1.5` runs, `vbscript` does not |
 | `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count; what follows a `;` in the type does not matter. `imagesrcset` counts with `preload` alone |
 | `img` | `src`, `srcset` | always |
 | `source` | `srcset`; `src` | always; `src` not inside `picture` |
@@ -65,18 +66,20 @@ The line of a use is the line its address starts on, so each address of a `srcse
 | `object` | `data` | always |
 | `input` | `src` | `type="image"` |
 | `use`, `image`, `feImage` inside `svg` | `href`, else `xlink:href` | always |
-| `meta` | `content` | `property` or `name` is `og:image`, `og:video` or `og:audio`, each also with `:url` or `:secure_url`; `twitter:image`; `msapplication-TileImage`, `msapplication-config` or one of the `msapplication-…logo` names |
+| `meta` | `content` | `property` or `name` is `og:image`, `og:video` or `og:audio`, each also with `:url` or `:secure_url`; `twitter:image`; `msapplication-TileImage`, `msapplication-config` or one of the `msapplication-…logo` names. `msapplication-config` with `none` names no file |
 
-Content of `<noscript>` and `<template>` counts: the page needs those files to work.
+Content of `<noscript>` and `<template>` counts: the page needs those files to work. `<script nomodule src>` counts too: a browser of today does not load it, but the page names a file of the project for older ones.
 
-The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`. `specifier` is the address with its character references read (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` and the numeric ones) and the white space at its ends taken off. Any other named reference stays as written; none stands in an address of the 24 projects.
+**Inside `svg` and `math`** only `use`, `image` and `feImage` of `svg` count. Out of `video`, `audio`, `source`, `track`, `link`, `iframe`, `object`, `input` and `script` a browser makes elements of that other language there, and they load nothing. `foreignObject`, `desc` and `title` of `svg`, `mi`, `mo`, `mn`, `ms` and `mtext` of `math`, and an `annotation-xml` with the `encoding` `text/html` or `application/xhtml+xml` hold HTML again. `img`, `embed`, `div`, `p` and the other elements of the list in HTML 13.2.6.5 end the `svg` or `math` they stand in, so they and what follows count as in HTML.
+
+The hint is `{ kind: 'path', specifier, callForm }`, one candidate, with the dependency kind `'import'`. `specifier` is the address with its character references read (`&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;`, `&nbsp;` and the numeric ones) and the white space at its ends taken off. As in a browser, `&amp`, `&lt`, `&gt`, `&quot` and `&nbsp` count without their `;` too, unless `=`, a letter or a digit follows, so `?a=1&lt=2` keeps its `&lt`; `&AMP`, `&LT`, `&GT` and `&QUOT` in capitals read the same. Any other named reference stays as written, and the address that holds one before its `?` or `#` (`a&copy;b.png`, `b&num;/../x.png`) is `unfollowed`: a browser reads another name, so the written one could lead to a wrong file. Without its `;` it is a part of the name, as in `R&D.png`. **Known limit:** `a&copy.png`, which a browser reads as `a©.png`. None of these stands in an address of the 24 projects.
 
 | `callForm` | For |
 |---|---|
 | `'page'` | an address read from the folder of the page |
 | `'page-base'` | an address that stands after a `<base href>` |
 | `'page-module'` | `src` of `<script type="module">`, when no `<base href>` stands before it |
-| `'computed'` | an address or a tag of another tool. Always `unfollowed` |
+| `'computed'` | an address or a tag of another tool, and an address with a named reference Runes does not read. Always `unfollowed` |
 
 The scripts and styles written inside a page give their uses through `embeddedViews`, below.
 
@@ -85,7 +88,7 @@ The scripts and styles written inside a page give their uses through `embeddedVi
 - **Links to click and other places a page leads to:** `<a href>`, `<area href>`, `<form action>`, `formaction`, `ping`, `cite`, `<meta http-equiv="refresh">`, speculation rules, and `link` with `canonical`, `next`, `prev`, `alternate`, `author`, `help`, `license` or `search`. The page works without them.
 - `link` with `preconnect` or `dns-prefetch`, with an unknown `rel`, or with none: nothing is loaded.
 - An empty address, `#x` and `?x` alone, which mean the page itself; `data:`, `blob:`, `about:` and `javascript:`, which name no file.
-- Text, comments (conditional ones too), the content of `<textarea>`, `<title>` and `<iframe>`, and scripts that do not run (`text/template`, `text/babel`, `application/json`).
+- Text, comments (conditional ones too), the content of `<textarea>`, `<title>` and `<iframe>`, also after `<iframe />`, because `/>` closes no element of HTML, and scripts that do not run (`text/template`, `text/babel`, `application/json`).
 - `data-src`, `on…` attributes, attributes of custom elements: a script gives them their meaning.
 - Names: a class, an `id`, a custom element. The page does not say which file they come from.
 
@@ -96,7 +99,7 @@ The scripts and styles written inside a page give their uses through `embeddedVi
 The first step that answers ends the search. A file is found only under the exact case of its name, no ending is added, and a folder is never a target. The target needs no grammar: any file the `FileView` lists can be one.
 
 1. **Outside.** A scheme (`https:`, `C:`) or `//` at the start.
-2. **The name.** Tabs and line ends go away, `\` reads as `/`, `#` and `?` end the name. After that `%XX` is decoded as UTF-8: `%20` is a space, `%23` a `#` of the name. A `%` that starts no valid code stays as written.
+2. **The name.** Tabs and line ends go away, and so does every other control character at the ends. `\` reads as `/`, `#` and `?` end the name. After that `%XX` is decoded as UTF-8: `%20` is a space, `%23` a `#` of the name. A `%` that starts no valid code stays as written. Codes that are no UTF-8, or that stand for `/`, `\` or NUL, leave the address `unfollowed`: a browser takes `b%2Fc` for one name, not for a folder and a file.
 3. **From the page,** for `'page'` and `'page-module'`: `x.png`, `./x.png` and `../x.png` alike, joined to the folder of the page. A path that climbs out of the repository is `outside`, and so is one through `node_modules/` that the repository does not hold.
 4. **From the start of the site,** `/x.png`. In a Vite project the public folder, then the root of the project; `/node_modules/…` that the repository does not hold is `outside`. Anywhere else `unfollowed`: only the server knows.
 5. **After `<base href>`,** for `'page-base'`. The first `<base>` with an `href` counts, one inside `<template>` or `<noscript>` does not. A base with a sign of another tool leaves the address `unfollowed`. An outside base makes the address `outside`. A base that starts with `/` sends it to step 4. A relative base is joined to the folder of the page, and the address to that. Bundlers pass over `<base>`: when step 3 finds another file than the base does, the answer is `ambiguous` with both. When only step 3 finds one, it is `unfollowed`. That is what the `<base href="/">` of an Angular application gives without Vite.
@@ -142,9 +145,9 @@ A name that no package can have, such as `"{{ url }}"` or `"<%= x %>"`, is `unfo
 
 ## Who uses a page
 
-An Angular component names its template and its stylesheets. That is written in TypeScript, so the TypeScript reader gives it: `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of `@Component(…)`, from the folder of the component, with `./` or without. `specifier` always starts with `.` or `/`, as for `new URL(…, import.meta.url)`. In Angular Components all 642 `templateUrl` lead to a file and name 639 of its 696 templates. A `styleUrl` that names `a.css` where only `a.scss` exists is `unfollowed`.
+An Angular component names its template and its stylesheets. That is written in TypeScript, so the TypeScript reader gives it: `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of a class's `@Component(…)`, from the folder of the component, with `./` or without. `specifier` always starts with `.` or `/`, as for `new URL(…, import.meta.url)`. In Angular Components all 642 `templateUrl` lead to a file and name 639 of its 696 templates. A `styleUrl` that names `a.css` where only `a.scss` exists is `unfollowed`. So is an address that starts with `/`: Angular's command line counts it from the folder of the component, its compiler alone from `rootDirs`, and helpers that write `@Component` for AngularJS from the site.
 
-Stencil's `@Component` writes `styleUrl` and `styleUrls` from the same folder, so its strings give uses too. Its object with a stylesheet for each platform, `styleUrls: { ios: 'a.ios.scss' }`, gives none.
+Stencil's `@Component` writes `styleUrl` and `styleUrls` from the same folder, so its strings give uses too. In its object with a stylesheet for each platform, `styleUrls: { ios: './a.ios.scss', md: './a.md.scss' }`, each plain string gives a use, as in an array.
 
 `templateUrl` anywhere else, such as in a route of AngularJS, counts from the page and gives no use.
 

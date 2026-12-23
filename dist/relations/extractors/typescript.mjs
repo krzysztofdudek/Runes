@@ -117,6 +117,43 @@ function isJestChain(node, chains) {
         chains.set(call.id, answer);
     return answer;
 }
+// The nodes a decorator of a class stands in: the class, or the `export` it is written before. In a class the reader could not read whole it stands in an ERROR node.
+const HOLDS_CLASS_DECORATOR = new Set(['class_declaration', 'abstract_class_declaration', 'class', 'export_statement', 'ERROR']);
+/** The literals a `@Component(…)` decorator of a class names its template and stylesheets with: `templateUrl` and `styleUrl`, and each entry of a `styleUrls` array or object (Stencil's stylesheet for each platform), among the keys of the first argument itself. The decorator is known by the name of the call alone, so Stencil's counts as Angular's does. */
+function componentFiles(decorator) {
+    const call = decorator.namedChildren.find((c) => c !== null && c.type !== 'comment');
+    if (call === null || call === undefined || call.type !== 'call_expression')
+        return [];
+    const fn = call.childForFieldName('function');
+    if (fn === null || fn.type !== 'identifier' || fn.text !== 'Component')
+        return [];
+    const object = argumentAt(call, 0);
+    if (object === null || object.type !== 'object')
+        return [];
+    // A key written twice holds its last value.
+    const values = new Map();
+    for (const pair of object.namedChildren) {
+        if (pair === null || pair.type !== 'pair')
+            continue;
+        const key = pair.childForFieldName('key');
+        const value = pair.childForFieldName('value');
+        if (key === null || value === null)
+            continue;
+        const name = key.type === 'property_identifier' ? key.text : specifierFromStringNode(key);
+        if (name !== undefined)
+            values.set(name, value);
+    }
+    const list = values.get('styleUrls');
+    const entries = list?.type === 'array' || list?.type === 'object' ? list.namedChildren.filter((c) => c !== null) : [];
+    const listed = list?.type === 'object' ? entries.map((c) => c.childForFieldName('value')).filter((c) => c !== null) : entries;
+    return [values.get('templateUrl'), values.get('styleUrl'), ...listed].filter((c) => c !== undefined);
+}
+/** A literal that addresses a file from the file that writes it, as the specifier of a `new-url` use: `./` is added where the address starts with neither `.` nor `/`. None for a scheme, `//`, or a query or a fragment alone. */
+function relativeAddress(address) {
+    if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//'))
+        return undefined;
+    return address.startsWith('.') || address.startsWith('/') ? address : `./${address}`;
+}
 /** True for the expression `import.meta.url`. */
 function isImportMetaUrl(node) {
     if (node === null || node.type !== 'member_expression')
@@ -356,7 +393,7 @@ function uses(file) {
     const inModuleFile = isModuleFile(file.tree.rootNode);
     // Whether a node lies in a type, carried down the walk: an import('x') there is an import type, which TypeScript resolves by the format of its file as an import statement is, not a dynamic import() call.
     const typeSide = new Set();
-    walkScoped(file.tree.rootNode, false, (node, inheritedInType) => {
+    walkScoped(file.tree.rootNode, false, (node, inheritedInType, parent) => {
         const inType = inheritedInType || typeSide.has(node.id);
         if (TYPE_ON_THE_RIGHT.has(node.type))
             for (const c of node.namedChildren.slice(1))
@@ -426,9 +463,14 @@ function uses(file) {
                 // What a URL drops: tabs and line ends anywhere, control characters and spaces at the two ends, and no other white space.
                 const address = specifierFromCallArg(first)?.replace(/[\t\n\r]/g, '').replace(/^[\0- ]+|[\0- ]+$/g, '');
                 // A query or a fragment alone is the file itself.
-                if (address === undefined || address === '' || /^[?#]/.test(address) || URL_SCHEME.test(address) || address.startsWith('//'))
-                    break;
-                emit(address.startsWith('.') || address.startsWith('/') ? address : `./${address}`, node, 'new-url');
+                emit(relativeAddress(address), node, 'new-url');
+                break;
+            }
+            case 'decorator': {
+                // Angular reads the file at the address, from the folder of the component, and tries no ending: the call form of `new URL`, which resolves the same way.
+                if (HOLDS_CLASS_DECORATOR.has(parent()?.type ?? ''))
+                    for (const literal of componentFiles(node))
+                        emit(relativeAddress(specifierFromCallArg(literal)), literal, 'new-url');
                 break;
             }
             default:
@@ -488,189 +530,11 @@ export const typescriptExtractor = {
     // import(), `import type = require`) and a module augmentation names its module.
     // rev 2: bare/`#`/root-absolute specifiers emit (the resolver decides);
     // `new URL(…, import.meta.url)`; ERROR-region recovery.
+    // rev 13: `templateUrl`, `styleUrl` and the strings of `styleUrls`, an array or an object, of a `@Component(…)` decorator of a class give uses with the call form `new-url`.
     // rev 12: a specifier with a URL scheme gives a use; `new URL(…, import.meta.url)` carries the call form `new-url`, and one written with an escape gives no use; any other specifier written with an escape is its whole value.
     // rev 11: in a file with a line that ends with a lone CR, a use and a declaration carry the line an editor shows, counted by LF, CRLF and lone CR, and a component's script view keeps its lone CRs.
     // rev 10: the other calls of `vi` and `jest` that take a module's path, and a module call chained on a `jest` call that returns the `jest` object (`jest.mock('a').mock('b')`, `jest.resetModules().mock('b')`), give the use `vi.mock` gives.
-    rev: 12,
+    rev: 13,
     declarations,
     uses,
 };
-const SFC_EXTENSIONS = new Set(['.vue', '.svelte']);
-/** Elements whose content an HTML tokenizer reads as raw text, where a `<!--` is text. */
-const RAW_TEXT_ELEMENTS = new Set(['iframe', 'noembed', 'noframes', 'noscript', 'style', 'textarea', 'title', 'xmp']);
-/**
- * The `<script>` elements of a component, in document order. The markup is read as an
- * HTML tokenizer reads it: a `<!--` starts a comment only in markup text, so inside an
- * attribute value, a raw-text element, a Svelte `{…}` expression or a script body it is
- * text. A comment is skipped whole, and a `<!--` with no `-->` after it is text too.
- */
-function scriptElements(content, svelte) {
-    const elements = [];
-    const scriptOpen = /<script\b([^>]*)>/iy;
-    const scriptClose = /<\/script\s*>/gi;
-    const tagName = /[A-Za-z][^\s/>]*/y;
-    let i = 0;
-    let inTag = false;
-    let quote = '';
-    let previous = '';
-    let name = '';
-    let raw = '';
-    let depth = 0;
-    let stringQuote = '';
-    // A search that finds no `-->` settles it for the rest of the component: no later `<!--` has one either.
-    let noClose = false;
-    // An opening tag needs a `>` after it, and its attributes reach to the first one, so none can start after the last `>`; trying one there would read to the end of the component every time.
-    const lastClose = content.lastIndexOf('>');
-    while (i < content.length) {
-        if (content[i] === '<' && i < lastClose) {
-            scriptOpen.lastIndex = i;
-            const open = scriptOpen.exec(content);
-            if (open !== null) {
-                const bodyStart = i + open[0].length;
-                scriptClose.lastIndex = bodyStart;
-                const close = scriptClose.exec(content);
-                if (close === null)
-                    break;
-                elements.push({ attributes: open[1], tagStart: i, bodyStart, bodyEnd: close.index });
-                i = close.index + close[0].length;
-                inTag = false;
-                quote = '';
-                raw = '';
-                depth = 0;
-                stringQuote = '';
-                continue;
-            }
-        }
-        const c = content[i];
-        if (raw !== '') {
-            if (c === '<' && content.slice(i + 1, i + 2 + raw.length).toLowerCase() === `/${raw}`)
-                raw = '';
-            i++;
-        }
-        else if (depth > 0) {
-            if (stringQuote !== '') {
-                if (c === '\\')
-                    i++;
-                else if (c === stringQuote)
-                    stringQuote = '';
-            }
-            else if (c === '"' || c === "'" || c === '`') {
-                stringQuote = c;
-            }
-            else if (c === '{') {
-                depth++;
-            }
-            else if (c === '}') {
-                depth--;
-            }
-            i++;
-        }
-        else if (inTag) {
-            const before = previous;
-            if (!/\s/.test(c))
-                previous = c;
-            if (quote !== '') {
-                if (c === quote)
-                    quote = '';
-            }
-            else if ((c === '"' || c === "'") && before === '=') {
-                quote = c;
-            }
-            else if (svelte && c === '{') {
-                depth = 1;
-            }
-            else if (c === '>') {
-                inTag = false;
-                raw = RAW_TEXT_ELEMENTS.has(name) ? name : '';
-            }
-            i++;
-        }
-        else if (!noClose && content.startsWith('<!--', i)) {
-            // `<!-->` and `<!--->` end the comment at once, as HTML reads them.
-            const end = content.indexOf('-->', i + 2);
-            if (end === -1)
-                noClose = true;
-            i = end === -1 ? i + 4 : end + 3;
-        }
-        else if (svelte && c === '{') {
-            depth = 1;
-            i++;
-        }
-        else {
-            tagName.lastIndex = i + 1;
-            const tag = c === '<' ? tagName.exec(content) : null;
-            if (tag === null) {
-                i++;
-            }
-            else {
-                inTag = true;
-                previous = '';
-                name = tag[0].toLowerCase();
-                i += 1 + tag[0].length;
-            }
-        }
-    }
-    return elements;
-}
-const SRC_ATTRIBUTE = /(?<=\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
-const SRC_RELATIVE = /^\.\.?\/[^"'\\\r\n]*$/;
-// An LF, or a CR that no LF follows: the end of a line, as an editor shows it.
-const LINE_END = /\n|\r(?!\n)/g;
-/**
- * The import an element with a relative `src` and no body stands for, as `import "<src>";`.
- * It is written over the element's own tag, and only where it fits on the line the tag
- * starts on: the view must keep every line of the component where it was.
- */
-function srcImport(element, content) {
-    if (content.slice(element.bodyStart, element.bodyEnd).trim() !== '')
-        return undefined;
-    const m = SRC_ATTRIBUTE.exec(element.attributes);
-    const src = m?.[1] ?? m?.[2] ?? m?.[3];
-    if (src === undefined || !SRC_RELATIVE.test(src))
-        return undefined;
-    const text = `import "${src}";`;
-    LINE_END.lastIndex = element.tagStart;
-    const lineEnd = LINE_END.exec(content)?.index ?? content.length;
-    const roomEnd = Math.min(element.bodyStart, lineEnd);
-    return element.tagStart + text.length <= roomEnd ? text : undefined;
-}
-/**
- * Vue and Svelte single-file components carry their imports in `<script>` blocks
- * (`<script>`, `<script setup lang="ts">`, `<script context="module">`). No shipped
- * grammar parses a whole component, so the relation pass parses a VIEW of it: every
- * byte outside a script body becomes a space (line ends are kept, a lone CR as
- * well as an LF, so every line number is the component's own), and the view is parsed with the TS, TSX or JS
- * grammar the blocks' `lang` names (`ts`/`typescript` → TS, `tsx` → TSX, otherwise
- * JS). Returns null for any other file, or a component with no script block outside
- * its HTML comments. A script element with a `src` and no body stands for the file it
- * names, as an import written over its own tag.
- */
-export function sfcScriptView(filePath, content) {
-    if (!SFC_EXTENSIONS.has(path.posix.extname(filePath).toLowerCase()))
-        return null;
-    const elements = scriptElements(content, path.posix.extname(filePath).toLowerCase() === '.svelte');
-    if (elements.length === 0)
-        return null;
-    let language = 'javascript';
-    for (const element of elements) {
-        const lang = /\blang\s*=\s*["']?([\w-]+)/i.exec(element.attributes)?.[1]?.toLowerCase();
-        if (lang === 'tsx')
-            language = 'tsx';
-        else if ((lang === 'ts' || lang === 'typescript') && language !== 'tsx')
-            language = 'typescript';
-    }
-    let view = '';
-    let cursor = 0;
-    const blanked = content.replace(/[^\n\r]|\r(?=\n)/g, ' ');
-    for (const element of elements) {
-        const injected = srcImport(element, content);
-        const head = injected === undefined
-            ? blanked.slice(cursor, element.bodyStart)
-            : blanked.slice(cursor, element.tagStart) + injected + blanked.slice(element.tagStart + injected.length, element.bodyStart);
-        view += head + content.slice(element.bodyStart, element.bodyEnd);
-        cursor = element.bodyEnd;
-    }
-    view += blanked.slice(cursor);
-    const ext = language === 'typescript' ? '.ts' : language === 'tsx' ? '.tsx' : '.js';
-    return { language, parsePath: filePath + ext, content: view };
-}

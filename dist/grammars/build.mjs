@@ -104,6 +104,83 @@ function treeSitterCli(resolveFrom, wanted) {
         throw new Error(`the grammar manifest pins tree-sitter-cli ${wanted}, but ${version} is installed: install the pinned version.`);
     return bin;
 }
+const DENSE_ROWS_KEPT = 2;
+// The shape is the one tree-sitter's generator writes. The order of a state's entries by group size decides the bytes of the WASM.
+export function sparseParseTable(parserC, language) {
+    const fail = (why) => {
+        throw new Error(`grammar ${language}: sparseTable does not know the shape of this parser.c: ${why}`);
+    };
+    const table = (declaration, name) => {
+        const start = parserC.indexOf(declaration);
+        const end = start < 0 ? -1 : parserC.indexOf('\n};', start);
+        if (end < 0)
+            fail(`no ${name}`);
+        return { start, body: parserC.indexOf('\n', start) + 1, end };
+    };
+    const count = /#define LARGE_STATE_COUNT (\d+)/.exec(parserC) ?? fail('no LARGE_STATE_COUNT');
+    const states = /#define STATE_COUNT (\d+)/.exec(parserC) ?? fail('no STATE_COUNT');
+    const large = Number(count[1]);
+    const dense = table('static const uint16_t ts_parse_table[', 'ts_parse_table');
+    const small = table('static const uint16_t ts_small_parse_table[]', 'ts_small_parse_table');
+    const map = table('static const uint32_t ts_small_parse_table_map[]', 'ts_small_parse_table_map');
+    const block = parserC.slice(dense.start, dense.end);
+    const heads = [...block.matchAll(/\n  \[STATE\((\d+)\)\] = \{/g)];
+    if (heads.length !== large)
+        fail(`${heads.length} rows in the parse table, and LARGE_STATE_COUNT is ${large}`);
+    heads.forEach((head, i) => {
+        if (Number(head[1]) !== i)
+            fail(`row ${i} of the parse table is of state ${head[1]}`);
+    });
+    // A row or an entry the shift below does not recognise would keep its old offset, and the table would still compile.
+    const smallRows = [...parserC.slice(small.body, small.end).matchAll(/^  \[(\d+)\] = \d+,$/gm)];
+    const smallMap = [...parserC.slice(map.body, map.end).matchAll(/^  \[SMALL_STATE\((\d+)\)\] = (\d+),$/gm)];
+    const smallStates = Number(states[1]) - large;
+    if (smallRows.length !== smallStates || smallMap.length !== smallStates) {
+        fail(`${smallRows.length} rows in the small parse table, ${smallMap.length} in its map, and ${smallStates} states`);
+    }
+    smallMap.forEach((entry, i) => {
+        if (Number(entry[1]) !== large + i || entry[2] !== smallRows[i][1])
+            fail(`state ${large + i} does not point at its row of the small parse table`);
+    });
+    if (large <= DENSE_ROWS_KEPT)
+        return parserC;
+    const rows = [];
+    const rowMap = [];
+    let words = 0;
+    for (let state = DENSE_ROWS_KEPT; state < large; state++) {
+        const from = heads[state].index + heads[state][0].length;
+        const row = block.slice(from, heads[state + 1]?.index ?? block.length);
+        const groups = new Map();
+        const rest = row.replace(/\[(\w+)\] = ((?:ACTIONS|STATE)\(\d+\)),/g, (_, symbol, value) => {
+            const symbols = groups.get(value);
+            if (symbols === undefined)
+                groups.set(value, [symbol]);
+            else
+                symbols.push(symbol);
+            return '';
+        });
+        if (rest.replace(/\s+/g, '') !== '},')
+            fail(`row ${state} of the parse table holds an entry that is neither ACTIONS nor STATE`);
+        const bySize = [...groups].sort((a, b) => b[1].length - a[1].length);
+        rowMap.push(`  [SMALL_STATE(${state})] = ${words},`);
+        rows.push(`  [${words}] = ${bySize.length},\n${bySize.map(([value, symbols]) => `    ${value}, ${symbols.length}, ${symbols.join(', ')},`).join('\n')}`);
+        words += 1 + bySize.reduce((n, [, symbols]) => n + 2 + symbols.length, 0);
+    }
+    const oldRows = parserC.slice(small.body, small.end).replace(/^  \[(\d+)\] = /gm, (_, at) => `  [${Number(at) + words}] = `);
+    const oldMap = parserC.slice(map.body, map.end).replace(/\] = (\d+),/g, (_, at) => `] = ${Number(at) + words},`);
+    const replaced = [
+        { from: dense.start, to: dense.end, text: block.slice(0, heads[DENSE_ROWS_KEPT].index) },
+        { from: small.body, to: small.end, text: `${rows.join('\n')}\n${oldRows}` },
+        { from: map.body, to: map.end, text: `${rowMap.join('\n')}\n${oldMap}` },
+    ].sort((a, b) => a.from - b.from);
+    let out = '';
+    let done = 0;
+    for (const piece of replaced) {
+        out += parserC.slice(done, piece.from) + piece.text;
+        done = piece.to;
+    }
+    return (out + parserC.slice(done)).replace(count[0], `#define LARGE_STATE_COUNT ${DENSE_ROWS_KEPT}`);
+}
 function buildFromSource(pin, source, cli, patchesRoot) {
     const work = mkdtempSync(path.join(os.tmpdir(), 'runes-grammar-'));
     try {
@@ -116,6 +193,10 @@ function buildFromSource(pin, source, cli, patchesRoot) {
         const grammarDir = path.join(repoDir, source.dir);
         if (source.generate)
             execFileSync(cli, ['generate'], { cwd: grammarDir, stdio: ['ignore', 'ignore', 'inherit'] });
+        if (source.sparseTable) {
+            const parserC = path.join(grammarDir, 'src', 'parser.c');
+            writeFileSync(parserC, sparseParseTable(readFileSync(parserC, 'utf8'), pin.language));
+        }
         const out = path.join(work, 'out.wasm');
         execFileSync(cli, ['build', '--wasm', '-o', out, grammarDir], { cwd: repoDir, stdio: ['ignore', 'ignore', 'inherit'] });
         return { wasm: readFileSync(out), nodeTypes: readFileSync(path.join(grammarDir, 'src', 'node-types.json')) };

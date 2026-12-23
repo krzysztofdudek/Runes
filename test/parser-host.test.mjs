@@ -33,6 +33,7 @@ describe('every grammar of the language table', () => {
     // A `//` in a .css file is no comment: the browser reads the start of a rule.
     { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
     { ext: '.html', lang: 'html', src: '<!DOCTYPE html>\n<!-- c -->\n<p>x</p>\n', comments: 1 },
+    { ext: '.swift', lang: 'swift', src: '// line\n/* block /* nested */ */\nfunc main() {}\n', comments: 2 },
   ];
 
   it('the cases cover the whole table', () => {
@@ -444,6 +445,79 @@ describe('what the stylesheet grammars read (docs/languages/stylesheets.md)', ()
   }
 });
 
+describe('what the Swift grammar reads', () => {
+  const parse = (src, read) => host.withParsedFile('a.swift', src, (tree) => read(tree.rootNode));
+  const words = (root) => {
+    const found = [];
+    const open = [root];
+    while (open.length > 0) {
+      const node = open.pop();
+      if (node.childCount === 0) found.push(node.text);
+      else open.push(...node.children);
+    }
+    return found;
+  };
+  const clean = (src) => parse(src, (root) => {
+    assert.equal(root.hasError, false, root.toString());
+    assert.deepEqual(root.descendantsOfType('inactive_code'), []);
+    return words(root);
+  });
+
+  const FORMS = [
+    ['@_documentation', '@_documentation(visibility: private)\nfunc f() {}\n'],
+    ['@_lifetime', '@_lifetime(borrow x)\nfunc f(x: Int) {}\n'],
+    ['@_specialize', '@_specialize(exported: true, where T == Int)\nfunc f<T>(t: T) {}\n'],
+    ['@specialized', '@specialized(where T == Int)\nfunc f<T>(t: T) {}\n'],
+    ['@abi', '@abi(func g())\nfunc f() {}\n'],
+    ['a name of one\'s own in @available', '@available(FoundationPreview, *)\nfunc f() {}\n'],
+    ['objectFormat in #if', '#if objectFormat(ELF)\nfunc f() {}\n#endif\n'],
+  ];
+  for (const [name, src] of FORMS) {
+    it(`reads ${name}`, async () => {
+      assert.ok((await clean(src)).includes('f'));
+    });
+  }
+
+  for (const head of ['if x < 1e-6 {\n  }', 'while x > 1e-6 {\n  }', 'guard x > 1e-6 else { return }', 'switch x * 1e-6 {\n  default: break\n  }', 'for y in stride(from: 0, to: x, by: 1e-6) {\n  }']) {
+    it(`reads 1e-6 in ${head.split(' ')[0]}`, async () => {
+      const src = `func f(x: Double) {\n  ${head}\n}\n`;
+      await clean(src);
+      await parse(src, (root) => assert.deepEqual(root.descendantsOfType('floating_point_literal').map((node) => node.text), ['1e-6']));
+    });
+  }
+
+  for (const condition of ['swift(>=6.0)', 'compiler(<5)']) {
+    it(`reads both branches of #if ${condition}`, async () => {
+      const found = await clean(`#if ${condition}\nstruct Newer {}\n#else\nstruct Older {}\n#endif\n`);
+      assert.ok(found.includes('Newer') && found.includes('Older'), found.join(' '));
+    });
+
+    it(`gives an error for broken text in a branch of #if ${condition}`, async () => {
+      await parse(`#if ${condition}\nstruct ) ] {\n#endif\n`, (root) => {
+        assert.equal(root.hasError, true);
+        assert.deepEqual(root.descendantsOfType('inactive_code'), []);
+      });
+    });
+  }
+
+  const SOURCE = '// a\nimport Foundation\n/* b */\nstruct Card {\n  var title: String\n}\n';
+  for (const [name, src] of [['CRLF', SOURCE.replaceAll('\n', '\r\n')], ['lone CR', SOURCE.replaceAll('\n', '\r')], ['a byte order mark', `\uFEFF${SOURCE}`]]) {
+    it(`reads ${name}`, async () => {
+      await parse(src, (root) => {
+        assert.equal(root.hasError, false, root.toString());
+        assert.equal(root.descendantsOfType('line_comment').length, 1);
+        assert.equal(root.descendantsOfType('block_comment').length, 1);
+        assert.ok(words(root).includes('Card'));
+      });
+    });
+  }
+
+  it('reads a chain of 10,000 calls', async () => {
+    const found = await clean(`let x = a${'.f()'.repeat(10000)}\n`);
+    assert.equal(found.filter((word) => word === 'f').length, 10000);
+  });
+});
+
 describe('failure isolation', () => {
   it('a parse that traps the grammar scanner fails only on that parser: the file is retried on a fresh one, the poisoned parser leaves the cache, the next file parses', async () => {
     // A grammar's external scanner can trap on one pathological input (tree-sitter-ruby on a 256+ character heredoc delimiter did), and the trap leaves that parser unusable: every later parse on it throws. The pinned Ruby grammar no longer traps, so the trap is simulated: the first parser the runtime makes throws on every parse.
@@ -500,8 +574,8 @@ describe('failure isolation', () => {
   });
 
   it('an extension no language owns is refused', async () => {
-    await assert.rejects(host.withParsedFile('foo.swift', 'let x = 1', () => {}), /no parser for extension/);
-    assert.throws(() => host.grammarWasmHash('.swift'), /no grammar for extension/);
+    await assert.rejects(host.withParsedFile('foo.swiftinterface', 'let x = 1', () => {}), /no parser for extension/);
+    assert.throws(() => host.grammarWasmHash('.swiftinterface'), /no grammar for extension/);
   });
 });
 
@@ -1107,5 +1181,77 @@ describe('what the host leaves after a runtime abort, and the runtime freeing on
       collected = runtimeRef.deref() === undefined;
     }
     assert.ok(collected, 'the runtime was collected');
+  });
+});
+
+describe('a language given to the parser is taken at its word', () => {
+  // A runtime that logs every call into it: a refusal comes before the runtime is touched.
+  const counting = (events) => {
+    class CountingParser {
+      static init() { events.push('init'); return Promise.resolve(); }
+      constructor() { events.push('new Parser'); }
+      setLanguage() {}
+      parse(content) {
+        if (content === 'abort') throw new WebAssembly.RuntimeError('Aborted(). Build with -sASSERTIONS for more info.');
+        return { rootNode: { type: 'program' }, delete() {} };
+      }
+      reset() {}
+      delete() {}
+    }
+    return { Parser: CountingParser, Language: { load: async (file) => { events.push(`load ${path.basename(String(file))}`); return {}; } } };
+  };
+  const unknown = (file, id) => (error) => error.code === 'EUNKNOWNLANGUAGE' && error.message.includes(`'${id}'`) && error.message.includes(file);
+  const hostOf = (events, languages) => createParserHost({ runtime: counting(events), runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR], languages });
+
+  for (const [id, file] of [['bahs', 'a.json'], ['bahs', 'deploy'], ['bahs', 'a.sh'], ['', 'a.json'], ['toString', 'a.json'], ['constructor', 'a.json'], ['__proto__', 'a.json'], ['JSON', 'a.json']]) {
+    it(`refuses ${JSON.stringify(id)} for ${file}, before the runtime is touched`, async () => {
+      const events = [];
+      const h = hostOf(events);
+      await assert.rejects(h.parseFile(file, '{}', id), unknown(file, id));
+      await assert.rejects(h.withParsedFile(file, '{}', () => assert.fail('no tree was due'), id), unknown(file, id));
+      assert.equal(h.grammarDigestForLanguage(id), undefined);
+      assert.deepEqual(events, []);
+    });
+  }
+
+  it('refuses an id that a table of the consumer does not hold, though the Runes table does', async () => {
+    const events = [];
+    const h = hostOf(events, { json: LANGUAGES.json });
+    await assert.rejects(h.parseFile('a.json', '{}', 'typescript'), unknown('a.json', 'typescript'));
+    assert.equal(h.grammarDigestForLanguage('typescript'), undefined);
+    assert.deepEqual(events, []);
+  });
+
+  it('reads a language whose row has no endings with the grammar of the row, and gives its digest', async () => {
+    const languages = { json: LANGUAGES.json, bare: { ...LANGUAGES.python, id: 'bare', extensions: [] } };
+    const events = [];
+    (await hostOf(events, languages).parseFile('a.json', 'x', 'bare')).delete();
+    assert.deepEqual(events.filter((e) => e.startsWith('load ')), [`load ${LANGUAGES.python.wasmFile}`]);
+    const h = createParserHost({ runtime: TreeSitter, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR], languages });
+    assert.equal(await h.withParsedFile('deploy', 'x = 1\n', (tree) => tree.rootNode.type, 'bare'), 'module');
+    assert.equal(h.grammarDigestForLanguage('bare'), createParserHost({ runtime: TreeSitter, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] }).grammarDigestForLanguage('python'));
+  });
+
+  it('reads two languages of one grammar file with one load, whichever of them owns a shared ending', async () => {
+    const languages = { one: { ...LANGUAGES.python, id: 'one', extensions: ['.x'] }, two: { ...LANGUAGES.python, id: 'two', extensions: [] }, other: { ...LANGUAGES.json, id: 'other', extensions: ['.x'] } };
+    const events = [];
+    const h = hostOf(events, languages);
+    (await h.parseFile('a.x', 'x', 'one')).delete();
+    (await h.parseFile('a.x', 'x', 'two')).delete();
+    assert.deepEqual(events.filter((e) => e !== 'init'), [`load ${LANGUAGES.python.wasmFile}`, 'new Parser']);
+  });
+
+  for (const language of [null, undefined]) {
+    it(`goes by the path when the language is ${language}`, async () => {
+      const events = [];
+      (await hostOf(events).parseFile('a.json', '{}', language)).delete();
+      assert.deepEqual(events.filter((e) => e.startsWith('load ')), [`load ${LANGUAGES.json.wasmFile}`]);
+    });
+  }
+
+  it('after an abort an unknown language rejects with ERUNTIMEABORTED like every other call', async () => {
+    const h = hostOf([]);
+    await assert.rejects(h.parseFile('a.json', 'abort'), (error) => error.code === 'ERUNTIMEABORTED');
+    await assert.rejects(h.parseFile('b.json', '{}', 'bahs'), (error) => error.code === 'ERUNTIMEABORTED');
   });
 });
