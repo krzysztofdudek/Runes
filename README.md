@@ -17,7 +17,7 @@ Code enters Runes only when both hold:
 
 | Subpath | Holds | Consumers |
 |---|---|---|
-| `@chrisdudek/runes/relations` | per-language relation extractors (17 languages), the symbol table, the three-state resolver, path resolution, repository layout; files are grouped by an injected owner lookup | Yggdrasil (npm), Grain (vendor) |
+| `@chrisdudek/runes/relations` | per-language relation extractors (19 languages), the symbol table, the three-state resolver, path resolution, repository layout; files are grouped by an injected owner lookup | Yggdrasil (npm), Grain (vendor) |
 | `@chrisdudek/runes/ast` | `walk`, `closest`, the parse cache; a parser host over an injected tree-sitter runtime and runtime identity | Yggdrasil, Grain |
 | `@chrisdudek/runes/grammars` | the grammar manifest (27 grammar pins, the `web-tree-sitter` runtime pin, the `tree-sitter-cli` pin), the patches, the licence texts, the build recipe verified by sha256, and the language table | Yggdrasil, Grain |
 | `@chrisdudek/runes/cli` | the command table (`defineTable`), the one source of a tool's CLI, MCP tools and parity tests | Jarl, Grain |

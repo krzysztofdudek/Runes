@@ -1,6 +1,6 @@
 # The architecture of Runes
 
-What each kind of file is for, and where a new language goes. The stable names are in [api.md](api.md); what the readers of one language do is in `docs/languages/`. A line marked `(not built yet)` is designed and has no code; the change that builds it removes the mark.
+What each kind of file is for, and where a new language goes. The stable names are in [api.md](api.md); what the readers of one language do is in `docs/languages/`. A line that is designed and has no code carries the mark that [CLAUDE.md](../CLAUDE.md) names; the change that builds it removes the mark.
 
 ## The parts
 
@@ -71,7 +71,7 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | Language | Takes | Needs of its own |
 |---|---|---|
 | Less | `css-text.mts`, `css-urls.mts`, `css-imports.mts`, `style-package.mts`, `style-project.mts`, the `lang` of a style block | its grammar and its own order of looking for files |
-| Swift | the catalogue's count per language | binds names, not paths: [below](#swift-not-built-yet) |
+| Swift | the catalogue's count per language | binds names, not paths: [below](#swift) |
 | YAML | a patch in the manifest, as CSS, JSON and TOML have one; files known by name (`fileNames` of `LanguageDef`, which [JSON](languages/json.md) and [TOML](languages/toml.md) use) | its endings and names |
 
 ## HTML
@@ -105,7 +105,7 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 
 `html-resolve.mts` may not use a file of TypeScript or CSS (`languages-apart`). `resolve-path.mts`, which knows every language, puts them together: it asks `html-module-resolve.mts` when a page wrote an `import`, and hands it `resolveViteName` of `typescript-resolve.mts`, which finds the package of a name. Which file Vite takes for a path stands in `html-resolve.mts` and is handed back to that function, so it is written once. No answer for a `.ts` or `.js` file asks either of them.
 
-## Swift (not built yet)
+## Swift
 
 Swift binds names over the whole repository, as C# does. [languages/swift.md](languages/swift.md) holds the rules these files carry out.
 
@@ -118,7 +118,7 @@ Swift binds names over the whole repository, as C# does. [languages/swift.md](la
 | `swift-uses.mts` | names in the place of a type, in an expression, after `extension` and in an attribute |
 | `swift-imports.mts` | imports |
 | `swift-macros.mts` | macros by name, and the module and type `#externalMacro` writes |
-| `swift-environment.mts` | the key paths of SwiftUI's environment |
+| `swift-environment.mts` | the key paths of SwiftUI's environment and focused values |
 | `swift-facts.mts` | the shape of the record, and its text in a key |
 | `swift-manifest.mts` | the targets and the local packages a `Package.swift` writes, read as text |
 | `swift-modules-resolve.mts` | the module of a file, its files, and the module an import names |
@@ -133,9 +133,9 @@ Swift binds names over the whole repository, as C# does. [languages/swift.md](la
 
 The path axis was taken over the symbol axis for one reason: the symbol axis would need the resolver to know Swift's modules, access and extensions, and `resolver-languages` lets no fourth language in. Nothing in the law has to be loosened for this design.
 
-### Types the law gains
+### Types the law gained
 
-The law holds these ahead of the code: one new type, and one pattern more in another, so that the next language that binds names needs nothing new:
+One new type, and one pattern more in another, so that the next language that binds names needs nothing new:
 
 | Type | Files | Starts from | Rules | May use |
 |---|---|---|---|---|
@@ -201,7 +201,7 @@ These hold for the files of stylesheets, HTML and shell scripts.
 | `shell.mts`, `shell-path.mts`, `shell-command.mts` and `shell-tools.mts` use no resolver and no list of files. | What a script says would depend on the files around it, and a consumer's cache of it would be wrong. |
 | `shell-resolve.mts` uses no `web-tree-sitter` type and no reader, and takes the list of files from its caller. | The rule "exactly one file" could not be tested on a list written by hand. |
 
-These hold for the files of Swift and are not built yet:
+These hold for the files of Swift:
 
 | Boundary | What breaks without it |
 |---|---|
@@ -218,7 +218,7 @@ Three older files cross the line between reader and resolver. `ruby.mts` uses `r
 
 ### The types
 
-A list holds what the code uses today, and what this page and [languages/stylesheets.md](languages/stylesheets.md) give to the files that are not built yet. A type without a list holds files whose uses Lawcheck does not read, or `dist/`, which the compiler writes.
+A list holds what the code uses today, and what this page and [languages/stylesheets.md](languages/stylesheets.md) give to each file. A type without a list holds files whose uses Lawcheck does not read, or `dist/`, which the compiler writes.
 
 Two types gather others and pass their rules on to them: `source` holds everything in `src/` but the recipe, and `relations`, inside it, holds `src/relations/` but the two files that read the disk. No file stops at either; `known-part` refuses one that does. A file of JavaScript or TypeScript in `scripts/` or `tools/` without a type, whatever its ending, is refused by Lawcheck itself (`required`).
 
@@ -240,13 +240,13 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `file-source` | `src/relations/file-view.mts`, `exact-case.mts` | the two files under `src/relations/` that read the disk |
 | `embedded-views` | `src/relations/embedded-views.mts` | it finds the elements of a text and cuts it into views. It uses nothing, so a component and a page are cut the same way. The resolvers of a page ask it for `<base>` and the import map |
 | `registry` | `extractors/registry.mts` | the other place that knows every language. It uses readers and no resolver |
-| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`, and of Swift `swift`, `swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
+| `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`, and of Swift `swift`, `swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment` | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
 | `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |
 | `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what readers of several languages have in common. It uses no language |
 | `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader. What a page says of its own addresses it takes from `embedded-views`, as text and never as a tree |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
 | `settings` | `*-alias`, `*-range`, `*-manifest`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
-| `facts` | `extractors/*-facts.mts` (not built yet) | the record of one file, written by a reader and read by a resolver. It uses nothing, so neither reaches the other through it |
+| `facts` | `extractors/*-facts.mts` | the record of one file, written by a reader and read by a resolver. It uses nothing, so neither reaches the other through it |
 | `style-resolver` | `css-resolve`, `css-url-resolve`, `css-tool-module`, `scss-resolve`, `scss-tools-resolve` in `extractors/` | like `path-resolver`, but it asks `style-project` about a build tool and may not use `settings` itself |
 | `style-package` | `extractors/style-package.mts` | the one reader of the stylesheet a package gives. What CSS and Sass ask differently comes as arguments, so it uses neither `style-project` nor a resolver of stylesheets |
 | `style-project` | `extractors/style-project.mts` | the one reader of a build tool's configuration for stylesheets |
