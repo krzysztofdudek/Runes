@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { explainTsMiss, resolveTsPath, makeTsResolveDeps } from './extractors/typescript-resolve.mjs';
+import { explainTsMiss, resolveTsPath, resolveViteName, makeTsResolveDeps } from './extractors/typescript-resolve.mjs';
 import { makePythonResolver } from './extractors/python-resolve.mjs';
 import { explainGoImport, resolveGoImport } from './extractors/go-resolve.mjs';
 import { resolveJavaFqn, resolveJavaPackageFiles } from './extractors/java-resolve.mjs';
@@ -13,6 +13,7 @@ import { resolveCssPath } from './extractors/css-resolve.mjs';
 import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
+import { resolvePageImport } from './extractors/html-module-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
 import { explainShellMiss, resolveShellPath } from './extractors/shell-resolve.mjs';
 import { resolvePageAddress, resolvePageStyleAddress } from './extractors/html-resolve.mjs';
@@ -182,18 +183,28 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             const found = tsDeps.nearestPackage(fromFile);
             return found === undefined ? undefined : joinRel(found.dir, 'package.json');
         },
-        asTypeScript: (specifier, fromFile) => {
-            const file = resolveTsPath(specifier, fromFile, (candidate) => pageFiles.isFile(candidate), tsDeps);
-            if (file !== undefined)
-                return { file };
-            const miss = explainTsMiss(specifier, fromFile, tsDeps);
-            return miss === undefined ? undefined : { miss };
+        viteName: (name, page, find, standard) => resolveViteName(name, page, find, standard, tsDeps),
+        sourceOf: (packageDir, file) => {
+            const source = tsDeps.sourceOfOutput?.(packageDir, file, (candidate) => pageFiles.isFile(candidate));
+            return typeof source === 'string' ? source : undefined;
         },
     };
     const pageAnswer = (specifier, fromFile, callForm) => callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
     const shellFiles = { isFile, isExcluded, filesNamed: layout.filesNamed };
+    // A script of a page follows the browser or Vite, not TypeScript. null: the rules of TypeScript hold.
+    const pageImport = (specifier, fromFile, callForm) => {
+        if (!/\.html?$/i.test(fromFile))
+            return null;
+        if (callForm !== 'new-url')
+            return resolvePageImport({ specifier, fromFile, callForm }, pageDeps);
+        // In a script of a page `import.meta.url` is the address a `<base href>` sets.
+        return specifier.startsWith('.') ? resolvePageStyleAddress(specifier, fromFile, pageDeps) : null;
+    };
     const resolvePathToFile = (specifier, fromFile, language, isPackage = false, symbolTable = undefined, callForm = undefined) => {
         if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
+            const answer = pageImport(specifier, fromFile, callForm);
+            if (answer !== null)
+                return answer !== undefined && 'file' in answer ? answer.file : undefined;
             return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm);
         }
         if (language === 'css' || language === 'scss') {
@@ -276,8 +287,12 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     };
     // Why a path bound no file, for the resolver's `classifyUse`: asked only after the function above answered undefined for the same arguments.
     const explainMiss = (specifier, fromFile, language, _isPackage, symbolTable, callForm) => {
-        if (language === 'typescript' || language === 'tsx' || language === 'javascript')
+        if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
+            const answer = pageImport(specifier, fromFile, callForm);
+            if (answer !== null)
+                return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
             return explainTsMiss(specifier, fromFile, tsDeps, callForm);
+        }
         if (language === 'css' || language === 'scss') {
             const answer = styleAnswer(specifier, fromFile, language, callForm);
             return answer !== undefined && 'miss' in answer ? answer.miss : undefined;

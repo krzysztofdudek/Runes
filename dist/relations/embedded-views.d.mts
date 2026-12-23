@@ -21,7 +21,7 @@ export interface MarkupElement {
     contentStart: number;
     contentEnd: number;
 }
-/** The `<script>`, `<style>` and `<base>` elements of a page, or the `<script>` and `<style>` elements of a component, in the order of the text. A page gives no script that stands in a `<template>` or a `<noscript>`, and no base that does not count. `svelte` reads `{…}` as a Svelte expression. */
+/** The `<script>`, `<style>` and `<base>` elements of a page, or the `<script>` and `<style>` elements of a component, in the order of the text. A page gives no script that stands in `math` or in a `<template>` or a `<noscript>`, and no base that does not count. `svelte` reads `{…}` as a Svelte expression. */
 export declare function findElements(content: string, kind: 'page' | 'component', svelte?: boolean): MarkupElement[];
 /** The views of the pieces of a component or a page that Runes can read. Of a component: the script view `sfcScriptView` gives, when there is one, then one for each `<style>` element in order. Of a page: see `pageViews`. Empty for any other file. */
 export declare function embeddedViews(filePath: string, content: string): EmbeddedView[];
