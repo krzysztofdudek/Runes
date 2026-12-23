@@ -1235,6 +1235,8 @@ const PYTHON_FIXTURE_DIRS = new Set(['tests', 'test', 'fixtures']);
  *
  * - `pyproject.toml`, from 1.3.0 also: uv's `[tool.uv.build-backend] module-root` (`""` is the manifest's directory) where `[build-system] build-backend` is `uv_build` (without a build system no tool reads it); Poetry's `[[tool.poetry.packages]]`; a key of the list above written inside an inline table (`find = { where = ["lib"] }`); and a `package-dir` that only maps named packages, each to a directory ending in the package's own path (`"pkg" = "lib/pkg"` names `lib`; the manifest's directory too, when `[tool.setuptools] packages` lists a package the mapping leaves out); and `[tool.hatch.build] packages`, which the wheel target's own replaces.
  *
+ * Beside them, `setuptools` says what `[tool.setuptools]` `packages`, `find` without `where` and `py-modules` (and `[options]` `packages` and `py_modules` of `setup.cfg`) mean for the directory: with no `package-dir` and no `where`, setuptools installs from the manifest's own.
+ *
  * Any other key gives nothing. A setting of the keys above whose form cannot be read (a value that is not a string, a `packages` element with `to`, a mapping that renames a directory, a path that is absolute, holds a backslash or climbs above the manifest's directory) names no root either, and is reported as `unfollowed`: a misread root moves every absolute import of a project, so the reader refuses rather than guesses.
  */
 export function pythonManifestRoots(name: string, text: string): string[] {
@@ -1247,8 +1249,26 @@ export interface PythonManifest {
   unfollowed?: { dirs: string[]; names: string[] };
   /** The roots stand in place of the guess even when none is a directory (uv's `module-root`). */
   exclusive?: boolean;
+  /** What setuptools is told to install, with no other directory to look in: it takes it from the manifest's own directory, never from a `src/` beside it. */
+  setuptools?: SetuptoolsInstall;
+  /** Set where `[build-system]` names a backend that is not setuptools: `other` reads no setting of setuptools; `own` lies in the project's own tree (`backend-path`), which nobody reads, and may wrap setuptools or not. */
+  backend?: 'own' | 'other';
   /** The packages a mapping puts in a directory of their own, by dotted name, each with the root that holds it, or none where the mapping renames the directory: no other root of the project serves them. */
   moved?: MovedPackage[];
+}
+
+/** What setuptools installs, as `packages` (a list, or what `find` finds) and `py_modules` say; empty lists install nothing. */
+interface SetuptoolsInstall {
+  packages?: readonly string[] | SetuptoolsFind;
+  modules?: readonly string[];
+}
+
+/** The options of `find`. An option in a form nobody reads makes `include` the empty list, which finds nothing. */
+interface SetuptoolsFind {
+  include?: readonly string[];
+  exclude?: readonly string[];
+  /** Whether a directory without an `__init__.py` is a package too. */
+  namespaces: boolean;
 }
 
 interface MovedPackage {
@@ -1272,6 +1292,41 @@ interface Collected {
   names: string[];
   moved: MovedPackage[];
   exclusive?: boolean;
+  setuptools?: SetuptoolsInstall;
+  backend?: PythonManifest['backend'];
+}
+
+/** One pattern of `find` as `fnmatchcase` reads it against a whole dotted name: `*` stands for any characters, dots included, and `?` for one. Undefined for a pattern with `[`, whose sets are not read. */
+function findPattern(pattern: string): RegExp | undefined {
+  if (pattern.includes('[')) return undefined;
+  const source = [...pattern].map((c) => (c === '*' ? '.*' : c === '?' ? '.' : c.replace(/[\\^$.|+(){}\]]/, '\\$&'))).join('');
+  return new RegExp(`^${source}$`, 'su');
+}
+
+/** Whether setuptools, told `install`, puts the file at `belowDir`, a path below the project's directory, in the wheel: a listed module, or a file of an installed package. `isFile` answers for a path below that directory. */
+function setuptoolsInstalls(install: SetuptoolsInstall, isFile: (belowDir: string) => boolean): (belowDir: string) => boolean {
+  const { packages = [], modules = [] } = install;
+  let holds: (pkg: string, dirs: readonly string[]) => boolean;
+  if ('namespaces' in packages) {
+    const include = (packages.include ?? ['*']).flatMap((pattern) => findPattern(pattern) ?? []);
+    const exclude = (packages.exclude ?? []).map(findPattern);
+    // An `exclude` pattern nobody reads may leave out anything.
+    const readable = exclude.every((pattern) => pattern !== undefined);
+    holds = (pkg, dirs) =>
+      readable &&
+      pkg !== 'ez_setup' &&
+      include.some((pattern) => pattern.test(pkg)) &&
+      !exclude.some((pattern) => pattern!.test(pkg)) &&
+      (packages.namespaces || dirs.every((_, i) => isFile(`${dirs.slice(0, i + 1).join('/')}/__init__.py`)));
+  } else holds = (pkg) => packages.includes(pkg);
+  return (belowDir) => {
+    const dirs = belowDir.split('/');
+    const module = dirs.pop()!.replace(/\.py$/, '');
+    const pkg = dirs.join('.');
+    // A listed module brings the `__init__.py` of its own package.
+    const listed = (name: string): boolean => name === [...dirs, module].join('.') || (module === '__init__' && name.slice(0, Math.max(name.lastIndexOf('.'), 0)) === pkg);
+    return (dirs.length > 0 && holds(pkg, dirs)) || modules.some(listed);
+  };
 }
 
 export function readPythonManifest(name: string, text: string): PythonManifest {
@@ -1285,7 +1340,7 @@ export function readPythonManifest(name: string, text: string): PythonManifest {
     else if (written.trim() !== '') refused = true;
   }
   const dirs = read.dirs.flatMap((dir) => manifestPath(dir) ?? []);
-  return { roots, ...(refused ? { unfollowed: { dirs, names: read.names } } : {}), ...(read.exclusive ? { exclusive: true } : {}), ...(read.moved.length > 0 ? { moved: read.moved } : {}) };
+  return { ...(read.setuptools ? { setuptools: read.setuptools } : {}), ...(read.backend ? { backend: read.backend } : {}), roots, ...(refused ? { unfollowed: { dirs, names: read.names } } : {}), ...(read.exclusive ? { exclusive: true } : {}), ...(read.moved.length > 0 ? { moved: read.moved } : {}) };
 }
 
 /** Setuptools' `package-dir`: the empty name gives the root of every package the mapping does not name, which is the manifest's own directory when only named packages are mapped and `packages` lists one more. A named package whose directory ends in the package's own path has the directory above it as its root; any other directory renames the package, and cannot be followed. */
@@ -1374,6 +1429,10 @@ function pyprojectRoots(text: string): Collected {
   };
   const packageDir: [string, string | undefined][] = [];
   let packages: string[] = [];
+  const install: SetuptoolsInstall = {};
+  let find: SetuptoolsFind | undefined;
+  let where = false;
+  let backendPath = false;
   // Hatch's packages, the wheel target's own and the build-wide ones it replaces.
   const hatchPackages = new Map<string, string[] | undefined>();
   // Poetry's packages, one record of its keys each: the elements of the inline array, and the `[[tool.poetry.packages]]` tables.
@@ -1389,6 +1448,16 @@ function pyprojectRoots(text: string): Collected {
     (segments, value, element) => {
       const key = segments.join('.');
       const tablePath = segments.slice(0, -1).join('.');
+      if (tablePath === 'tool.setuptools.packages.find') {
+        find ??= { namespaces: true };
+        const option = segments[segments.length - 1];
+        if (option === 'namespaces') find.namespaces = value !== 'false';
+        else if (option === 'include' || option === 'exclude') {
+          const patterns = tomlStrings(value);
+          if (patterns === undefined) find.include = [];
+          else if (option === 'exclude' || find.include === undefined) find[option] = patterns;
+        }
+      }
       if (element !== undefined) {
         if (tablePath === 'tool.poetry.packages') {
           let record = poetry.get(element);
@@ -1403,9 +1472,10 @@ function pyprojectRoots(text: string): Collected {
       } else if (tablePath === PACKAGE_DIR) {
         packageDir.push([segments[segments.length - 1], tomlString(value)]);
       } else if (key === 'tool.setuptools.packages.find.where') {
-        const where = tomlStrings(value);
-        if (where === undefined) into.refused = true;
-        else into.roots.push(...where);
+        where = true;
+        const dirs = tomlStrings(value);
+        if (dirs === undefined) into.refused = true;
+        else into.roots.push(...dirs);
       } else if (key === PACKAGE_DIR) {
         for (const member of inlineTableMembers(value) ?? []) {
           const entry = KEY_VALUE.exec(member);
@@ -1428,6 +1498,9 @@ function pyprojectRoots(text: string): Collected {
         }
       } else if (key === 'tool.setuptools.packages') {
         packages = tomlStrings(value) ?? [];
+        install.packages = packages;
+      } else if (key === 'tool.setuptools.py-modules') {
+        install.modules = tomlStrings(value) ?? [];
       } else if (key === 'tool.hatch.build.targets.wheel.packages' || key === 'tool.hatch.build.packages') {
         hatchPackages.set(key, tomlStrings(value));
       } else if (key === 'tool.maturin.python-source' || key === 'tool.pdm.build.package-dir') {
@@ -1439,6 +1512,8 @@ function pyprojectRoots(text: string): Collected {
         moduleRootWritten = true;
       } else if (key === 'build-system.build-backend') {
         backend = tomlString(value) ?? '';
+      } else if (key === 'build-system.backend-path') {
+        backendPath = true;
       } else if (HATCH_SOURCES.has(key)) {
         const list = inlineArrayItems(value);
         const members = list === undefined ? inlineTableMembers(value) : undefined;
@@ -1461,9 +1536,13 @@ function pyprojectRoots(text: string): Collected {
     (segments, array) => {
       const key = segments.join('.');
       if (!array && HATCH_SOURCES.has(key) && !hatchSources.has(key)) hatchSources.set(key, []);
+      if (key === 'tool.setuptools.packages.find') find ??= { namespaces: true };
     },
   );
   packageDirRoots(packageDir, packages, into);
+  if (find !== undefined) install.packages = find;
+  if (packageDir.length === 0 && !where && (install.packages !== undefined || install.modules !== undefined)) into.setuptools = install;
+  into.backend = backendPath ? 'own' : backend !== undefined && !backend.startsWith('setuptools') ? 'other' : undefined;
   const wheelPackages = 'tool.hatch.build.targets.wheel.packages';
   const packagesKey = hatchPackages.has(wheelPackages) ? wheelPackages : 'tool.hatch.build.packages';
   if (hatchPackages.has(packagesKey)) {
@@ -1545,6 +1624,21 @@ function setupCfgRoots(text: string): Collected {
   } else into.refused = true;
   const where = list(values.get('options.packages.find\0where'))[0];
   if (where !== undefined) into.roots.push(where);
+  if (packageDir.length === 0 && where === undefined) {
+    const install: SetuptoolsInstall = {};
+    const written = values.get('options\0packages');
+    // The value may stand on the line below its key.
+    const directive = written?.trim();
+    if (directive === 'find:' || directive === 'find_namespace:') {
+      const patterns = (option: string): readonly string[] | undefined => {
+        const items = list(values.get(`options.packages.find\0${option}`));
+        return items.length > 0 ? items : undefined;
+      };
+      install.packages = { include: patterns('include'), exclude: patterns('exclude'), namespaces: directive === 'find_namespace:' };
+    } else if (written !== undefined) install.packages = list(written);
+    if (values.has('options\0py_modules')) install.modules = list(values.get('options\0py_modules'));
+    if (install.packages !== undefined || install.modules !== undefined) into.setuptools = install;
+  }
   return into;
 }
 
@@ -1690,17 +1784,32 @@ function makePythonProjectRoots(
         const read = manifests.flatMap((e) => {
           if (e.name === 'setup.py') return [];
           const text = plain.read(rel(e.name));
-          return text === undefined ? [] : [readPythonManifest(e.name, text)];
+          return text === undefined ? [] : [{ name: e.name, ...readPythonManifest(e.name, text) }];
         });
         const under = (root: string): string => (root === '.' ? dir : joinRel(dir, root));
         const named = read.flatMap((m) => m.roots);
         const configured = [...new Set(named.map(under))].filter((root) => root === '' || isDir(root));
+        // What `pyproject.toml` sets replaces the same key of `setup.cfg`, so it comes last.
+        const told = read.some((m) => m.backend === 'other') ? [] : ['setup.cfg', 'pyproject.toml'].flatMap((name) => read.find((m) => m.name === name)?.setuptools ?? []);
         const fixture = dir.split('/').some((name) => PYTHON_FIXTURE_DIRS.has(name));
         const src = rel('src');
         const guess = isDir(src) ? src : dir;
         const unfollowed = read.flatMap((m) => (m.unfollowed === undefined ? [] : [m.unfollowed]));
         const moved = read.flatMap((m) => m.moved ?? []).map((m) => ({ name: m.name, ...(m.root === undefined ? {} : { root: under(m.root) }) }));
-        if (configured.length > 0) found.push({ dir, roots: configured, fixture, named: true, moved });
+        // Beside a `src/`, what setuptools is told stands in place of the guess: it installs nothing from `src/`, which is then not followed, and what it leaves out of the project's directory serves the project's own files alone. Two things nobody reads may say otherwise. A `setup.py` may map packages into `src/` with `package_dir`, and many do: then the guess stays, a name both directories hold is followed in neither, and one only the project's directory holds is not followed from outside the project. Behind a backend of the project's own nothing is known of what is installed: the same, and the guess too serves the project's own files alone, as a fixture's roots do.
+        const overSrc = configured.length === 0 && unfollowed.length === 0 && guess !== dir && told.length > 0;
+        const ownBackend = read.some((m) => m.backend === 'own');
+        if (overSrc && (ownBackend || manifests.some((e) => e.name === 'setup.py'))) {
+          const unclear = (plain.list(guess) ?? []).flatMap((e) => {
+            const name = e.kind === 'dir' ? e.name : e.name.endsWith('.py') ? e.name.slice(0, -3) : undefined;
+            return name !== undefined && (isDir(rel(name)) || plain.isFile(rel(`${name}.py`))) ? [name] : [];
+          });
+          found.push({ dir, roots: [guess], fixture: fixture || ownBackend, unclear, unfollowed: { guess, dirs: ownBackend ? [dir, guess] : [dir], names: [] } });
+        } else if (overSrc) {
+          const install: SetuptoolsInstall = Object.assign({}, ...told);
+          const nothing = [install.packages ?? [], install.modules ?? []].every((list) => Array.isArray(list) && list.length === 0);
+          found.push({ dir, roots: nothing ? [] : [dir], fixture, named: true, unfollowed: { guess, dirs: [guess, dir], names: [] }, installs: setuptoolsInstalls(install, (below) => plain.isFile(rel(below))) });
+        } else if (configured.length > 0) found.push({ dir, roots: configured, fixture, named: true, moved });
         else if (unfollowed.length > 0 || read.some((m) => m.exclusive)) {
           const dirs = unfollowed.flatMap((u) => u.dirs).map(under);
           found.push({ dir, roots: [], fixture, unfollowed: { guess, dirs: [guess, ...dirs], names: unfollowed.flatMap((u) => u.names) } });
