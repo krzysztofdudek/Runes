@@ -86,6 +86,31 @@ describe('the corpus gate', () => {
     assert.match(r.out, /corpus verify: passed/);
   });
 
+  test('several repositories at a time give the same lines and the same end as one after another, and fetch brings the clones and checks nothing', () => {
+    const goldenOfSecond = join(work, 'goldens', 'second.edges');
+    manifest([fixture(), { ...fixture(), id: 'second' }]);
+    try {
+      const fetched = corpus('fetch', '--cache', join(work, 'fetched'));
+      assert.equal(fetched.code, 0, fetched.out);
+      assert.deepEqual(readdirSync(join(work, 'fetched')).sort(), [`fixture@${commit}`, `second@${commit}`]);
+      assert.equal(existsSync(goldenOfSecond), false);
+
+      const told = (r) => ({ ...r, out: r.out.replace(/[\d.]+ s\b/g, 'x s') });
+      writeFileSync(goldenOfSecond, readFileSync(goldenFile(), 'utf8').replace('fixture', 'second'));
+      const green = told(corpus('verify', '--jobs', '2'));
+      assert.equal(green.code, 0, green.out);
+      assert.deepEqual(green, told(corpus('verify')));
+      writeFileSync(goldenOfSecond, `# runes corpus golden: second at ${commit}\napp/main.js:1\tlib/util.js\n`);
+      const red = told(corpus('verify', '--jobs', '2'));
+      assert.equal(red.code, 1, red.out);
+      assert.match(red.out, /UNEXPLAINED \+ app\/main\.js:2 -> lib\/other\.js/);
+      assert.deepEqual(red, told(corpus('verify')));
+    } finally {
+      rmSync(goldenOfSecond, { force: true });
+      manifest([fixture()]);
+    }
+  });
+
   test('a clone made under other sparse patterns is fetched again, never read as it stands', () => {
     manifest([{ ...fixture(), sparse: ['/app/'] }]);
     try {
