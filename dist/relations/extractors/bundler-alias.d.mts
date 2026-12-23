@@ -17,6 +17,14 @@ export interface AliasEntry {
     find?: string;
     exact: boolean;
     replacement: AliasAnswer;
+    /** Of an unreadable key that the file writes: the specifiers it could match. Absent where the entry stands for what a configuration may take from elsewhere. Read by a table made `byStart` alone. */
+    may?: AliasMatch[];
+}
+/** The specifiers that begin with `start` (in any case under `fold`); under `whole`, `start` itself and what lies below it. An empty `start` without `whole` is every specifier. */
+export interface AliasMatch {
+    start: string;
+    fold: boolean;
+    whole: boolean;
 }
 /**
  * The aliases a bundler configuration defines, read from its text without running it: one list per `alias` property found, each in the order the bundler tries its keys. The configuration is what the file exports, read as {@link configurationObjects} says; `'unknown'` when it exports anything else, so any bare specifier may be mapped, and when the text holds an alias the reader cannot follow: an `alias` anywhere but as a literal object (or, for Vite, a literal array of `{ find, replacement }`) under the `resolve` (Vite also `test`) of a configuration object, or in the options of module-resolver in the `plugins` of one; module-resolver referenced in any other way, with a `root`, `cwd` or `resolvePath` option, or with options it cannot read; or text the token reader cannot balance. A list is one unknown entry when the alias object holds a member that may replace a key the lookup reads (a spread, a computed or escaped key, a method or accessor, a key written twice, or a shorthand of `alias`), and for each configuration object, whether or not it writes an alias, that may take one from something the reader does not see: a member it cannot read; a spread that a key the lookup reads (`resolve` and `test` for Vite, `resolve` for webpack, `plugins` for Babel) does not follow; an `extends` (webpack, Babel); a `resolve` or `test` that is not a literal object, or one whose own members may hide an `alias` (read as the alias object is); a Babel `plugins` that is not a literal array (or one filtered with `.filter(…)`, which only drops plugins) or that spreads another. A value is literal when it is written there or bound by a name the file declares once with it and never assigns again.
@@ -51,7 +59,7 @@ export declare const MAX_ALIAS_LISTS = 64;
 export interface AliasTable {
     lookup(spec: string): AliasAnswer | undefined;
 }
-/** The {@link AliasTable} of alias lists that all apply, one list `'unknown'` where a configuration cannot be read; above {@link MAX_ALIAS_LISTS} lists it answers unknown for every specifier. */
-export declare function makeAliasTable(lists: Array<AliasEntry[] | 'unknown'>): AliasTable;
+/** The {@link AliasTable} of alias lists that all apply, one list `'unknown'` where a configuration cannot be read; above {@link MAX_ALIAS_LISTS} lists it answers unknown for every specifier. An unreadable key matches every specifier, or, `byStart`, those its `may` names. */
+export declare function makeAliasTable(lists: Array<AliasEntry[] | 'unknown'>, byStart?: boolean): AliasTable;
 /** One answer from several alias lists that may all apply: none matching is no match, matches that agree are the answer, matches that differ are unknown. */
 export declare function combineAliasAnswers(answers: Array<AliasAnswer | undefined>): AliasAnswer | undefined;

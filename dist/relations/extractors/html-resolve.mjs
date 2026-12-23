@@ -39,8 +39,6 @@ const VITE_ENDINGS = ['.mjs', '.js', '.mts', '.ts', '.jsx', '.tsx', '.json'];
 const CODE = /\.(?:[cm]?[jt]sx?|json5?|css|s[ac]ss|less|styl(?:us)?|p(?:ost)?css|html?|vue|svelte)$/i;
 /** What Vite takes for a file of JavaScript that is not there. */
 const SOURCES = { '.js': ['.ts', '.tsx'], '.jsx': ['.tsx'], '.mjs': ['.mts'], '.cjs': ['.cts'] };
-/** An alias whose key starts with `/` and is a pattern or ends in `/`, which the reader of aliases does not read. */
-const HIDDEN_ALIAS = /(['"])\/[^'"\n]*\/\1\s*[:,]|\bfind\s*:\s*(?:\/\^?\\\/|new\s+RegExp)/;
 const reads = new WeakMap();
 function readOf(deps) {
     let read = reads.get(deps);
@@ -81,9 +79,9 @@ function ownSite(folder, deps) {
             return 'unknown';
         const lists = texts.flatMap((text) => {
             const each = readBundlerAliases(text, 'vite', folder);
-            return each === 'unknown' ? [] : each.map((list) => (list.some(({ find }) => find === undefined) && HIDDEN_ALIAS.test(text) ? 'unknown' : list.filter(({ find }) => find !== undefined)));
+            return each === 'unknown' ? [] : each;
         });
-        const aliases = makeAliasTable(lists);
+        const aliases = makeAliasTable(lists, true);
         const silent = (word) => !texts.some((text) => word.test(text));
         return { ...first, based: read.some((each) => each.based), aliases, standard: { conditions: silent(/\bconditions\b/), mainFields: silent(/\bmainFields\b/), extensions: silent(/\bextensions\b/) } };
     }
@@ -162,8 +160,22 @@ function fromPage(name, page, deps) {
     }
     return segments.slice(0, -1).includes('node_modules') ? OUTSIDE : UNFOLLOWED;
 }
+/** What the aliases make of an address: they are asked with its name, and with the address as it is written, which a pattern may match where the name does not. */
+function aliasOf(site, name, written) {
+    return site.aliases.lookup(name) ?? (written !== name && site.aliases.lookup(written) !== undefined ? { kind: 'unknown' } : undefined);
+}
+/** An address without `/` is asked of the aliases too, by a build as it is written and by the server as the path a browser asks it for (`asked`, from the folder of the page or from the start of the site): one that takes either elsewhere than `answer` leaves it unfollowed. */
+function unlessAliased(answer, name, written, asked, page, deps) {
+    const site = siteOf(folderOf(page), deps);
+    if (site === null || site === 'unknown' || roleOf(page, site) !== 'built')
+        return answer;
+    const fromRoot = asked.startsWith('/');
+    const path = `/${pathOf(walked(fromRoot ? '' : folderOf(page).slice(site.root === '' ? 0 : site.root.length + 1), fromRoot ? asked.slice(1) : asked).segments)}`;
+    const elsewhere = (alias) => alias !== undefined && !(alias.kind === 'path' && answer !== undefined && 'file' in answer && answer.file === alias.path);
+    return elsewhere(aliasOf(site, name, written)) || elsewhere(site.aliases.lookup(path)) ? UNFOLLOWED : answer;
+}
 /** Step 4: an address from the start of the site, which only Vite's folders tell, and only for a page Vite serves. A `..` stops at the start. */
-function fromSite(name, page, module, deps) {
+function fromSite(name, written, page, module, deps) {
     const site = siteOf(folderOf(page), deps);
     if (site === null || site === 'unknown')
         return UNFOLLOWED;
@@ -179,7 +191,7 @@ function fromSite(name, page, module, deps) {
     if (role === 'built') {
         const own = under(site.root, rest);
         const named = !folder && deps.files.isFile(own);
-        const alias = site.aliases.lookup(name);
+        const alias = aliasOf(site, name, written);
         if (alias !== undefined) {
             if (alias.kind !== 'path')
                 return UNFOLLOWED;
@@ -291,7 +303,7 @@ function movedSite(page, deps) {
     return site !== null && site !== 'unknown' && site.based;
 }
 /** Step 5: an address after `<base href>`. A browser counts it from the base, a bundler from the page. */
-function afterBase(name, page, deps) {
+function afterBase(name, asWritten, page, deps) {
     const written = pageOf(page, deps).base;
     if (written === null)
         return UNFOLLOWED;
@@ -301,7 +313,7 @@ function afterBase(name, page, deps) {
     if (SCHEME_OR_HOST.test(base))
         return OUTSIDE;
     if (name.startsWith('/'))
-        return fromSite(name, page, false, deps);
+        return fromSite(name, asWritten, page, false, deps);
     const address = base.replaceAll('\\', '/').split(/[?#]/, 1)[0];
     // The last part of a base names a file of the server and no folder, unless it is `.` or `..`.
     const folder = decoded(/(?:^|\/)\.{1,2}$/.test(address) ? `${address}/` : address.slice(0, address.lastIndexOf('/') + 1));
@@ -309,7 +321,11 @@ function afterBase(name, page, deps) {
         return UNFOLLOWED;
     if (folder.startsWith('/') && movedSite(page, deps))
         return UNFOLLOWED;
-    const based = folder.startsWith('/') ? fromSite(folder + name, page, false, deps) : fromPage(folder + name, page, deps);
+    const based = folder.startsWith('/') ? fromSite(folder + name, folder + name, page, false, deps) : fromPage(folder + name, page, deps);
+    return unlessAliased(joined(based, name, page, deps), name, asWritten, folder + name, page, deps);
+}
+/** The answer from the base beside the one from the page, which a bundler takes. */
+function joined(based, name, page, deps) {
     const beside = fromPage(name, page, deps);
     if (beside === undefined || !('file' in beside))
         return based;
@@ -333,19 +349,17 @@ export function resolvePageAddress(use, deps) {
     // A `..` above the start of the site stays there for a browser, and climbs out of the root for a build of Vite's.
     if (name.startsWith('/') && walked('', name.slice(1)).climbed)
         return UNFOLLOWED;
+    const written = address.split(/[?#]/, 1)[0];
     if (use.callForm === 'page-base')
-        return afterBase(name, use.fromFile, deps);
+        return afterBase(name, written, use.fromFile, deps);
     const module = use.callForm === 'page-module';
     if (name.startsWith('/'))
-        return fromSite(name, use.fromFile, module, deps);
+        return fromSite(name, written, use.fromFile, module, deps);
     const found = fromPage(name, use.fromFile, deps);
+    // Without `./` a build asks the aliases first, and the server the folder of the page.
+    if (unlessAliased(found, name, written, name, use.fromFile, deps) !== found)
+        return UNFOLLOWED;
     const site = siteOf(folderOf(use.fromFile), deps);
-    if (site !== null && site !== 'unknown' && builtByVite(use.fromFile, deps)) {
-        // Without `./` a build asks the aliases first, and the server the folder of the page.
-        const alias = site.aliases.lookup(name);
-        if (alias !== undefined && (alias.kind !== 'path' || found === undefined || !('file' in found) || found.file !== alias.path))
-            return UNFOLLOWED;
-    }
     if (!module || found === undefined || 'file' in found || found.miss !== 'unfollowed' || !builtByVite(use.fromFile, deps))
         return found;
     const { segments, folder } = walked(folderOf(use.fromFile), name);
