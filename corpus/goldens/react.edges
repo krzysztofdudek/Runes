@@ -3112,6 +3112,7 @@ compiler/scripts/release/publish.js:16	compiler/scripts/release/shared/packages.
 compiler/scripts/release/publish.js:21	compiler/scripts/release/shared/utils.js
 compiler/scripts/release/publish.js:22	compiler/scripts/release/shared/build-packages.js
 compiler/scripts/release/shared/build-packages.js:9	compiler/scripts/release/shared/utils.js
+compiler/scripts/test-babel-ast.sh:17	compiler/scripts/babel-ast-to-json.mjs
 compiler/scripts/test-e2e.ts:140	compiler/packages/babel-plugin-react-compiler/src/index.ts
 compiler/scripts/test-e2e.ts:142	compiler/packages/babel-plugin-react-compiler-rust/src/index.ts
 compiler/scripts/test-e2e.ts:29	compiler/packages/babel-plugin-react-compiler/src/Utils/TestUtils.ts
@@ -10659,6 +10660,7 @@ scripts/bench/runner.js:11	scripts/bench/build.js
 scripts/bench/runner.js:14	scripts/bench/stats.js
 scripts/bench/runner.js:15	scripts/bench/server.js
 scripts/bench/runner.js:5	scripts/bench/benchmark.js
+scripts/ci/test_print_warnings.sh:5	scripts/print-warnings/print-warnings.js
 scripts/devtools/build-and-test.js:17	scripts/devtools/utils.js
 scripts/devtools/build-and-test.js:9	scripts/devtools/configuration.js
 scripts/devtools/prepare-release.js:20	scripts/devtools/configuration.js

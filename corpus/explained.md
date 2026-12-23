@@ -29130,3 +29130,15 @@ Added: edges of `.css` and `.scss` files, and of the `<style>` elements of Vue a
 - `carbon` `sass:recall-loss` `packages/react/examples/react-router-vite/src/App.scss:1` `@carbon/react` `nothing` `packages/react/index.scss`: the example is no member of the workspace and declares `latest`, so an install takes the published package; the oracle links the package of the workspace for every sheet (a limit of the oracle)
 - `carbon` `sass:recall-loss` `packages/react/examples/react-router-vite/src/index.scss:1` `@carbon/react` `nothing` `packages/react/index.scss`: the example is no member of the workspace and declares `latest`, so an install takes the published package; the oracle links the package of the workspace for every sheet (a limit of the oracle)
 - `carbon` `sass:recall-loss` `packages/styles/scss/_carbon-utilities.scss:8` `@carbon/utilities` `nothing` `packages/utilities/index.scss`: the `exports` of the package lead `.` to a script, so Vite and webpack find the sheet only through a load path `node_modules`, which no configuration of Carbon that Runes reads names; the oracle has that load path (a limit of the oracle)
+
+## Release 1.3.0: the corpus reads shell scripts
+
+Shell scripts of the projects that were already pinned give their first edges.
+
+- `react` `+` `compiler/scripts/test-babel-ast.sh:17` `compiler/scripts/babel-ast-to-json.mjs`: shell scripts are read (feat/shell-uses, 7965f515)
+- `react` `+` `scripts/ci/test_print_warnings.sh:5` `scripts/print-warnings/print-warnings.js`: shell scripts are read (feat/shell-uses, 7965f515)
+- `okhttp` `+` `test_docs.sh:12` `gradlew`: shell scripts are read (feat/shell-uses, 7965f515)
+- `okhttp` `+` `test_docs.sh:15` `gradlew`: shell scripts are read (feat/shell-uses, 7965f515)
+- `shaka-player` `+` `.github/workflows/shaka-bot-commands/main.sh:21` `.github/workflows/shaka-bot-commands/lib.sh`: shell scripts are read (feat/shell-uses, 7965f515)
+- `shaka-player` `+` `.github/workflows/shaka-bot-commands/main.sh:50` `.github/workflows/shaka-bot-commands/command-help.sh`: shell scripts are read (feat/shell-uses, 7965f515)
+- `shaka-player` `+` `.github/workflows/shaka-bot-commands/main.sh:51` `.github/workflows/shaka-bot-commands/command-test.sh`: shell scripts are read (feat/shell-uses, 7965f515)

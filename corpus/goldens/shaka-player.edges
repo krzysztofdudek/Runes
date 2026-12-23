@@ -1,4 +1,7 @@
 # runes corpus golden: shaka-player at 9babbcd3090f7d316199b084adcccc964099269e
+.github/workflows/shaka-bot-commands/main.sh:21	.github/workflows/shaka-bot-commands/lib.sh
+.github/workflows/shaka-bot-commands/main.sh:50	.github/workflows/shaka-bot-commands/command-help.sh
+.github/workflows/shaka-bot-commands/main.sh:51	.github/workflows/shaka-bot-commands/command-test.sh
 build/all.py:24	build/__init__.py
 build/apps.py:24	build/__init__.py
 build/check.py:31	build/__init__.py
