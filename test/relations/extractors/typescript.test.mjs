@@ -626,7 +626,7 @@ describe('typescript extractor — declarations()', () => {
   });
 });
 
-// Issue 168: on a file the grammar reads as a long flat run of ERROR nodes (a binary video segment named .ts, unterminated strings), the walk asked `node.child(i)` for each child, which counts from the first child on every call, and the declarations asked every candidate for its parent, which tree-sitter answers by searching down from the root; both grew with the square of the file. Held without a clock: the steps the tree's accessors take over about 1 MB stay within a multiple of its length, and its processor time within a multiple of that of an eighth of it.
+// Issue 168: on a file the grammar reads as a long flat run of ERROR nodes (a binary video segment named .ts, unterminated strings), the walk asked `node.child(i)` for each child, which counts from the first child on every call, and the declarations asked every candidate for its parent, which tree-sitter answers by searching down from the root; both grew with the square of the file. Held without a clock: the steps the tree's accessors take over about 64 KB stay within a multiple of its length, and all its work within a multiple of that of an eighth of it.
 describe('typescript extractor — about 64 KB of source is read in linear time (issue 168)', () => {
   const FULL = 64 * 1024;
   const timed = async (code) => {
