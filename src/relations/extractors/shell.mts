@@ -1343,7 +1343,7 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
 const WAY_OUT = /["'`}]|[$<>=]\(|\$\{|\)\)/;
 
 const continues = (line: string): boolean => {
-  let at = line.endsWith('\r') ? line.length - 1 : line.length;
+  let at = line.length;
   let count = 0;
   while (line[--at] === '\\') count++;
   return count % 2 === 1;

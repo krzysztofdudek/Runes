@@ -35,30 +35,35 @@ const damaged = (line) => `if ! (( $+REPLY )); then\n    ${line}\nfi\n`;
 
 test('a word of a comment line is no use, also where the tree is broken', async () => {
   for (const line of ['# ./x.sh is not there', '# . ./x.sh', '# bash x.sh', '#./x.sh or ./y.sh']) assert.deepEqual(await read(damaged(line)), [], line);
+  // `\\` at the end of a line continues nothing, and neither does `\` in front of a CRLF.
+  for (const end of ['\\\\\n', '\\\r\n']) assert.deepEqual(await read(damaged('# ./x.sh').replace('then\n', `then ${end}`)), [], JSON.stringify(end));
   assert.deepEqual(await read(`x=1\n${damaged('# ./x.sh')}./y.sh\n`), ['script-process y.sh']);
 });
 
+// What a string, an expansion or a pattern that began above runs on a line that starts with `#`.
+const RUNS = [
+  'echo "a\n# $(./x.sh)"\n',
+  'echo "a\n#"; ./x.sh\n',
+  "echo 'a\n#'; ./x.sh\n",
+  "echo $'a\n#'; ./x.sh\n",
+  'echo `echo\n#`; ./x.sh\n',
+  'cat <<E\n# $(./x.sh)\nE\n',
+  'cat <<E\n# `./x.sh`\nE\n',
+  'echo a\\\n#b; ./x.sh\n',
+  'echo ${v:-a\n#}; ./x.sh\n',
+  'echo ${v:-a\n# <(./x.sh)}\n',
+  'echo ${v:-a\n# >(./x.sh)}\n',
+  'echo "a\n# ${ ./x.sh; }"\n',
+  'cat <<E\n# ${ ./x.sh; }\nE\n',
+  'case x in @(a|\n#b)) ./x.sh;; esac\n',
+];
+
 test('a line that starts with # and still runs a command keeps its use', async () => {
-  for (const code of [
-    'echo "a\n# $(./x.sh)"\n',
-    'echo "a\n#"; ./x.sh\n',
-    "echo 'a\n#'; ./x.sh\n",
-    "echo $'a\n#'; ./x.sh\n",
-    'echo `echo\n#`; ./x.sh\n',
-    'cat <<E\n# $(./x.sh)\nE\n',
-    'cat <<E\n# `./x.sh`\nE\n',
-    'echo a\\\n#b; ./x.sh\n',
-    'echo ${v:-a\n#}; ./x.sh\n',
-    'echo "a\n# ${ ./x.sh; }"\n',
-    'cat <<E\n# ${ ./x.sh; }\nE\n',
-    '[[ x != @(a|\n#b) ]] && ./x.sh\n',
-    'a[1\n#2]=3; ./x.sh\n',
-  ])
-    assert.deepEqual(await read(code), ['script-process x.sh'], code);
+  for (const code of [...RUNS, '[[ x != @(a|\n#b) ]] && ./x.sh\n', 'a[1\n#2]=3; ./x.sh\n']) assert.deepEqual(await read(code), ['script-process x.sh'], code);
 });
 
-test('a broken file keeps a use that a string runs on a line that starts with #', async () => {
-  for (const line of ['echo "\n# ${ ./x.sh; }"', 'echo "\n# $(./x.sh)"']) assert.deepEqual(await read(damaged(line)), ['script-process x.sh'], line);
+test('such a line keeps its use in a broken file too', async () => {
+  for (const code of RUNS) assert.deepEqual(await read(`${code}${damaged('# ./y.sh')}`), ['script-process x.sh'], code);
 });
 
 test('the comment lines of a long script are found in proportion to it', async () => {

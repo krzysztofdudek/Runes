@@ -1330,7 +1330,7 @@ export function walkShellScript(root, script, onCommand) {
 /** What can end a string, a here-document, `${…}` or `$((…))` that began above, or run a command inside one. */
 const WAY_OUT = /["'`}]|[$<>=]\(|\$\{|\)\)/;
 const continues = (line) => {
-    let at = line.endsWith('\r') ? line.length - 1 : line.length;
+    let at = line.length;
     let count = 0;
     while (line[--at] === '\\')
         count++;
