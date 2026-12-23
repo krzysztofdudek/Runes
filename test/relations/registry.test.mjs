@@ -46,3 +46,11 @@ describe('the extractors of stylesheets', () => {
     }
   });
 });
+
+describe('the extractor of Swift', () => {
+  it('is registered for swift', () => {
+    const extractor = extractorForLanguage('swift');
+    expect([...extractor.languages]).toEqual(['swift']);
+    expect(extractor.rev).toBe(1);
+  });
+});

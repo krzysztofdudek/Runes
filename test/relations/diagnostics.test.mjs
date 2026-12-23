@@ -4,7 +4,7 @@ import path from 'node:path';
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 
-import { makeResolvePathToFile, listedFileView } from '@chrisdudek/runes/relations';
+import { makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
 import { parseJsoncAt, lineColumnAt, failureOffset, strictJsonFailure, makeDiagnosticSink, reportUnreadable } from '../helpers/internal/relations.mjs';
 
 /** A resolver over a listed view of `files`, collecting what it reports. */
@@ -225,5 +225,57 @@ describe('the pieces behind it', () => {
     sink('c', 'g', 'm', { line: 2, column: 3 });
     expect(got).toEqual([{ code: 'c', file: 'f', message: 'm' }, { code: 'c', file: 'g', line: 2, column: 3, message: 'm' }]);
     expect(makeDiagnosticSink(undefined)).toBeUndefined();
+  });
+});
+
+describe('Swift', () => {
+  const swift = (resolve, from) => resolve('Order', from, 'swift', false, new SymbolTable(), 'swift-type', '');
+
+  it('reports a computed target of a manifest once, at its line', () => {
+    const manifest = '// swift-tools-version:6.0\nimport PackageDescription\nlet package = Package(name: "p", targets: [\n  .target(name: name),\n  .target(name: other),\n  .target(name: "App"),\n])\n';
+    const { resolve, diagnostics } = resolverOver({ 'Package.swift': manifest, 'Sources/App/A.swift': '' });
+    for (let i = 0; i < 3; i++) swift(resolve, 'Sources/App/A.swift');
+    expect(diagnostics.map((d) => [d.code, d.file, d.line])).toEqual([['config-unreadable', 'Package.swift', 4]]);
+  });
+
+  it('reports a project whose files no manifest puts in a module, once for each project', () => {
+    const files = {
+      'One/One.xcodeproj/project.pbxproj': '', 'One/a/A.swift': '', 'One/B.swift': '',
+      'Two/project.yml': '', 'Two/C.swift': '',
+      'Three/Project.swift': 'import ProjectDescription\n', 'Three/D.swift': '',
+      'Loose/E.swift': '',
+      'App/Package.swift': 'let p = Package(name: "p", targets: [.target(name: "App")])', 'App/project.yml': '', 'App/Sources/App/F.swift': '',
+    };
+    const { resolve, diagnostics } = resolverOver(files);
+    for (const from of ['One/a/A.swift', 'One/B.swift', 'Two/C.swift', 'Three/D.swift', 'Loose/E.swift', 'App/Sources/App/F.swift']) swift(resolve, from);
+    expect(diagnostics.map((d) => [d.code, d.file])).toEqual([['module-unknown', 'One/One.xcodeproj'], ['module-unknown', 'Two/project.yml'], ['module-unknown', 'Three/Project.swift']]);
+  });
+
+  it('names one project of a folder with several: project.yml, else the first by name', () => {
+    const { resolve, diagnostics } = resolverOver({
+      'One/B.xcodeproj/project.pbxproj': '', 'One/A.xcodeproj/project.pbxproj': '', 'One/project.yml': '', 'One/A.swift': '',
+      'Two/Q.xcodeproj/project.pbxproj': '', 'Two/P.xcodeproj/project.pbxproj': '', 'Two/A.swift': '',
+    });
+    for (const from of ['One/A.swift', 'Two/A.swift', 'One/A.swift']) swift(resolve, from);
+    expect(diagnostics.map((d) => [d.code, d.file])).toEqual([['module-unknown', 'One/project.yml'], ['module-unknown', 'Two/P.xcodeproj']]);
+  });
+
+  it('names the same project whatever order the view lists a folder in', () => {
+    const dir = ['Z.xcodeproj', 'B.xcodeproj', 'M.xcodeproj'].map((name) => ({ name, kind: 'dir' }));
+    const view = { exists: (p) => p === 'A.swift', isFile: (p) => p === 'A.swift', isDirectory: (p) => p === '', read: () => undefined, list: (p) => (p === '' ? [...dir, { name: 'A.swift', kind: 'file' }] : undefined) };
+    const told = [];
+    swift(makeResolvePathToFile('/nowhere', undefined, undefined, { files: view, onDiagnostic: (d) => told.push(d.file) }), 'A.swift');
+    expect(told).toEqual(['B.xcodeproj']);
+  });
+
+  it('reports no project for the manifest of a package beside it, nor a source file called Project.swift', () => {
+    const { resolve, diagnostics } = resolverOver({
+      'Package.swift': 'let p = Package(name: "p", targets: [.target(name: "App")])', 'Package@swift-5.9.swift': '', 'App.xcodeproj/project.pbxproj': '', 'Sources/App/F.swift': '',
+      'Demo/Demo.xcodeproj/project.pbxproj': '', 'Demo/Models/Project.swift': 'struct Project {}', 'Demo/Models/Order.swift': '',
+    });
+    for (const from of ['Package.swift', 'Package@swift-5.9.swift', 'Sources/App/F.swift']) swift(resolve, from);
+    expect(diagnostics).toEqual([]);
+    swift(resolve, 'Demo/Models/Order.swift');
+    expect(diagnostics.map((d) => d.file)).toEqual(['Demo/Demo.xcodeproj']);
   });
 });

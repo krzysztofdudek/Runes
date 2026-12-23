@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { embeddedViews, sfcScriptView } from '@chrisdudek/runes/relations';
 import { findElements } from '../../dist/relations/embedded-views.mjs';
-import { assertLinear, cpu, SMALL, withinTextSteps } from '../helpers/work.mjs';
+import { assertLinear, counted, SMALL, withinTextSteps } from '../helpers/work.mjs';
 
 const STYLE = '<style>@import "./a.css";</style>';
 const views = (content, path = 'r/Card.vue') => embeddedViews(path, content);
@@ -106,21 +106,21 @@ test('a component of 1 MB is read in linear time', async () => {
   const build = (size) => `<script></script>\n<template>${piece.repeat(Math.ceil(size / piece.length))}</template>\n<style>${'a{}'.repeat(size / 30)}</style><p ${' '.repeat(size / 10)}x ${'y'.repeat(size / 10)}>`;
   const run = (size) => {
     const content = build(size);
-    return () => cpu(() => embeddedViews('r/Card.svelte', content));
+    return () => counted(() => embeddedViews('r/Card.svelte', content));
   };
   const { value } = await assertLinear(run(SMALL * 1e6), run(1e6));
   assert.equal(value.length, 2);
   // Many styles on one line: none of them reads to the end of that line.
   const many = (size) => {
     const content = '<style src=./a.css></style>'.repeat(size);
-    return () => cpu(() => embeddedViews('r/Card.vue', content));
+    return () => counted(() => embeddedViews('r/Card.vue', content));
   };
   const full = await assertLinear(many(4000), many(32000));
   assert.equal(full.value.length, 32000);
   // A `/` that starts no regular expression, again and again on one line.
   const slashes = (size) => {
     const content = `{${'=/[ '.repeat(size)}`;
-    return () => cpu(() => findElements(content, 'component', true));
+    return () => counted(() => findElements(content, 'component', true));
   };
   await assertLinear(slashes(25000), slashes(200000));
 });

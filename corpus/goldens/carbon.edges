@@ -1073,6 +1073,7 @@ packages/react/scss/components/icon-indicator/_index.scss:9	packages/styles/scss
 packages/react/scss/components/inline-loading/_index.scss:9	packages/styles/scss/components/inline-loading/_index.scss
 packages/react/scss/components/inline-loading/_inline-loading.scss:9	packages/styles/scss/components/inline-loading/_inline-loading.scss
 packages/react/scss/components/interstitial-screen/_index.scss:6	packages/react/scss/components/interstitial-screen/_interstitial-screen.scss
+packages/react/scss/components/interstitial-screen/_interstitial-screen.scss:9	packages/utilities/scss/carousel/_index.scss
 packages/react/scss/components/link/_index.scss:9	packages/styles/scss/components/link/_index.scss
 packages/react/scss/components/link/_link.scss:9	packages/styles/scss/components/link/_link.scss
 packages/react/scss/components/list-box/_index.scss:9	packages/styles/scss/components/list-box/_index.scss
@@ -2928,6 +2929,7 @@ packages/react/src/components/InterstitialScreen/index.ts:18	packages/react/src/
 packages/react/src/components/InterstitialScreen/index.ts:8	packages/react/src/components/InterstitialScreen/InterstitialScreen.tsx
 packages/react/src/components/InterstitialScreen/index.ts:9	packages/react/src/components/InterstitialScreen/InterstitialScreenView.tsx
 packages/react/src/components/InterstitialScreen/story.scss:10	packages/styles/scss/_theme.scss
+packages/react/src/components/InterstitialScreen/story.scss:11	packages/utilities/scss/carousel/_index.scss
 packages/react/src/components/InterstitialScreen/story.scss:12	packages/react/src/components/InterstitialScreen/_story-assets/InterstitialScreenViewModule/interstitial-screen-view-module.scss
 packages/react/src/components/InterstitialScreen/story.scss:8	packages/styles/scss/_config.scss
 packages/react/src/components/InterstitialScreen/story.scss:9	packages/styles/scss/_spacing.scss
@@ -9766,6 +9768,7 @@ packages/web-components/src/components/interstitial-screen/index.ts:11	packages/
 packages/web-components/src/components/interstitial-screen/index.ts:12	packages/web-components/src/components/interstitial-screen/interstitial-screen-footer.ts
 packages/web-components/src/components/interstitial-screen/index.ts:8	packages/web-components/src/components/interstitial-screen/interstitial-screen.ts
 packages/web-components/src/components/interstitial-screen/index.ts:9	packages/web-components/src/components/interstitial-screen/interstitial-screen-header.ts
+packages/web-components/src/components/interstitial-screen/interstitial-screen-body-item.scss:7	packages/utilities/scss/carousel/_index.scss
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body-item.scss:8	packages/styles/scss/_spacing.scss
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body-item.ts:10	packages/web-components/src/globals/mixins/host-listener.ts
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body-item.ts:11	packages/web-components/src/globals/decorators/carbon-element.ts
@@ -9773,6 +9776,7 @@ packages/web-components/src/components/interstitial-screen/interstitial-screen-b
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body-item.ts:16	packages/web-components/src/components/interstitial-screen/interstitial-screen-context.ts
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body-item.ts:20	packages/web-components/src/utilities/manageFocusTrap/manageFocusTrap.ts
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body-item.ts:9	packages/web-components/src/globals/settings.ts
+packages/web-components/src/components/interstitial-screen/interstitial-screen-body.scss:10	packages/utilities/scss/carousel/_index.scss
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body.scss:11	packages/styles/scss/utilities/_index.scss
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body.scss:7	packages/web-components/src/components/interstitial-screen/interstitial-screen.scss
 packages/web-components/src/components/interstitial-screen/interstitial-screen-body.scss:8	packages/styles/scss/_config.scss

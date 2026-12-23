@@ -668,7 +668,7 @@ export function makeResolver(deps) {
             // absent / ambiguous (2+ owners) → silence; resolved (one file, or one owner) → edge.
             return outcome.kind === 'resolved' && takesCall(hint, files, language, fromFile) ? { owner: outcome.owner, resolvedFile: outcome.resolvedFile } : undefined;
         }
-        const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+        const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
         if (!file) {
             const fallback = jvmOutcome(hint, language, true, fromFile);
             if (fallback === undefined)
@@ -726,14 +726,14 @@ export function makeResolver(deps) {
         // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The one
         // exception is Java's miss fallback into the shared JVM namespace, where a duplicate
         // declaration or a split package IS an ambiguity.
-        const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+        const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
         if (!file) {
             const fallback = jvmOutcome(hint, language, true, fromFile);
             if (fallback !== undefined)
                 return classifyJvm(fallback, told);
             if (!told)
                 return { kind: 'absent' };
-            const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+            const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
             return typeof miss === 'object' ? { kind: 'ambiguous', candidates: [...miss.split], [PASSED]: true } : { kind: 'absent' };
         }
         const owner = deps.ownerIndex.ownerOf(file);
@@ -799,7 +799,7 @@ export function makeResolver(deps) {
         if (hint.kind === 'path') {
             if (language === 'java')
                 return keyReason(language, hint.isPackage === true ? `${hint.specifier}.*` : hint.specifier, hint.isPackage === true ? `${hint.specifier}.*` : hint.specifier);
-            const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+            const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
             return typeof miss === 'string' ? miss : undefined;
         }
         if (language === 'ruby')
@@ -936,7 +936,7 @@ export function makeResolver(deps) {
                 return undefined;
             return files.size === 1 && takesCall(hint, files, language, fromFile) ? [...files][0] : undefined; // 0 → unresolved; ≥2 → ambiguous
         }
-        const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+        const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
         if (file)
             return file;
         const fallback = jvmOutcome(hint, language, true, fromFile);

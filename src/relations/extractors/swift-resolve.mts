@@ -3,7 +3,7 @@
  *
  * A file of another module is named only where the source says which: where two fit, the answer says so.
  */
-import { swiftWritten, swiftWrittenParts, type SwiftFileFacts, type SwiftWritten } from './swift-facts.mjs';
+import { decodeSwiftFacts, swiftWritten, swiftWrittenParts, type SwiftFileFacts, type SwiftWritten } from './swift-facts.mjs';
 import type { SwiftModule, SwiftModules } from './swift-modules-resolve.mjs';
 import { makeSwiftTypes, type SwiftAround, type SwiftAsk, type SwiftBound, type SwiftMemberAnswer, type SwiftType, type SwiftTypes, type SwiftWorld } from './swift-types-resolve.mjs';
 
@@ -66,6 +66,16 @@ interface Met {
   hidden: boolean;
   /** A module with no file in the repository, or an import of a target that is not known. */
   empty: boolean;
+}
+
+/** The lookup over the records as the files state them: `value` is the text of a record, `files` those that wrote it. A record that cannot be read, and a file that states two, leave the file unknown. */
+export function makeSwiftRecordLookup(written: ReadonlyArray<{ value: string; files: readonly string[] }>, modules: SwiftModules): SwiftLookup {
+  const records = new Map<string, SwiftFileFacts | undefined>();
+  for (const { value, files } of written) {
+    const facts = decodeSwiftFacts(value);
+    for (const file of files) records.set(file, records.has(file) ? undefined : facts);
+  }
+  return makeSwiftLookup(records, modules);
 }
 
 export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | undefined>, modules: SwiftModules): SwiftLookup {
@@ -278,10 +288,21 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     return met;
   }
 
-  /** The one of what was met that the compiler takes, or undefined when nothing was. */
-  function chosen(types: SwiftTypes, { alone, whole }: { alone: Met | undefined; whole: Met }, next: string | undefined, { file, expression }: { file: string; expression: boolean }): Found | undefined {
+  /** Of several modules that give one type under one name, the type itself or an alias of it, the one `file` imports first: the compiler takes that one. The order in which other modules pass a name on is not told, so without an import of the file's own all stay. */
+  function firstImported(types: SwiftTypes, hits: Met['hits'], file: string, alone: boolean): { type: SwiftType; doubtful: boolean }[] {
+    const all = [...hits.values()];
+    if (all.length < 2) return all;
+    const stands = all.map(({ type }) => types.deref(type));
+    const itself = stands[0]!.types[0]?.id;
+    const same = itself !== undefined && stands.every((s) => s.types.length === 1 && s.types[0]!.id === itself && s.library.length === 0 && !s.outside && !s.unfollowed && s.ambiguous === undefined);
+    const first = same ? edgesOf(file).find((edge) => typeof edge.to !== 'string' && edge.only === (alone ? all[0]!.type.name : undefined) && edge.to.some((id) => hits.has(id))) : undefined;
+    return first !== undefined && first.to.length === 1 ? [hits.get(first.to[0]!)!] : all;
+  }
+
+  /** The one of what was met that the compiler takes, or undefined when nothing was. `ownImports`: it was met through the imports of `file`. */
+  function chosen(types: SwiftTypes, { alone, whole }: { alone: Met | undefined; whole: Met }, next: string | undefined, { file, expression }: { file: string; expression: boolean }, ownImports: boolean): Found | undefined {
     for (const met of alone === undefined ? [whole] : [alone, whole]) {
-      const hits = [...met.hits.values()];
+      const hits = ownImports ? firstImported(types, met.hits, file, met === alone) : [...met.hits.values()];
       const values = expression && met.values.length > 0;
       if (met.hidden || values || (met.outside && hits.length > 0)) return UNFOLLOWED;
       if (met.outside) return IMPORTED;
@@ -328,7 +349,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
       if (unread(types, own, name, file)) return UNFOLLOWED;
 
       const met = meet(types, importsOf(file), name, file);
-      const found = chosen(types, met, next, { file, expression });
+      const found = chosen(types, met, next, { file, expression }, true);
       if (found !== undefined) return found;
 
       if (!expression) {
@@ -393,7 +414,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     const expression = asked.expression || declaration;
     const values = [...met.whole.values, ...(met.alone?.values ?? [])];
     if (declaration && names.length === 1 && values.length > 0) return { files: sorted(values) };
-    const found = chosen(types, met, names[1], { file: asked.file, expression });
+    const found = chosen(types, met, names[1], { file: asked.file, expression }, false);
     if (found !== undefined && found !== IMPORTED) return 'type' in found ? follow(types, found.type, names.slice(1), asked) : found;
     return met.whole.empty ? UNFOLLOWED : (added(types, names, asked) ?? OUTSIDE);
   }

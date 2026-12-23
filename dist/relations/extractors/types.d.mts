@@ -67,8 +67,10 @@ export type CsharpArgType = string | {
 } | null;
 /** How a stylesheet writes an address, which decides who resolves it. `url-string` is an asset named by a string (`image-set("a.png" 1x)`, `src("a.png")`): it names a file as `url` does, but no tool moves it out of a Sass partial. A Sass file has four more, which some tools read from the file they stand in and some do not: `url-value` is a `url()` that is no value of a property (`$x: url(a.png)`), `url-nested` and `url-value-nested` are the two right behind a bracket (`f(url(a.png))`), and `style-import-css` is an `@import "a.css"`. `computed` is an address the sheet alone cannot settle. */
 export type StyleCallForm = 'style-import' | 'style-import-css' | 'style-from' | 'url' | 'url-nested' | 'url-value' | 'url-value-nested' | 'url-string' | 'style-tool' | 'sass-use' | 'sass-import' | 'computed';
+/** How a Swift file writes a name, which decides how it is looked up. */
+export type SwiftCallForm = 'swift-type' | 'swift-value' | 'swift-extended' | 'swift-attribute' | 'swift-macro' | 'swift-module' | 'swift-declaration' | 'swift-environment';
 /** Every form a `path` hint may name. */
-export type PathCallForm = 'require' | 'import' | 'esm' | 'new-url' | 'page' | 'page-base' | 'page-module' | StyleCallForm;
+export type PathCallForm = 'require' | 'import' | 'esm' | 'new-url' | 'page' | 'page-base' | 'page-module' | StyleCallForm | SwiftCallForm;
 /** One address of a stylesheet, as a resolver is asked about it. */
 export interface StyleUse {
     specifier: string;
@@ -89,6 +91,8 @@ export type TargetHint = {
     specifier: string;
     isPackage?: boolean;
     callForm?: PathCallForm;
+    /** The types around the use, for a language that looks a name up in them first (Swift: `Card+Found`). Absent = the hint says nothing of them. */
+    within?: string;
 } | {
     kind: 'symbol';
     /** The candidate's OWN display key — what `groupContaining`/`symbolKeys` read, and what
