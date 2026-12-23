@@ -158,6 +158,21 @@ export function readBundlerAliases(text, kind, configDir) {
             lists.push([UNKNOWN_KEY]);
     return lists;
 }
+/** Whether a Vite configuration may set `root` or `publicDir`, which move what an address from `/` starts at: the word stands as a key, a shorthand or an assigned member, or the text cannot be read. */
+export function viteMovesRoot(text) {
+    const tokens = tokenize(text);
+    if (tokens === undefined)
+        return true;
+    return tokens.some((tok, i) => {
+        if ((tok.t !== 'id' && tok.t !== 'str') || (tok.v !== 'root' && tok.v !== 'publicDir'))
+            return false;
+        const before = tokens[i - 1]?.v;
+        const after = tokens[i + 1]?.v;
+        if (before === '.')
+            return after === '=';
+        return (before === '{' || before === ',') && (after === ':' || after === ',' || after === '}');
+    });
+}
 /** What the aliases make of a bare specifier: the first entry that matches decides, an entry with an unreadable key matches anything, and undefined is no match. */
 export function applyBundlerAliases(spec, entries) {
     for (const entry of entries) {

@@ -12,7 +12,7 @@ import { reportUnreadable, strictJsonFailure, type DiagnosticSink } from './diag
  *
  * Everything is discovered LAZILY, at most once per factory instance (one resolver run),
  * and only when a resolver actually needs it: a repository without C/C++ or PHP never walks.
- * The walk skips dot-directories, `node_modules` and `vendor` (third-party trees whose
+ * The walk for these facts skips dot-directories, `node_modules` and `vendor` (third-party trees whose
  * `composer.json` files describe installed packages, not this repository's own autoload
  * map), directories the caller excludes, and anything deeper than {@link MAX_DEPTH}; it stops
  * listing after {@link MAX_DIRS} directories so a pathological tree cannot stall a check.
@@ -43,6 +43,8 @@ export interface RepoLayout {
   composerMaps(): readonly ComposerAutoload[];
   /** The Ruby load path for `resolveRubyRequire`: for a requiring file, `lib`, each `require_paths` entry of every in-repo gemspec joined to the gemspec's directory (of a gemspec under a test or fixture directory, only for files under the gemspec's own directory), and each `spec` or `test` directory the file lies in, unless it lies inside `lib/`. */
   rubyLoadPath: RubyLoadPath;
+  /** Every file of the project whose last name is `name`, repo-relative and sorted. Its own walk, with no limit of depth or number, past `.git`, `node_modules` and what the caller excludes. */
+  filesNamed(name: string): readonly string[];
 }
 
 export function makeRepoLayout(
@@ -157,5 +159,29 @@ export function makeRepoLayout(
     isExcluded,
   };
 
-  return { includeRoots, composerMaps, rubyLoadPath };
+  // A walk apart from `scan`: a rule that says "exactly one file" may overlook none, so `vendor`, dot-directories and both limits do not apply here.
+  let byName: Map<string, string[]> | undefined;
+  const walkNames = (): Map<string, string[]> => {
+    const found = new Map<string, string[]>();
+    const stack = [''];
+    for (let dir = stack.pop(); dir !== undefined; dir = stack.pop()) {
+      for (const e of files.list(dir) ?? []) {
+        if (e.name === '.git' || e.name === 'node_modules') continue;
+        const rel = joinRel(dir, e.name);
+        if (isExcluded?.(rel) === true) continue;
+        if (e.kind === 'dir') stack.push(rel);
+        // A listing of the disk does not follow a symbolic link, and a listed view holds one as the file it stands for.
+        else if (e.kind === 'file' || files.isFile(rel)) {
+          const same = found.get(e.name);
+          if (same === undefined) found.set(e.name, [rel]);
+          else same.push(rel);
+        }
+      }
+    }
+    for (const same of found.values()) same.sort();
+    return found;
+  };
+  const filesNamed = (name: string): readonly string[] => (byName ??= walkNames()).get(name) ?? [];
+
+  return { includeRoots, composerMaps, rubyLoadPath, filesNamed };
 }

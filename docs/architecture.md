@@ -50,7 +50,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `css-urls.mts` | addresses in values |
 | `css-from.mts` | what CSS Modules and Tailwind write: `composes`, `@value`, `:import`, `var(… from …)`, `@reference`, `@config`, `@plugin` |
 | `scss-loads.mts` | what Sass itself loads: `@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()` |
-| `css-resolve.mts` | the file a stylesheet address names |
+| `css-resolve.mts` | the file a stylesheet address names. `resolveCssAddress` holds the steps and takes the lookup at one place as an argument, so an asset address goes through the same steps |
 | `css-url-resolve.mts` | the file an asset address names |
 | `css-tool-module.mts` | the script `@config` and `@plugin` name |
 | `scss-resolve.mts` | the file a Sass load names, by Sass's own order |
@@ -189,7 +189,7 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `symbol-table` | `src/relations/symbol-table.mts` | readers' keys go in and resolvers read them, so it knows neither |
 | `diagnostics` | `src/relations/diagnostics.mts` | any resolver may report through it, so it knows none |
 | `file-source` | `src/relations/file-view.mts`, `exact-case.mts` | the two files under `src/relations/` that read the disk |
-| `embedded-views` | `src/relations/embedded-views.mts` (not built yet) | it finds the elements of a text and cuts it into views. It uses nothing, so a component and a page are cut the same way. The resolvers of a page ask it for `<base>` and the import map |
+| `embedded-views` | `src/relations/embedded-views.mts` | it finds the elements of a text and cuts it into views. It uses nothing, so a component and a page are cut the same way. The resolvers of a page ask it for `<base>` and the import map |
 | `registry` | `extractors/registry.mts` | the other place that knows every language. It uses readers and no resolver |
 | `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
 | `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |

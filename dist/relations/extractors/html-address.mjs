@@ -4,16 +4,16 @@ const NAMED = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0'
 /** What a numeric reference from 0x80 to 0x9F reads as, by the table of the standard (13.2.5.80). */
 const C1 = '€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ';
 /** Without its `;` a name counts only where neither `=` nor a letter or digit follows, and `apos` never does (13.2.5.73). */
-const REFERENCE = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|(amp|lt|gt|quot|nbsp|AMP|LT|GT|QUOT)(?:;|(?![=0-9A-Za-z]))|(apos);)/g;
+const REFERENCE = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|(amp|lt|gt|quot|nbsp|AMP|LT|GT|QUOT)(?:;|(?![=0-9A-Za-z]))|(apos);|([0-9A-Za-z]+);)/g;
 function numbered(code) {
     if (code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff))
         return '\ufffd';
     return code >= 0x80 && code <= 0x9f ? C1[code - 0x80] : String.fromCodePoint(code);
 }
-/** The value of an attribute; undefined when it has none, or an opening quote and no closing one. */
+/** The value of an attribute; undefined when it has none, an opening quote and no closing one, or a second `=`, which a browser takes into the value and the reader leaves out. */
 function valueOf(attribute) {
     const node = attribute.namedChildren.find((child) => child.type !== 'attribute_name' && child.type.endsWith('attribute_value'));
-    if (node === undefined)
+    if (node === undefined || attribute.namedChildren[1].type === 'ERROR')
         return undefined;
     const written = node.text;
     const quote = node.type === 'unquoted_attribute_value' ? '' : written[0];
@@ -22,7 +22,8 @@ function valueOf(attribute) {
     const skip = quote.length;
     const raw = written.slice(skip, written.length - skip);
     if (!raw.includes('&'))
-        return { text: raw, at: (i) => i + skip, node, raw: written };
+        return { text: raw, at: (i) => i + skip, node, raw: written, unread: [] };
+    const unread = [];
     const parts = [];
     const offsets = [];
     let done = 0;
@@ -32,6 +33,10 @@ function valueOf(attribute) {
             offsets.push(i + skip);
     };
     for (const m of raw.matchAll(REFERENCE)) {
+        if (m[5] !== undefined) {
+            unread.push(offsets.length + m.index - done);
+            continue;
+        }
         literal(m.index);
         const name = m[3] ?? m[4];
         const char = name !== undefined ? NAMED[name] : numbered(Number.parseInt(m[1] ?? m[2], m[1] !== undefined ? 16 : 10));
@@ -41,13 +46,14 @@ function valueOf(attribute) {
         done = m.index + m[0].length;
     }
     literal(raw.length);
-    return { text: parts.join(''), at: (i) => offsets[i], node, raw: written };
+    return { text: parts.join(''), at: (i) => offsets[i], node, raw: written, unread };
 }
 /** Makes addresses of one value. Asked for in the order of the text, so the lines before are counted once. */
 function placer(value) {
     const { startIndex, startPosition } = value.node;
     let seen = 0;
     let { row, column } = startPosition;
+    let next = 0;
     return (specifier, index) => {
         const offset = value.at(index);
         for (; seen < offset; seen++) {
@@ -58,7 +64,11 @@ function placer(value) {
             else
                 column++;
         }
-        return { specifier, startIndex: startIndex + offset, startPosition: { row, column } };
+        while (next < value.unread.length && value.unread[next] < index)
+            next++;
+        const query = specifier.search(/[?#]/);
+        const unread = next < value.unread.length && value.unread[next] < index + (query < 0 ? specifier.length : query);
+        return { specifier, startIndex: startIndex + offset, startPosition: { row, column }, ...(unread ? { unread: true } : {}) };
     };
 }
 /** The address an attribute holds, trimmed of HTML's white space; undefined for an attribute without a value and for an empty address. */
