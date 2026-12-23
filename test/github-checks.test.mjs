@@ -126,6 +126,10 @@ test('a commit a run has checked with the same jobs, or is at, is not checked ag
     assert.equal(c.started().length, 0, r.out);
     assert.match(r.out, /runs\/5,/);
   }
+  // GitHub lists a job only once the jobs it waits for have ended.
+  const early = checkout({ github: { runs: [run(5, { status: 'in_progress', conclusion: null })], jobs: { 5: checked(null).filter((j) => j.name !== 'coverage'), 7: checked('success') } } });
+  assert.equal(early.run('--push').status, 0);
+  assert.equal(early.started().length, 0, 'a run that has not come to its last job is not ended by a second one');
   const lacking = checked('success').slice(1);
   const c = checkout({ github: { runs: [run(5), run(6, { event: 'pull_request' }), run(4, { conclusion: 'failure' }), run(3)], jobs: { 3: [...lacking, job(9, CHECKS[0], 'skipped')], 4: checked('success'), 5: lacking, 6: checked('success'), 7: checked('success') } } });
   assert.equal(c.run('--push').status, 0);

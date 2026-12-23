@@ -85,7 +85,9 @@ async function checkedAlready(repo, commit) {
   const ours = runs.filter((r) => ['push', 'workflow_dispatch'].includes(r.event) && (r.status !== 'completed' || r.conclusion === 'success'));
   for (const run of ours.sort((a, b) => (b.status === 'completed') - (a.status === 'completed'))) {
     const jobs = await jobsOf(repo, run.id);
-    if (CHECKS.every((name) => jobs.some((j) => j.name === name && j.conclusion !== 'skipped'))) return run.id;
+    // GitHub lists the coverage job only once the jobs it waits for have ended.
+    const listed = CHECKS.filter((name) => name !== 'coverage' || run.status === 'completed' || jobs.some((j) => j.name === name));
+    if (listed.every((name) => jobs.some((j) => j.name === name && j.conclusion !== 'skipped'))) return run.id;
   }
   return undefined;
 }
@@ -165,7 +167,7 @@ async function follow(repo, id, commit, logs, work) {
     }
     for (const s of skipsIn(text)) console.log(`  skipped: ${s}`);
   }
-  if (run.conclusion === 'cancelled') console.log('\nThe run was stopped before its end: by hand, or by a newer run of the same kind on this branch.');
+  if (run.conclusion === 'cancelled') console.log('\nThe run was stopped before its end: by hand, by a newer run of the same kind on this branch, or because a hundred jobs were waiting in one queue already.');
   const all = secondsOf(run.created_at, run.updated_at);
   const green = run.conclusion === 'success' && jobs.length > 0;
   console.log(`\n${green ? 'All green' : 'RED'}: ${run.html_url}, ${all} s from start to end`);
