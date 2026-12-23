@@ -30,27 +30,9 @@ A stylesheet declares no keys, so nothing has to be read before it and a consume
 Both grammars come from `P233/tree-sitter-scss` at commit `5b999b4ae9279d668d74eae9780a4c02625b9cdc`, which holds one table and two entries. The runtime takes the first entry of a file, so CSS needs a file of its own.
 
 - **SCSS** is the repository as it stands: `dir: "."`, `generate: false`, no patch.
-- **CSS** is `dir: "css"`, `generate: true`, `optimizedLexer: true` (below) and one patch, `patches/tree-sitter-scss-css-entry.patch`. The patch adds the folder `css/` with the second entry, and one line to `grammar.js` so that `.b&`, `&&` and `b:hover&` are read.
+- **CSS** is `dir: "css"`, `generate: true`, `optimizedLexer: true` ([api.md](../api.md), "A lexer V8 can optimize") and one patch, `patches/tree-sitter-scss-css-entry.patch`. The patch adds the folder `css/` with the second entry, and one line to `grammar.js` so that `.b&`, `&&` and `b:hover&` are read.
 
 The two grammars have the same node names, so one rule can ask about both languages.
-
-### A lexer V8 can optimize
-
-tree-sitter's generator writes a pragma into `parser.c` that turns the compiler's optimizer off when the lexer has more than 300 states. The author of the SCSS grammar takes it out of their `parser.c`. CSS is generated here, so the pragma came back with it, and the lexer of the CSS file, one WebAssembly function, was 208 KB where that of SCSS is 98 KB.
-
-V8 paid for it. After a few files it optimizes the lexer, and in Node 24 it keeps, at each place where jumps meet, one slot per jump for each value they bring. Its memory grows with the square of the jumps to one place. The size of the function matters little: two made-up functions of 47 KB took 12 MiB with 400 such jumps and 58 MiB with 1,600. The CSS lexer had 2,510, SCSS has 666.
-
-`optimizedLexer: true` in a pin's `source` takes the pragma out before the build, whether `parser.c` was generated or comes from the repository. The recipe stops when it does not find the lines it knows. The pins of `css`, `kotlin` and `cpp` have it. What V8 took to optimize the largest function, and the peak of a whole process over up to 300 small files:
-
-| Grammar | Jumps to one place | Function | V8 in Node 24 | V8 in Node 22 | Process, Node 24 | Process, Node 22 |
-|---|---|---|---|---|---|---|
-| CSS | 2,510 → 670 | 208 → 98 KB | 670 → 92 MiB | 138 → 35 MiB | 729 → 147 MiB | 263 → 135 MiB |
-| Kotlin | 2,192 → 904 | 141 → 88 KB | 579 → 157 MiB | 72 → 30 MiB | 616 → 203 MiB | 193 → 141 MiB |
-| C++ | 1,823 → 991 | 106 → 62 KB | 488 → 85 MiB | 59 → 21 MiB | 470 → 163 MiB | 187 → 134 MiB |
-
-SCSS takes 143 MiB in Node 24 by the same measure. The trees are the same, node by node, damaged files included.
-
-The tests read every shipped grammar and fail when more than 1,200 jumps lead to one place of a function. The highest now is Bash with 1,102, which costs V8 155 MiB. That file is built by its author and comes from npm, so the recipe does not touch it.
 
 **`//` in a `.css` file is not a comment.** The grammar shows an `inline_comment` node, and the browser reads the start of a rule that swallows what follows. So `commentTypes` of CSS leaves `inline_comment` out, and every such node in a `.css` file marks a mistake of the author. The CSS entry also accepts Sass syntax without an error: a tree without errors does not prove that a file is CSS.
 

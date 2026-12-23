@@ -211,10 +211,11 @@
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": false,
+        "optimizedLexer": true
       },
       "sha256": {
-        "wasm": "315d54ed50bb56940e978ea75c75b74743407fa113c3c98b87aad72c919aaf18",
+        "wasm": "6750af60d40732639a5f0496c4bb3bc9aec9b3d5395737b1a024e625b30d6a2a",
         "nodeTypes": "54bf9fa925bac6fcdc05e0221ae8d4a62c155eb43ccd72b5bc2a4bdbebb7997e"
       }
     },
@@ -300,10 +301,11 @@
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": false,
+        "optimizedLexer": true
       },
       "sha256": {
-        "wasm": "e255f2dd39812e9730a824f85e4f5c8660426bd8e8d9a4790e8e7e6e41da3761",
+        "wasm": "ca28c6a27099a90b3ef56bb78f327008e35abd41d491af227051ac50c5491f44",
         "nodeTypes": "9683f80e7be3dd93f1d6f575800de3f3445cda8af1f313f1f80003229c328e8b"
       }
     },
@@ -649,12 +651,13 @@
         "dir": ".",
         "generate": true,
         "sparseTable": true,
+        "optimizedLexer": true,
         "patches": [
           "patches/tree-sitter-swift-forms-and-versions.patch"
         ]
       },
       "sha256": {
-        "wasm": "6f1e19692950e42f6850dceb1cfb48ec32e1d41ddf0098c47e4f4804d41c7825",
+        "wasm": "e40b7f79a26412a1abd044874d2160d506752adc3427002d6d0a003f98989a03",
         "nodeTypes": "5632030901b4f79b4767889f8a8eeb0de276d2b75339b3f999b051a50b522191"
       }
     }
