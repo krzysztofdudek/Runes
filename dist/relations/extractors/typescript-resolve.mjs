@@ -1555,6 +1555,17 @@ export function makeTsResolveDeps(source, isExcluded, report) {
         return found;
     };
     const managers = new Map();
+    // Whether the `.yarnrc.yml` of the workspace rooted at `root` turns `enableTransparentWorkspaces` off.
+    const transparentOffAt = new Map();
+    const transparentOff = (root) => {
+        let off = transparentOffAt.get(root);
+        if (off === undefined) {
+            const yarnrc = root === '' ? '.yarnrc.yml' : `${root}/.yarnrc.yml`;
+            off = isFile(yarnrc) && /^enableTransparentWorkspaces\s*:\s*['"]?false['"]?\s*(?:#.*)?$/m.test(files.read(yarnrc) ?? '');
+            transparentOffAt.set(root, off);
+        }
+        return off;
+    };
     const managerAt = (root) => {
         if (managers.has(root))
             return managers.get(root);
@@ -1634,11 +1645,8 @@ export function makeTsResolveDeps(source, isExcluded, report) {
         }
         if (manager.name === 'npm')
             return trimmed === '' || trimmed === '*' || satisfied === true;
-        if (manager.major !== undefined && manager.major >= 2) {
-            const yarnrc = root === '' ? '.yarnrc.yml' : `${root}/.yarnrc.yml`;
-            if (isFile(yarnrc) && /^enableTransparentWorkspaces\s*:\s*['"]?false['"]?\s*(?:#.*)?$/m.test(files.read(yarnrc) ?? ''))
-                return false;
-        }
+        if (manager.major !== undefined && manager.major >= 2 && transparentOff(root))
+            return false;
         return satisfied === true;
     };
     // The tsconfigs a package builds with: `tsconfig.json` and every `tsconfig.*.json` directly in its directory. 'unknown' when one of them cannot be read, since it may be the one that writes the output asked about.
