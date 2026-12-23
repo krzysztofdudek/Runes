@@ -34,7 +34,7 @@ test('a word that holds words that hold words is read once', async () => {
 const damaged = (line) => `if ! (( $+REPLY )); then\n    ${line}\nfi\n`;
 
 test('a word of a comment line is no use, also where the tree is broken', async () => {
-  for (const line of ['# ./x.sh is not there', '# . ./x.sh', '# bash x.sh', '#./x.sh or ./y.sh']) assert.deepEqual(await read(damaged(line)), [], line);
+  for (const line of ['# ./x.sh is not there', '# . ./x.sh', '# bash x.sh', '#./x.sh or ./y.sh', '# <(cat ./x.sh)']) assert.deepEqual(await read(damaged(line)), [], line);
   // `\\` at the end of a line continues nothing, and neither does `\` in front of a CRLF.
   for (const end of ['\\\\\n', '\\\r\n']) assert.deepEqual(await read(damaged('# ./x.sh').replace('then\n', `then ${end}`)), [], JSON.stringify(end));
   assert.deepEqual(await read(`x=1\n${damaged('# ./x.sh')}./y.sh\n`), ['script-process y.sh']);
