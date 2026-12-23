@@ -583,3 +583,45 @@ describe('the Python oracle\'s root list', () => {
     ]);
   });
 });
+
+describe('stylesheets, components and pages in the corpus', () => {
+  let repo;
+  before(() => {
+    work = join(tmp, 'styles-work');
+    mkdirSync(work);
+    const dir = join(tmp, 'styles');
+    mkdirSync(dir);
+    git(dir, 'init', '-q');
+    put(dir, 'ui/Card.vue', '<template><div/></template>\n<script setup>\nimport a from "./a.js";\n</script>\n<style lang="scss">\n@use "./part";\n</style>\n<style>\n.a { background: url(./dot.svg) }\n</style>\n');
+    put(dir, 'ui/a.js', 'export default 1;\n');
+    put(dir, 'ui/_part.scss', 'a { b: c }\n');
+    put(dir, 'ui/dot.svg', '<svg/>\n');
+    put(dir, 'ui/page.html', '<script type="module" src="./a.js"></script>\n');
+    put(dir, 'scss/start.scss', '@use "../lib/deep";\n@import "plain.css";\n');
+    put(dir, 'lib/_deep.scss', '@use "pkg-tokens";\n');
+    put(dir, 'packages/_pkg-tokens.scss', 'a { b: c }\n');
+    put(dir, 'css/site.css', '@import "base.css";\n.a { background: url("dot.svg") }\n.b { src: url(data:text/plain,x) }\n');
+    put(dir, 'css/base.css', 'a { b: c }\n');
+    put(dir, 'css/dot.svg', '<svg/>\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'styles');
+    repo = { id: 'styles', url: pathToFileURL(dir).href, commit: git(dir, 'rev-parse', 'HEAD'), tier: 'routine', sass: { starts: ['scss/start.scss'], loadPaths: ['packages'] } };
+  });
+
+  test('a component is read as every view it holds, each in its language, and counts as one file; a page is passed over', () => {
+    manifest([repo]);
+    const r = corpus('update');
+    assert.equal(r.code, 0, r.out);
+    const golden = readFileSync(join(work, 'goldens', 'styles.edges'), 'utf8').split('\n').filter((l) => l !== '' && !l.startsWith('#'));
+    assert.deepEqual(golden.filter((l) => l.startsWith('ui/')), ['ui/Card.vue:3\tui/a.js', 'ui/Card.vue:6\tui/_part.scss', 'ui/Card.vue:9\tui/dot.svg']);
+  });
+
+  test('the Sass oracle reports a load Dart Sass answers through a load path that Runes has no setting for, and the sheet it leads to, and the CSS oracle agrees with every use', () => {
+    manifest([repo]);
+    const r = corpus('oracles');
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /checked: .*sass 5, css 2; 2 disagreements/);
+    assert.match(r.out, /UNEXPLAINED - `styles` `sass:recall-loss` `lib\/_deep\.scss:1` `pkg-tokens` `nothing` `packages\/_pkg-tokens\.scss`/);
+    assert.match(r.out, /UNEXPLAINED - `styles` `sass:recall-loss` `scss\/start\.scss:0` `packages\/_pkg-tokens\.scss` `not reached` `loaded`/);
+  });
+});
