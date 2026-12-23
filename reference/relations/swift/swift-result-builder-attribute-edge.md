@@ -3,7 +3,7 @@ id: swift-result-builder-attribute-edge
 language: swift
 category: usage-site
 expectation: edge
-cites: "The Swift Programming Language, Attributes, resultBuilder; try 47  of the note|"
+cites: "The Swift Programming Language, Attributes, resultBuilder; try 47 of the note"
 ---
 
 ## Rule

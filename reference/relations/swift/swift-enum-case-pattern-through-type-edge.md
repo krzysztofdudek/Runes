@@ -3,7 +3,7 @@ id: swift-enum-case-pattern-through-type-edge
 language: swift
 category: usage-site
 expectation: edge
-cites: "The Swift Programming Language, Patterns, Enumeration Case Pattern |"
+cites: "The Swift Programming Language, Patterns, Enumeration Case Pattern"
 ---
 
 ## Rule

@@ -3,7 +3,7 @@ id: swift-global-actor-attribute-edge
 language: swift
 category: usage-site
 expectation: edge
-cites: "The Swift Programming Language, Attributes, globalActor; try 47  of the note|"
+cites: "The Swift Programming Language, Attributes, globalActor; try 47 of the note"
 ---
 
 ## Rule

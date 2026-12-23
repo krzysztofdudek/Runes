@@ -51,6 +51,10 @@ test('each further name of a dotted one is a use of its own, a module selector s
   assert.deepEqual(await uses('let c: (Outer).Inner\nlet d: (Outer)\nlet e: Order?.Row\n'), ['1 type Outer', '1 type Outer.Inner', '2 type Outer', '3 type Swift.Optional.Row', '3 type Order']);
 });
 
+test('a raw name in small letters is a name in the place of a type, and in an expression it reads as a value', async () => {
+  assert.deepEqual(await uses('let a: `two words`? = nil\nlet b = `two words`()\nlet c: `Two Words`? = nil\nlet d = `Two Words`()\n'), ['1 type two\\ words', '3 type Two\\ Words', '4 value Two\\ Words']);
+});
+
 test('a capitalised name that begins an expression', async () => {
   assert.deepEqual(await uses(`let a = Order()
 let b = Order.shared.count

@@ -3,7 +3,7 @@ id: swift-key-path-root-edge
 language: swift
 category: usage-site
 expectation: edge
-cites: "The Swift Programming Language, Expressions, Key-Path Expression |"
+cites: "The Swift Programming Language, Expressions, Key-Path Expression"
 ---
 
 ## Rule
