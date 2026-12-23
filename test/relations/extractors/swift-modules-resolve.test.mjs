@@ -199,6 +199,11 @@ describe('the module an import names', () => {
     }
   });
 
+  it('cannot say a name it could not read, so an import of a target with a computed name is taken as from outside', () => {
+    const r = repo(['Sources/A/a.swift', 'Sources/CoreKit/c.swift'], { '': manifest('.target(name: "A"),\n.target(name: "\\(prefix)Kit", path: "Sources/CoreKit")') });
+    expect(named(r, 'CoreKit', 'Sources/A/a.swift')).toBe('outside');
+  });
+
   it('never is a plugin', () => {
     const p = repo(['Sources/A/a.swift', 'Plugins/Gen/g.swift'], { '': manifest('.target(name: "A"), .plugin(name: "Gen")') });
     expect(named(p, 'Gen', 'Sources/A/a.swift')).toBe('outside');

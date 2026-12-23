@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { explainTsMiss, resolveTsPath, makeTsResolveDeps } from './extractors/typescript-resolve.mjs';
+import { explainTsMiss, resolveTsPath, resolveViteName, makeTsResolveDeps } from './extractors/typescript-resolve.mjs';
 import { makePythonResolver } from './extractors/python-resolve.mjs';
 import { explainGoImport, resolveGoImport } from './extractors/go-resolve.mjs';
 import { resolveJavaFqn, resolveJavaPackageFiles } from './extractors/java-resolve.mjs';
@@ -13,10 +13,13 @@ import { resolveCssPath } from './extractors/css-resolve.mjs';
 import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
+import { resolvePageImport } from './extractors/html-module-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
 import { resolvePageAddress, resolvePageStyleAddress } from './extractors/html-resolve.mjs';
+import { isSwiftManifest, makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
+import { makeSwiftRecordLookup } from './extractors/swift-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded } from './file-view.mjs';
-import { makeDiagnosticSink, reportUnreadable, strictJsonFailure } from './diagnostics.mjs';
+import { makeDiagnosticSink, MODULE_UNKNOWN, reportUnreadable, strictJsonFailure } from './diagnostics.mjs';
 /** Production resolvePathToFile: dispatches by language to the per-language path resolver.
  *  Checks existence against the project's files: the disk under `projectRoot`, or, when `options.files` is given, only the files that view holds (every read of every resolver goes through it, so build output, a generated config or an installed package that the view does not list cannot decide where an import lands). Symbol-resolved languages (and
  *  not-yet-implemented ones) return undefined here — they resolve via the SymbolTable.
@@ -181,17 +184,83 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             const found = tsDeps.nearestPackage(fromFile);
             return found === undefined ? undefined : joinRel(found.dir, 'package.json');
         },
-        asTypeScript: (specifier, fromFile) => {
-            const file = resolveTsPath(specifier, fromFile, (candidate) => pageFiles.isFile(candidate), tsDeps);
-            if (file !== undefined)
-                return { file };
-            const miss = explainTsMiss(specifier, fromFile, tsDeps);
-            return miss === undefined ? undefined : { miss };
+        viteName: (name, page, find, standard) => resolveViteName(name, page, find, standard, tsDeps),
+        sourceOf: (packageDir, file) => {
+            const source = tsDeps.sourceOfOutput?.(packageDir, file, (candidate) => pageFiles.isFile(candidate));
+            return typeof source === 'string' ? source : undefined;
         },
     };
     const pageAnswer = (specifier, fromFile, callForm) => callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
-    const resolvePathToFile = (specifier, fromFile, language, isPackage = false, symbolTable = undefined, callForm = undefined) => {
+    const swiftModules = makeSwiftModules(plain, report);
+    const swiftLookups = new WeakMap();
+    // Folder → the project that stands there, or null. A project is what only Xcode, XcodeGen or Tuist reads.
+    const projects = new Map();
+    const projectIn = (dir) => {
+        let found = projects.get(dir);
+        if (found === undefined) {
+            const here = (plain.list(dir) ?? []).filter(({ name, kind }) => (kind === 'dir' ? name.endsWith('.xcodeproj') : name === 'project.yml' || (name === 'Project.swift' && plain.read(joinRel(dir, name))?.includes('ProjectDescription') === true))).map(({ name }) => name).sort();
+            // The other projects of a folder are made from its project.yml.
+            const name = here.includes('project.yml') ? 'project.yml' : here[0];
+            projects.set(dir, (found = name === undefined ? null : joinRel(dir, name)));
+        }
+        return found;
+    };
+    const reportUnknownModule = (fromFile) => {
+        // No target holds the manifest of a package, whose own files are in modules all the same.
+        if (report === undefined || isSwiftManifest(fromFile) || swiftModules.moduleOf(fromFile) !== undefined)
+            return;
+        for (let dir = fromFile; dir !== '';) {
+            dir = dir.slice(0, Math.max(dir.lastIndexOf('/'), 0));
+            const project = projectIn(dir);
+            if (project === null)
+                continue;
+            report(MODULE_UNKNOWN, project, `${project}: its Swift files are in modules no Package.swift names, so a name they declare for one another is not followed`);
+            return;
+        }
+    };
+    // The records of every Swift file are put together once for each state of the table. One owner of all files a name may lead to names the first of them; two name none.
+    const swiftAnswer = (specifier, fromFile, symbolTable, callForm, within) => {
+        if (symbolTable === undefined)
+            return undefined;
+        reportUnknownModule(fromFile);
+        const declarations = declarationCount(symbolTable);
+        let kept = swiftLookups.get(symbolTable);
+        if (kept?.declarations !== declarations) {
+            kept = { declarations, lookup: makeSwiftRecordLookup(symbolTable.valuesOf('swift', 'file'), swiftModules) };
+            swiftLookups.set(symbolTable, kept);
+        }
+        // The lookup keeps the names it was asked for, and a name cut from the text of a file keeps the whole text in memory, so it is handed a copy.
+        const answer = kept.lookup.resolve(JSON.parse(JSON.stringify(specifier)), callForm ?? '', fromFile, within ?? '');
+        if (typeof answer === 'string')
+            return { miss: answer };
+        const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false));
+        const owned = files.flatMap((file) => {
+            const owner = ownerOf?.(file);
+            return owner === undefined ? [] : [{ file, owner }];
+        });
+        if (new Set(owned.map((o) => o.owner)).size > 1)
+            return { miss: { split: files } };
+        const file = owned[0]?.file ?? files[0];
+        return file === undefined ? undefined : { file };
+    };
+    // A script of a page follows the browser or Vite, not TypeScript. null: the rules of TypeScript hold.
+    const pageImport = (specifier, fromFile, callForm) => {
+        if (!/\.html?$/i.test(fromFile))
+            return null;
+        if (callForm !== 'new-url')
+            return resolvePageImport({ specifier, fromFile, callForm }, pageDeps);
+        // In a script of a page `import.meta.url` is the address a `<base href>` sets.
+        return specifier.startsWith('.') ? resolvePageStyleAddress(specifier, fromFile, pageDeps) : null;
+    };
+    const resolvePathToFile = (specifier, fromFile, language, isPackage = false, symbolTable = undefined, callForm = undefined, within = undefined) => {
+        if (language === 'swift') {
+            const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
+            return answer !== undefined && 'file' in answer ? answer.file : undefined;
+        }
         if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
+            const answer = pageImport(specifier, fromFile, callForm);
+            if (answer !== null)
+                return answer !== undefined && 'file' in answer ? answer.file : undefined;
             return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm);
         }
         if (language === 'css' || language === 'scss') {
@@ -271,9 +340,17 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
         return undefined;
     };
     // Why a path bound no file, for the resolver's `classifyUse`: asked only after the function above answered undefined for the same arguments.
-    const explainMiss = (specifier, fromFile, language, _isPackage, symbolTable, callForm) => {
-        if (language === 'typescript' || language === 'tsx' || language === 'javascript')
+    const explainMiss = (specifier, fromFile, language, _isPackage, symbolTable, callForm, within) => {
+        if (language === 'swift') {
+            const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
+            return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
+        }
+        if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
+            const answer = pageImport(specifier, fromFile, callForm);
+            if (answer !== null)
+                return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
             return explainTsMiss(specifier, fromFile, tsDeps, callForm);
+        }
         if (language === 'css' || language === 'scss') {
             const answer = styleAnswer(specifier, fromFile, language, callForm);
             return answer !== undefined && 'miss' in answer ? answer.miss : undefined;

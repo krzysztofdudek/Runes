@@ -45,6 +45,14 @@ export declare function resolveTsPath(specifier: string, fromFile: string, exist
  * Why a specifier `resolveTsPath` bound no file came to nothing: `outside` when it names what lies outside the repository (a Node built-in, a package no workspace of the repository holds, which resolution takes from `node_modules`); `unfollowed` when it names a place of the repository (a relative or root-absolute path, a `#` import of the package, a `paths` alias the tsconfig sets, a path under `baseUrl` whose first name the repository holds, a package of the repository, a bundler alias to a path) or may name one (a bare specifier that names no declared dependency and no built-in, under a bundler configuration whose alias for it cannot be read); undefined when the project configuration cannot be read or no `deps` are given. A `#` import whose target is a bare specifier is told by that target.
  */
 export declare function explainTsMiss(specifier: string, fromFile: string, deps?: TsResolveDeps, callForm?: TsCallForm): 'outside' | 'unfollowed' | undefined;
+/**
+ * What Vite takes for a name that a script of a page imports: an alias, a `#` name or a package of the repository. Vite reads no tsconfig, unless a plugin does, so where `paths` or `baseUrl` name another file, or alone name one, nothing is certain and the answer is `unfollowed`. `find` gives the file Vite takes for a path, or for a folder it enters; `standard` is false when the configuration may name other conditions than Vite's own.
+ */
+export declare function resolveViteName(specifier: string, page: string, find: (at: string, folder: boolean) => string | undefined, standard: boolean, deps: TsResolveDeps): {
+    file: string;
+} | {
+    miss: 'outside' | 'unfollowed';
+} | undefined;
 /** Project configuration the non-relative rules read. Built from disk by {@link makeTsResolveDeps}. */
 export interface TsResolveDeps {
     /** The tsconfig in effect for a file (its `extends` chain applied; for a solution-style config, the referenced config that holds the file), `'unknown'` when it cannot be read reliably (unparseable, a relative `extends` that does not exist, a referenced config that may hold the file and cannot be read), or undefined when the file has none. */
@@ -107,6 +115,7 @@ export interface PackageManifest {
     imports?: unknown;
     main?: unknown;
     module?: unknown;
+    browser?: unknown;
     types?: unknown;
     typings?: unknown;
     type?: unknown;

@@ -9,6 +9,8 @@ import { CONFIG_UNREADABLE } from '../diagnostics.mjs';
 import { parseSwiftManifest } from './swift-manifest.mjs';
 const MANIFEST = 'Package.swift';
 const OWN_MANIFESTS = /^Package(?:@.*)?\.swift$/;
+/** Whether `file` is the manifest of a package, for every compiler or for one. */
+export const isSwiftManifest = (file) => OWN_MANIFESTS.test(file.slice(file.lastIndexOf('/') + 1));
 const BUNDLE = /\.(?:docc|xcassets|xcodeproj|xcworkspace|playground)$/;
 /** The endings the Package Manager counts as headers: `FileRuleDescription.header` in its TargetSourcesBuilder.swift. */
 const HEADER = /\.(?:h|hh|hpp|h\+\+|hp|hxx|H|ipp|def)$/;

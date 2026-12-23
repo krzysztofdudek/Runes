@@ -15,11 +15,11 @@ export interface ResolvedTarget { owner: string; resolvedFile: string }
 export interface ResolverDeps {
   ownerIndex: OwnerLookup;
   symbolTable: SymbolTable;
-  /** language-specific path → repo-rel file (or undefined). Injected per language. The resolver passes `symbolTable` as the fifth argument, which `makeResolvePathToFile`'s function reads for Rust crate-root items, and the hint's `callForm` as the sixth, which it reads for the conditions of a TypeScript or JavaScript `require()` or `import()` and of an import whose `resolution-mode` attribute names its mode, and which decides who resolves an address of a stylesheet or a page; a function that takes four ignores both.
+  /** language-specific path → repo-rel file (or undefined). Injected per language. The resolver passes `symbolTable` as the fifth argument, which `makeResolvePathToFile`'s function reads for Rust crate-root items, and the hint's `callForm` as the sixth, which it reads for the conditions of a TypeScript or JavaScript `require()` or `import()` and of an import whose `resolution-mode` attribute names its mode, and which decides who resolves an address of a stylesheet or a page, and as the seventh the hint's `within`; a function that takes fewer ignores the rest.
    *
    * The function may carry `explainMiss` (added in 1.1.0), which `makeResolvePathToFile`'s function does: asked with the same arguments about a path that bound no file, it says why, for `classifyUse` (see `TargetResolver`). `{ split }` means the path names several files and binds none, those files sorted (a Go package whose files two owners hold, a Python module two source roots hold, a PHP class two autoload directories map); undefined means it cannot say. `classify`, `resolve` and `resolveFile` never ask it. */
-  resolvePathToFile: ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => string | undefined) & {
-    explainMiss?: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
+  resolvePathToFile: ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string) => string | undefined) & {
+    explainMiss?: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
   };
   /**
    * C# only, optional: which of the repository's C# projects the caller's project can see (`buildCsharpReachability`). Absent, every in-repository declaration of a name is a candidate, as before. Given, a symbol hint's definers in a project the calling file's project cannot reach are dropped before the owners are counted, and when a definer lies in the calling file's own project only the definers of that project stay (a type of the compilation wins over one of a referenced assembly of the same name). A definer that declares the name only as internal to its assembly (the C# extractor's `internal:<key>` marker) is dropped too for a caller in another project its project does not name as a friend, when the `Reachability` answers `internalsVisible`. Both `resolve`, `classify` and `resolveFile` apply it.
@@ -729,7 +729,7 @@ export function makeResolver(deps: ResolverDeps): TargetResolver & Required<Pick
       // absent / ambiguous (2+ owners) → silence; resolved (one file, or one owner) → edge.
       return outcome.kind === 'resolved' && takesCall(hint, files, language, fromFile) ? { owner: outcome.owner, resolvedFile: outcome.resolvedFile } : undefined;
     }
-    const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+    const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
     if (!file) {
       const fallback = jvmOutcome(hint, language, true, fromFile);
       if (fallback === undefined) return undefined; // unresolved → silence
@@ -783,12 +783,12 @@ export function makeResolver(deps: ResolverDeps): TargetResolver & Required<Pick
     // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The one
     // exception is Java's miss fallback into the shared JVM namespace, where a duplicate
     // declaration or a split package IS an ambiguity.
-    const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+    const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
     if (!file) {
       const fallback = jvmOutcome(hint, language, true, fromFile);
       if (fallback !== undefined) return classifyJvm(fallback, told);
       if (!told) return { kind: 'absent' };
-      const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+      const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
       return typeof miss === 'object' ? { kind: 'ambiguous', candidates: [...miss.split], [PASSED]: true } as Classification : { kind: 'absent' };
     }
     const owner = deps.ownerIndex.ownerOf(file);
@@ -855,7 +855,7 @@ export function makeResolver(deps: ResolverDeps): TargetResolver & Required<Pick
   const readingReason = (hint: TargetHint, fromFile: string, language: string, written: string | undefined): 'outside' | 'unfollowed' | 'pass' | undefined => {
     if (hint.kind === 'path') {
       if (language === 'java') return keyReason(language, hint.isPackage === true ? `${hint.specifier}.*` : hint.specifier, hint.isPackage === true ? `${hint.specifier}.*` : hint.specifier);
-      const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+      const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
       return typeof miss === 'string' ? miss : undefined;
     }
     if (language === 'ruby') return rubyReason(hint, written, fromFile);
@@ -973,7 +973,7 @@ export function makeResolver(deps: ResolverDeps): TargetResolver & Required<Pick
       if (language === 'ruby' && rubyGate(hint, files, deps.symbolTable) !== undefined) return undefined;
       return files.size === 1 && takesCall(hint, files, language, fromFile) ? [...files][0] : undefined; // 0 → unresolved; ≥2 → ambiguous
     }
-    const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
+    const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
     if (file) return file;
     const fallback = jvmOutcome(hint, language, true, fromFile);
     return fallback?.kind === 'file' ? fallback.file : undefined;

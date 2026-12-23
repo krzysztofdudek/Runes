@@ -3,9 +3,13 @@ import { describe, it, expect, beforeEach, afterEach } from '../helpers/expect.m
 import path from 'node:path';
 import fs, { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 
-import { makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
+import { makeResolvePathToFile, makeResolver, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
+import { encodeSwiftFacts } from '../../dist/relations/extractors/swift-facts.mjs';
+import { decl, record } from '../helpers/swift-records.mjs';
 import { pythonManifestRoots, parseGoModReplaces, parseGoModRequires } from '../helpers/internal/relations.mjs';
 
 // Unit coverage for the production resolvePathToFile dispatcher: it must route
@@ -1193,5 +1197,123 @@ describe('makeResolvePathToFile — explainMiss tells a path that leaves the rep
     expect(r.explainMiss('missing.h', 'a.c', 'c')).toBe('unfollowed');
     expect(r.explainMiss('<vector>', 'a.cpp', 'cpp')).toBe('outside');
     expect(r.explainMiss('missing', 'a.rb', 'ruby')).toBe('unfollowed');
+  });
+});
+
+describe('a Swift name', () => {
+  const manifest = '// swift-tools-version:6.0\nimport PackageDescription\nlet package = Package(name: "p", targets: [.target(name: "App"), .target(name: "Core")])\n';
+  const A = 'Sources/Core/A.swift';
+  const B = 'Sources/Core/B.swift';
+  const USE = 'Sources/App/Use.swift';
+  const view = listedFileView(['Package.swift', A, B, USE], (p) => (p === 'Package.swift' ? manifest : ''));
+  const declare = (table, file, facts) => table.declare('swift', `file\t${encodeSwiftFacts(facts)}`, file);
+  const type = (key) => record([decl(key, 'struct', { access: 'public' })]);
+  const using = record([], [], { imports: [{ path: 'Core', attributes: [] }] });
+  const tableOf = (entries) => {
+    const table = new SymbolTable();
+    for (const [file, facts] of entries) declare(table, file, facts);
+    return table;
+  };
+  const make = (ownerOf, isExcluded) => makeResolvePathToFile('/nowhere', ownerOf, isExcluded, { files: view });
+  const ask = (resolve, table, specifier, callForm = 'swift-type', from = USE, within = '') => [
+    resolve(specifier, from, 'swift', false, table, callForm, within),
+    resolve.explainMiss(specifier, from, 'swift', false, table, callForm, within),
+  ];
+  const both = [[A, type('Order')], [B, type('Refund')], [USE, using]];
+
+  it('that one owner holds names the first of its files', () => {
+    const table = tableOf(both);
+    expect(ask(make(() => 'core'), table, 'Core', 'swift-module')).toEqual([A, undefined]);
+    expect(ask(make(), table, 'Core', 'swift-module')).toEqual([A, undefined]);
+    expect(ask(make(() => 'core'), table, 'Order')).toEqual([A, undefined]);
+  });
+  it('that two owners hold names none and says the files', () => {
+    expect(ask(make((file) => file), tableOf(both), 'Core', 'swift-module')).toEqual([undefined, { split: [A, B] }]);
+  });
+  it('counts a file no owner holds in no split', () => {
+    expect(ask(make((file) => (file === B ? 'core' : undefined)), tableOf(both), 'Core', 'swift-module')).toEqual([B, undefined]);
+  });
+  it('drops an excluded file before the owners are counted', () => {
+    const resolve = make((file) => file, (file) => file === A);
+    expect(ask(resolve, tableOf(both), 'Core', 'swift-module')).toEqual([B, undefined]);
+    expect(ask(resolve, tableOf(both), 'Order')).toEqual([undefined, undefined]);
+  });
+  it('says why there is no file, and nothing without a table', () => {
+    const resolve = make((file) => file);
+    expect(ask(resolve, tableOf(both), 'String')).toEqual([undefined, 'outside']);
+    expect(ask(resolve, undefined, 'Order')).toEqual([undefined, undefined]);
+    expect(ask(resolve, tableOf(both), 'Order', 'swift-unheard-of')).toEqual([undefined, 'unfollowed']);
+  });
+  it('is answered from the whole table after it has grown', () => {
+    const resolve = make((file) => file);
+    const table = tableOf([[A, type('Order')], [USE, using]]);
+    expect(ask(resolve, table, 'Refund')).toEqual([undefined, 'outside']);
+    declare(table, B, type('Refund'));
+    expect(ask(resolve, table, 'Refund')).toEqual([B, undefined]);
+  });
+  it('is answered from the table it is asked with, two tables in turn', () => {
+    const resolve = make((file) => file);
+    const one = tableOf([[A, type('Order')], [USE, using]]);
+    const other = tableOf([[B, type('Order')], [USE, using]]);
+    for (let i = 0; i < 2; i++) expect([ask(resolve, one, 'Order'), ask(resolve, other, 'Order')]).toEqual([[A, undefined], [B, undefined]]);
+  });
+  it('is looked up in the types around it, for the file and for the reason', () => {
+    const resolve = make((file) => file);
+    const params = tableOf([[A, type('Item')], [USE, record([decl('Box', 'struct', { params: ['Item'] })], [], { imports: using.imports })]]);
+    expect(ask(resolve, params, 'Item')).toEqual([A, undefined]);
+    expect(ask(resolve, params, 'Item', 'swift-type', USE, 'Box')).toEqual([undefined, 'outside']);
+  });
+  it('that several declare binds where one owner holds them all', () => {
+    const table = tableOf([[A, record([decl('Order', 'struct', { access: 'private' })])], [B, type('Order')], ['Sources/Net/N.swift', type('Order')], [USE, record([], [], { imports: ['Core', 'Net'].map((path) => ({ path, attributes: [] })) })]]);
+    const files = listedFileView(['Package.swift', A, B, 'Sources/Net/N.swift', USE], (p) => (p === 'Package.swift' ? manifest.replace('.target(name: "Core")', '.target(name: "Core"), .target(name: "Net")') : ''));
+    const of = (ownerOf) => ask(makeResolvePathToFile('/nowhere', ownerOf, undefined, { files }), table, 'Order');
+    expect(of((file) => file)).toEqual([undefined, { split: [B, 'Sources/Net/N.swift'] }]);
+    expect(of(() => 'one')).toEqual([B, undefined]);
+  });
+  it('knows both files of one record', () => {
+    const table = tableOf([[A, type('Order')], [B, type('Order')], [USE, using]]);
+    expect(ask(make((file) => file), table, 'Order')).toEqual([undefined, { split: [A, B] }]);
+  });
+  it('does not read a record that cannot be read, nor one of two a file has', () => {
+    const broken = tableOf([[USE, using]]);
+    broken.declare('swift', 'file\tnot a record', A);
+    expect(ask(make(), broken, 'Order')).toEqual([undefined, 'unfollowed']);
+    const twice = tableOf([[A, type('Order')], [A, type('Refund')], [USE, using]]);
+    expect(ask(make(), twice, 'Order')).toEqual([undefined, 'unfollowed']);
+  });
+  it('is found without keeping the text of the asking file in memory', () => {
+    setFlagsFromString('--expose_gc');
+    const collect = runInNewContext('gc');
+    const resolve = make();
+    const table = tableOf(both);
+    ask(resolve, table, 'Order');
+    collect();
+    const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < 100; i++) {
+      // Each name is cut from a text of 200 KB of its own, as an extractor cuts it.
+      const text = Array.from(`ALongEnoughName${i}.Inner ${'x '.repeat(100_000)}`).join('');
+      expect(ask(resolve, table, /^\S+/.exec(text)[0])).toEqual([undefined, 'outside']);
+    }
+    collect();
+    const grown = process.memoryUsage().heapUsed - before;
+    expect(grown < 10_000_000).toBe(true);
+    expect(ask(resolve, table, 'Order')).toEqual([A, undefined]);
+  });
+  it('is the same whatever order the files came in and whatever was asked before', () => {
+    const names = ['Core', 'Order', 'Refund', 'String'];
+    const forward = tableOf(both);
+    const back = tableOf([...both].reverse());
+    const one = make((file) => file);
+    const other = make((file) => file);
+    const answers = names.map((name) => ask(one, forward, name, name === 'Core' ? 'swift-module' : 'swift-type'));
+    const reversed = [...names].reverse().map((name) => ask(other, back, name, name === 'Core' ? 'swift-module' : 'swift-type'));
+    expect(reversed.reverse()).toEqual(answers);
+  });
+  it('reaches classifyUse, from the asking file too', () => {
+    const table = tableOf([[A, type('Order')], [USE, record([decl('Mine')])]]);
+    const resolver = makeResolver({ ownerIndex: { ownerOf: (file) => file }, symbolTable: table, resolvePathToFile: make((file) => file) });
+    const use = (specifier) => resolver.classifyUse([{ kind: 'path', specifier, callForm: 'swift-type', within: '' }], USE, 'swift');
+    expect(use('Mine')).toEqual({ kind: 'resolved', owner: USE, resolvedFile: USE });
+    expect(use('Order')).toEqual({ kind: 'absent', reason: 'outside' });
   });
 });
