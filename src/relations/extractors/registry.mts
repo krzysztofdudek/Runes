@@ -13,6 +13,7 @@ import { rubyExtractor } from './ruby.mjs';
 import { cssExtractor } from './css.mjs';
 import { scssExtractor } from './scss.mjs';
 import { htmlExtractor } from './html.mjs';
+import { shellExtractor } from './shell.mjs';
 
 const EXTRACTORS: DependencyExtractor[] = [
   typescriptExtractor, // TS / TSX / JS (Phase 1)
@@ -29,6 +30,7 @@ const EXTRACTORS: DependencyExtractor[] = [
   cssExtractor, // CSS (.css)
   scssExtractor, // SCSS (.scss)
   htmlExtractor, // HTML (.html/.htm)
+  shellExtractor, // shell scripts (bash, zsh)
 ];
 
 const byLanguage = new Map<string, DependencyExtractor>();

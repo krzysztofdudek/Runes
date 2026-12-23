@@ -46,3 +46,13 @@ describe('the extractors of stylesheets', () => {
     }
   });
 });
+
+describe('the extractor of shell scripts', () => {
+  it('is one for bash and zsh, and declares no key', () => {
+    const extractor = extractorForLanguage('bash');
+    expect(extractorForLanguage('zsh')).toBe(extractor);
+    expect([...extractor.languages]).toEqual(['bash', 'zsh']);
+    expect(extractor.rev).toBe(1);
+    expect(extractor.declarations({ path: 'a.sh', content: '', tree: undefined, language: 'bash' })).toEqual([]);
+  });
+});

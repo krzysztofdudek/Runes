@@ -731,10 +731,16 @@ export function makeResolver(deps) {
             const fallback = jvmOutcome(hint, language, true, fromFile);
             if (fallback !== undefined)
                 return classifyJvm(fallback, told);
-            if (!told)
+            // A shell path that several files fit ends its use: the next reading of it is asked only when this one names nothing.
+            const stops = language === 'bash' || language === 'zsh';
+            if (!told && !stops)
                 return { kind: 'absent' };
             const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm);
-            return typeof miss === 'object' ? { kind: 'ambiguous', candidates: [...miss.split], [PASSED]: true } : { kind: 'absent' };
+            if (typeof miss !== 'object')
+                return { kind: 'absent' };
+            if (stops)
+                return told ? { kind: 'ambiguous', candidates: [...miss.split] } : { kind: 'ambiguous' };
+            return { kind: 'ambiguous', candidates: [...miss.split], [PASSED]: true };
         }
         const owner = deps.ownerIndex.ownerOf(file);
         return owner ? { kind: 'resolved', owner, resolvedFile: file } : told ? { kind: 'absent', reason: 'unowned', resolvedFile: file } : { kind: 'absent' };

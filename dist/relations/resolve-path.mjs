@@ -14,6 +14,7 @@ import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
+import { explainShellMiss, resolveShellPath } from './extractors/shell-resolve.mjs';
 import { resolvePageAddress } from './extractors/html-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded } from './file-view.mjs';
 import { makeDiagnosticSink, reportUnreadable, strictJsonFailure } from './diagnostics.mjs';
@@ -168,6 +169,7 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     };
     const pageDeps = { files: withoutExcluded(probe, isExcluded) };
     const pageAnswer = (specifier, fromFile, callForm) => callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
+    const shellFiles = { isFile, isExcluded, filesNamed: layout.filesNamed };
     const resolvePathToFile = (specifier, fromFile, language, isPackage = false, symbolTable = undefined, callForm = undefined) => {
         if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
             return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm);
@@ -180,6 +182,8 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             const answer = pageAnswer(specifier, fromFile, callForm);
             return answer !== undefined && 'file' in answer ? answer.file : undefined;
         }
+        if (language === 'bash' || language === 'zsh')
+            return resolveShellPath(specifier, fromFile, callForm, shellFiles);
         if (language === 'python') {
             return python(specifier, fromFile);
         }
@@ -260,6 +264,8 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             const answer = pageAnswer(specifier, fromFile, callForm);
             return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
         }
+        if (language === 'bash' || language === 'zsh')
+            return explainShellMiss(specifier, fromFile, callForm, shellFiles);
         if (language === 'python')
             return python.explain(specifier, fromFile);
         if (language === 'go')

@@ -49,7 +49,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - A language whose row in a parser host's table has no endings is read with that row's grammar, and `grammarDigestForLanguage` answers for it. 1.2.0 went by the ending of the path and gave no digest.
 - The package carries the licence text of every grammar, in `grammars/licenses/<language>.txt`. If you ship the grammars, ship these texts with them. Copy the files from the installed package, or, if you vendor Runes, add `grammars/licenses` to `paths` of your pin.
 - Every grammar pin carries `license` (`spdx` and `file`), and a `source` pin may ask for `sparseTable`, which makes the WASM smaller and parsing slower. If you check the manifest against your own copy of its schema, take the new schema.
-- Shell scripts parse as `bash` or `zsh`, with one grammar the package carries for both. Runes reads no dependency from them yet.
+- Shell scripts parse as `bash` or `zsh`, with one grammar the package carries for both.
 - `only` of `buildGrammars` and `verifyGrammarFiles`, and `languages` of `checkRuntimePins`, take `zsh`, and any other id of the language table.
 
 ### Changed

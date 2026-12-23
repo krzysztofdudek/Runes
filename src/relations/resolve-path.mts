@@ -15,6 +15,7 @@ import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
+import { explainShellMiss, resolveShellPath, type ShellFiles } from './extractors/shell-resolve.mjs';
 import { resolvePageAddress, type PageAnswer, type PageResolveDeps, type PageUse } from './extractors/html-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded, type FileSource, type FileView } from './file-view.mjs';
 import { makeDiagnosticSink, reportUnreadable, strictJsonFailure, type DiagnosticSink, type RelationDiagnostic } from './diagnostics.mjs';
@@ -179,6 +180,7 @@ export function makeResolvePathToFile(
   const pageDeps: PageResolveDeps = { files: withoutExcluded(probe, isExcluded) };
   const pageAnswer = (specifier: string, fromFile: string, callForm: PageUse['callForm'] | 'computed'): PageAnswer =>
     callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
+  const shellFiles: ShellFiles = { isFile, isExcluded, filesNamed: layout.filesNamed };
   const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined): string | undefined => {
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
       return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm as TsCallForm | undefined);
@@ -191,6 +193,7 @@ export function makeResolvePathToFile(
       const answer = pageAnswer(specifier, fromFile, callForm as PageUse['callForm'] | 'computed');
       return answer !== undefined && 'file' in answer ? answer.file : undefined;
     }
+    if (language === 'bash' || language === 'zsh') return resolveShellPath(specifier, fromFile, callForm, shellFiles);
     if (language === 'python') {
       return python(specifier, fromFile);
     }
@@ -267,6 +270,7 @@ export function makeResolvePathToFile(
       const answer = pageAnswer(specifier, fromFile, callForm as PageUse['callForm'] | 'computed');
       return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
     }
+    if (language === 'bash' || language === 'zsh') return explainShellMiss(specifier, fromFile, callForm, shellFiles);
     if (language === 'python') return python.explain(specifier, fromFile);
     if (language === 'go') return explainGoImport(specifier, fromFile, goDeps);
     if (language === 'php') return explainPhpMiss(specifier, fromFile, phpDeps);

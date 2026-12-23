@@ -1,4 +1,6 @@
 import path from 'node:path';
+import { commandUse } from './shell-command.mjs';
+import { installUses, isSource, loadUse, sourceLines, sourcePath } from './shell-tools.mjs';
 import { lineReader } from './lines.mjs';
 import { absolute, dirnameOf, folderAfter, NOTHING, SCRIPT_FOLDER, shellValue, UNKNOWN, wordValue } from './shell-path.mjs';
 /** The children of a node, from a cursor: `child(i)` counts from the first child on every call. */
@@ -910,3 +912,37 @@ export function walkShellScript(root, script, onCommand) {
         drain();
     }
 }
+/** The uses of one script, in the order of its lines: the walk hands over the commands of functions and tests after the top level. */
+function shellUsesOf(file) {
+    const name = path.posix.basename(file.path.replace(/\\/g, '/'));
+    const bats = name.endsWith('.bats');
+    const loads = bats || name.endsWith('.bash');
+    const root = file.tree.rootNode;
+    const directive = sourceLines(root, file.content);
+    const uses = [];
+    const add = (line, paths) => {
+        const candidates = paths.map(({ specifier, callForm }) => ({ kind: 'path', specifier, callForm }));
+        uses.push({ candidates, kind: 'import', line });
+    };
+    walkShellScript(root, file, (command) => {
+        if (name === 'PKGBUILD')
+            for (const install of installUses(command))
+                add(install.word.line, [install.path]);
+        const load = loads ? loadUse(command, bats) : undefined;
+        if (load !== undefined)
+            return add(load.word.line, load.paths);
+        const use = commandUse(command, bats);
+        if (use === undefined)
+            return;
+        // The author names the file: it is asked first, and then what the command says.
+        const source = isSource(command, bats) ? directive(command.node.startIndex) : undefined;
+        add(use.word.line, source === undefined ? [use.path] : [sourcePath(command, source), use.path]);
+    });
+    return uses.sort((a, b) => a.line - b.line);
+}
+export const shellExtractor = {
+    languages: new Set(['bash', 'zsh']),
+    rev: 1,
+    declarations: () => [],
+    uses: shellUsesOf,
+};

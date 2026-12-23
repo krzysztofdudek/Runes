@@ -1,0 +1,109 @@
+import { calledBy } from './shell-command.mjs';
+import { pathFrom, SCRIPT_FOLDER, shellValue } from './shell-path.mjs';
+const SHELLCHECK = /^#\s*shellcheck\s/;
+const SOURCE = /\ssource=(?:"([^"]*)"|'([^']*)'|(\S+))/;
+/** Every `source=` line with the command directly below it, in one pass over the tree. Comment lines of a block count as one. */
+function directivesIn(root, content) {
+    const out = [];
+    if (!content.includes('shellcheck'))
+        return out;
+    let pending;
+    const cursor = root.walk();
+    let depth = 0;
+    for (;;) {
+        const type = cursor.nodeType;
+        if (cursor.nodeIsNamed && type !== 'program') {
+            const start = cursor.startIndex;
+            const row = cursor.startPosition.row;
+            const alone = () => /^[ \t\uFEFF]*$/.test(content.slice(content.lastIndexOf('\n', start - 1) + 1, start));
+            if (type === 'comment') {
+                if (alone()) {
+                    if (pending !== undefined && row !== pending.row + 1)
+                        pending = undefined;
+                    const text = cursor.nodeText.replace(/\r+$/, '');
+                    const found = SHELLCHECK.test(text) ? SOURCE.exec(text) : null;
+                    const source = found === null ? undefined : (found[1] ?? found[2] ?? found[3]);
+                    // `/dev/null` speaks to ShellCheck alone.
+                    if (source !== undefined && source !== '' && source !== '/dev/null')
+                        pending = { source, row };
+                    else if (pending !== undefined)
+                        pending.row = row;
+                }
+            }
+            else if (pending !== undefined && row > pending.row) {
+                if (row === pending.row + 1 && alone())
+                    out.push({ start, end: cursor.endIndex, source: pending.source });
+                pending = undefined;
+            }
+        }
+        if (cursor.gotoFirstChild()) {
+            depth++;
+            continue;
+        }
+        while (depth > 0 && !cursor.gotoNextSibling()) {
+            cursor.gotoParent();
+            depth--;
+        }
+        if (depth === 0)
+            break;
+    }
+    cursor.delete();
+    return out;
+}
+/** The `source=` in force at a place of the file: that of the innermost command below such a line. The stretches, in the order of their starts, are nested or apart. */
+export function sourceLines(root, content) {
+    const directives = directivesIn(root, content);
+    const outer = [];
+    const open = [];
+    for (let i = 0; i < directives.length; i++) {
+        while (open.length > 0 && directives[open.at(-1)].end <= directives[i].start)
+            open.pop();
+        outer.push(open.at(-1) ?? -1);
+        open.push(i);
+    }
+    return (at) => {
+        let lo = 0;
+        let hi = directives.length;
+        while (lo < hi) {
+            const mid = (lo + hi) >> 1;
+            if (directives[mid].start <= at)
+                lo = mid + 1;
+            else
+                hi = mid;
+        }
+        let i = lo - 1;
+        while (i >= 0 && directives[i].end <= at)
+            i = outer[i];
+        return directives[i]?.source;
+    };
+}
+/** The path a `source=` line names, counted from the folder the shell stands in. */
+export function sourcePath(command, source) {
+    return pathFrom(command.folder, shellValue('text', source), source);
+}
+/** Whether the command reads a file with `source` or `.` of the shell itself. */
+export function isSource(command, bats) {
+    const { name, inShell } = calledBy(command.words, bats);
+    const text = name?.text.replace(/["'\\\r]/g, '');
+    return inShell && (text === 'source' || text === '.') && !command.functions.has(text);
+}
+/** `load x` of bats: the word, and its two readings, `x.bash` and then `x`. */
+export function loadUse(command, bats) {
+    const { name, args, behind } = calledBy(command.words, bats);
+    const word = args[0];
+    // `load` is a function of bats: `builtin` and `command` pass it by, and another program cannot call it.
+    if (word === undefined || name?.text !== 'load' || command.functions.has('load') || [...behind].some((b) => b !== 'run' && b !== 'time'))
+        return undefined;
+    const plain = pathFrom(command.testFolder, word.value, word.text);
+    if (plain.callForm === 'computed' || plain.specifier.endsWith('/'))
+        return { word, paths: [plain] };
+    return { word, paths: [{ specifier: `${plain.specifier}.bash`, callForm: plain.callForm }, plain] };
+}
+/** `install=x` of a PKGBUILD: the script of the package, beside the PKGBUILD. */
+export function installUses(command) {
+    if (command.words.length > 0)
+        return [];
+    return command.assignments
+        .filter((a) => a.name === 'install' && a.word.text !== '' && !a.word.text.startsWith('('))
+        .map(({ word }) => ({ word, path: pathFrom(SCRIPT_FOLDER, word.value, word.text) }));
+}

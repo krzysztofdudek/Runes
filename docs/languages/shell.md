@@ -1,6 +1,6 @@
 # Shell scripts
 
-**(not built yet: every part of this page but [The languages](#the-languages) and [What a rule meets in the tree](#what-a-rule-meets-in-the-tree).)** Runes parses shell scripts and reads no use from them. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
+**(not built yet: every part of this page but [The languages](#the-languages) and [What a rule meets in the tree](#what-a-rule-meets-in-the-tree).)** Runes parses shell scripts. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
 
 What Runes reads in a shell script, which file each path leads to, and what a consumer does to get it.
 

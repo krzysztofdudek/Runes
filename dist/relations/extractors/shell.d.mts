@@ -1,4 +1,5 @@
 import type { Node } from 'web-tree-sitter';
+import type { DependencyExtractor } from './types.mjs';
 import { type ShellValue } from './shell-path.mjs';
 /**
  * A walk of a script in the order it runs, keeping the values of its variables and the current folder, and handing out every command it meets. What a command uses is not decided here.
@@ -35,3 +36,4 @@ export interface ShellScript {
  * Walks the script and calls `onCommand` for every command the shell can run, those of functions and of tests of bats after the top level. No step recurses: nesting of any depth costs no stack.
  */
 export declare function walkShellScript(root: Node, script: ShellScript, onCommand: (command: ShellCommand) => void): void;
+export declare const shellExtractor: DependencyExtractor;

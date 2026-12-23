@@ -1,7 +1,10 @@
 import path from 'node:path';
 import type { Node } from 'web-tree-sitter';
+import { commandUse } from './shell-command.mjs';
+import { installUses, isSource, loadUse, sourceLines, sourcePath } from './shell-tools.mjs';
+import type { DependencyExtractor, DetectedDep, ParsedFile, TargetHint } from './types.mjs';
 import { lineReader } from './lines.mjs';
-import { absolute, dirnameOf, folderAfter, NOTHING, SCRIPT_FOLDER, shellValue, UNKNOWN, wordValue, type ShellValue, type WordContext } from './shell-path.mjs';
+import { absolute, dirnameOf, folderAfter, NOTHING, SCRIPT_FOLDER, shellValue, UNKNOWN, wordValue, type ShellPath, type ShellValue, type WordContext } from './shell-path.mjs';
 
 /**
  * A walk of a script in the order it runs, keeping the values of its variables and the current folder, and handing out every command it meets. What a command uses is not decided here.
@@ -946,3 +949,35 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
     drain();
   }
 }
+
+/** The uses of one script, in the order of its lines: the walk hands over the commands of functions and tests after the top level. */
+function shellUsesOf(file: ParsedFile): DetectedDep[] {
+  const name = path.posix.basename(file.path.replace(/\\/g, '/'));
+  const bats = name.endsWith('.bats');
+  const loads = bats || name.endsWith('.bash');
+  const root = file.tree.rootNode;
+  const directive = sourceLines(root, file.content);
+  const uses: DetectedDep[] = [];
+  const add = (line: number, paths: readonly ShellPath[]): void => {
+    const candidates: TargetHint[] = paths.map(({ specifier, callForm }) => ({ kind: 'path', specifier, callForm }));
+    uses.push({ candidates, kind: 'import', line });
+  };
+  walkShellScript(root, file, (command) => {
+    if (name === 'PKGBUILD') for (const install of installUses(command)) add(install.word.line, [install.path]);
+    const load = loads ? loadUse(command, bats) : undefined;
+    if (load !== undefined) return add(load.word.line, load.paths);
+    const use = commandUse(command, bats);
+    if (use === undefined) return;
+    // The author names the file: it is asked first, and then what the command says.
+    const source = isSource(command, bats) ? directive(command.node.startIndex) : undefined;
+    add(use.word.line, source === undefined ? [use.path] : [sourcePath(command, source), use.path]);
+  });
+  return uses.sort((a, b) => a.line - b.line);
+}
+
+export const shellExtractor: DependencyExtractor = {
+  languages: new Set(['bash', 'zsh']),
+  rev: 1,
+  declarations: () => [],
+  uses: shellUsesOf,
+};
