@@ -16,7 +16,7 @@ This page says what a consumer does to get the edges, which module a file is in,
 | the reason for silence in an Xcode project | show `module-unknown` from `onDiagnostic` |
 | to know what a manifest hides | show `config-unreadable` from `onDiagnostic`: a target whose name or path `Package.swift` computes |
 
-A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` and the seventh argument, `within`, on. Without them every Swift use answers `unfollowed` or is read as if it stood at the top of its file.
+A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` and the seventh argument, `within`, on. Without `callForm` every Swift use answers `unfollowed`, and without `within` a name is looked up as if it stood at the top of its file.
 
 `declarations()` gives one key per file, a record of all it states. The records of 3,526 files of firefox-ios take 2.5 MB, those of 8,967 files of apple-browsers 8 MB.
 
