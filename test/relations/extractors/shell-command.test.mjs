@@ -124,6 +124,7 @@ describe('what is no use', () => {
     ["a/b'\nc\n' d\n$(x)/b'\nc\n' d", []],
     ['$(x)/b\\\nc d\n"$(\nx)/b" d', ['1 computed $(x)/b\\\nc', '3 computed "$(\nx)/b"']],
     ['python - x.py\nnode - x.js', []],
+    ['f=a/x.py\npython "$f"\ng=a/x\npython "$g" y.py', ['2 script-process a/x.py']],
     ['deno x.js\ncat x.js', []],
     // The `/` stands inside an expansion.
     ['${X:-a/b}$(y)\n$((4/2))$(y)', []],
