@@ -15,8 +15,10 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LIMITS = ['--test-coverage-lines=98', '--test-coverage-branches=92', '--test-coverage-functions=97'];
 const COVERED = ['--test', '--experimental-test-coverage', '--test-coverage-include=dist/**', ...LIMITS];
 
-const run = (args, env = {}) => {
-  const r = spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
+const run = (args, more = {}) => {
+  // With this variable of a test around it Node runs nothing and ends green.
+  const { NODE_TEST_CONTEXT, ...env } = process.env;
+  const r = spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit', env: { ...env, ...more } });
   return r.status ?? 1;
 };
 
