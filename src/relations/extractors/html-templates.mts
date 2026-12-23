@@ -22,7 +22,7 @@ const PULLS = /^\{%[-+]?\s*(?:extends|include|import|from)(?![\w-])/;
 const FIRST = /^-?\s*(?:template|block)\s*(?=["'`$(])/;
 
 /** Inside the braces of Go and Hugo: a string, closed or not, braces that open again, or a call of a partial, which may stand anywhere and is no field (`.partial`). */
-const INSIDE = /"(?:[^"\\\n]|\\.)*"?|`[^`]*`?|'(?:[^'\\\n]|\\.)*'?|\{\{-?|(?<![\w.$-])(?:partialCached|partial)\s*(?=["'`$(])/g;
+const INSIDE = /"(?:[^"\\\n]|\\.)*"?|`[^`]*`?|'(?:[^'\\\n]|\\.)*'?|\{\{-?|(?<![\w.$-])(?:partialCached|partials\.Include|partial)(?=\s*["'`$(]|\s+\.)/g;
 
 const THYMELEAF = new Set(['replace', 'insert', 'include'].flatMap((name) => [`th:${name}`, `data-th-${name}`]));
 

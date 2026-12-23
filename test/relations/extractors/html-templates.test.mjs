@@ -85,6 +85,12 @@ describe('HTML: the tags of other tools that pull in a file', () => {
     expect(await tags(calls.join('\n'))).toEqual(calls);
   });
 
+  it('a partial counts by the name of its function too, and with a name from a value', async () => {
+    const calls = ['{{ partials.Include "x" . }}', '{{ $v := partials.Include `x` . }}', '{{ partial .Name . }}', '{{- with partial .Params.name . -}}', '{{ partials.Include .Name . }}'];
+    expect(await tags(calls.join('\n'))).toEqual(calls);
+    expect(await tags('{{ partial.name }}{{ .partial .x }}{{ $partial .x }}{{ include "a" . }}{{ import "a" }}{{ partials.Exclude "a" }}{{ "partials.Include .x" }}')).toEqual([]);
+  });
+
   it('a partial in a string or a comment of the template, or as a field, is no use', async () => {
     expect(await tags('{{ "partial \\"x\\"" }}{{ `partial "x"` }}{{ f \'partial "x"\' }}{{ `{{ partial "x" . }}` }}{{/* partial "x" */}}{{- /* {{ partial "x" . }} */ -}}')).toEqual([]);
     expect(await tags('{{ .partial "x" }}{{ $a.partial "x" }}{{ $partial "x" }}{{ my-partial "x" }}{{ partials "x" }}{{ with template "x" }}{{ x block "y" }}')).toEqual([]);
