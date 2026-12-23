@@ -13,6 +13,8 @@ A `[workspace.dependencies]` entry with `base`, inherited with `workspace = true
 ## Files
 
 ```toml path=Cargo.toml
+cargo-features = ["path-bases"]
+
 [workspace]
 members = ["app"]
 
@@ -21,6 +23,8 @@ k = { base = "dev", path = "k" }
 ```
 
 ```toml path=app/Cargo.toml
+cargo-features = ["path-bases"]
+
 [package]
 name = "app"
 version = "0.1.0"

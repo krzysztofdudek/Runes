@@ -6,7 +6,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { listCases, loadCaseDoc } from './reference-case-runner.mjs';
-import { PINNED_RUST, cargoConfig, rustToolchainVerdict, writeRustFixture } from '../helpers/rust-fixtures.mjs';
+import { PINNED_RUST, cargoConfig, needsBootstrap, rustToolchainVerdict, writeRustFixture } from '../helpers/rust-fixtures.mjs';
 
 const PINNED = PINNED_RUST;
 
@@ -106,6 +106,7 @@ const KEPT_OUT_OF_THE_BUILD = new Map([
   ['rust-module-in-cfg-if-of-lib-root-item-edge', new Map([['src/other/mod.rs', READ_OFF_UNIX], ['src/unix/mod.rs', READ_ON_UNIX]])],
   ['rust-module-no-root-declares-root-item-edge', new Map([['src/orphan/mod.rs', 'declared by no root, which is what the case checks: nothing is concluded from that']])],
   ['rust-multiline-string-path-dependency-edge', new Map([['crates/app/src/cmd/run.rs', PROBE_NOT_COMPILED]])],
+  ['rust-path-base-dependency-silence', new Map([['app/k/src/lib.rs', 'the package beside the manifest, which `path` would name without `base`: a decoy no build compiles']])],
   ['rust-patch-crates-io-git-dependency-silence', new Map([['vendor/kit/src/lib.rs', PATCH_NOT_APPLIED]])],
   ['rust-patch-member-manifest-ignored-silence', new Map([['vendor/kit/src/lib.rs', PATCH_NOT_APPLIED]])],
   ['rust-patch-own-path-dependency-kept-edge', new Map([['vendor/kit/src/lib.rs', PATCH_NOT_APPLIED]])],
@@ -170,9 +171,10 @@ function build(id) {
   // A target directory of the build's own, so that every dep-info file in it is one this build wrote.
   const target = mkdtempSync(path.join(work, 'target-'));
   try {
-    const manifest = writeRustFixture(root, [...doc.files, ...doc.configFiles]);
+    const files = [...doc.files, ...doc.configFiles];
+    const manifest = writeRustFixture(root, files);
     // The target directory goes on the command line, which a wrapper that runs cargo elsewhere passes on as it does every argument.
-    const run = spawnSync('cargo', ['check', '--offline', '--all-targets', '--workspace', '--target-dir', target, '--manifest-path', path.join(root, manifest)], { cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_HOME: path.join(work, 'cargo-home') } });
+    const run = spawnSync('cargo', ['check', '--offline', '--all-targets', '--workspace', '--target-dir', target, '--manifest-path', path.join(root, manifest)], { cwd: root, encoding: 'utf8', env: { ...process.env, CARGO_HOME: path.join(work, 'cargo-home'), ...(needsBootstrap(files) ? { RUSTC_BOOTSTRAP: '1' } : {}) } });
     const ok = run.status === 0;
     return { ok, output: `${run.stderr}${run.stdout}`, unread: ok ? unreadFiles(target, root, manifest, doc.files) : [] };
   } finally {

@@ -259,16 +259,20 @@ function render(node, prefix, depth = 0) {
 /** `text` as a TOML basic string: a backslash in a Windows path would otherwise start an escape. */
 const tomlString = (text) => `"${text.replace(/[\\"\u0000-\u001f\u007f]/g, (c) => (c === '\\' || c === '"' ? `\\${c}` : `\\u${c.charCodeAt(0).toString(16).padStart(4, '0')}`))}"`;
 
-/** The Cargo configuration (`.cargo/config.toml`) that puts the stub crates in `stubs` in place of crates.io and of every git and alternate-registry source of `externals`, and with `nightly` lets the compiler read a `#![feature]`. */
-export function cargoConfig(stubs, externals, { nightly = false } = {}) {
+/** The Cargo configuration (`.cargo/config.toml`) that puts the stub crates in `stubs` in place of crates.io and of every git and alternate-registry source of `externals`, gives each base of `pathBases` (`[name, directory]`) its directory, and with `nightly` lets the compiler read a `#![feature]`. */
+export function cargoConfig(stubs, externals, { nightly = false, pathBases = [] } = {}) {
   const gits = [...new Set(externals.flatMap((d) => [...d.gits]))];
   const registries = [...new Set(externals.flatMap((d) => [...d.registries]))];
   let config = `[source.crates-io]\nreplace-with = "stubs"\n\n[source.stubs]\ndirectory = ${tomlString(stubs)}\n`;
   gits.forEach((url, i) => { config += `\n[source.git${i}]\ngit = ${tomlString(url)}\nreplace-with = "stubs"\n`; });
   registries.forEach((name) => { config += `\n[registries.${name}]\nindex = "sparse+https://${name}.example/index/"\n\n[source.${name}-src]\nregistry = "sparse+https://${name}.example/index/"\nreplace-with = "stubs"\n`; });
+  if (pathBases.length > 0) config += `\n[path-bases]\n${pathBases.map(([name, dir]) => `${name} = ${tomlString(dir)}\n`).join('')}`;
   if (nightly) config += '\n[env]\nRUSTC_BOOTSTRAP = "1"\n';
   return config;
 }
+
+/** Whether a manifest of the case asks Cargo for an unstable feature (`cargo-features`), which the pinned toolchain reads only when `cargo` itself runs with `RUSTC_BOOTSTRAP=1`. */
+export const needsBootstrap = (files) => files.some((f) => f.path.endsWith('Cargo.toml') && manifestValues(f.code).some(({ keys }) => keys.join('.') === 'cargo-features'));
 
 /** Writes `files` (`{ path, code }`) under `root` with the stub registry; returns the manifest to check. A git dependency is entered in a `Cargo.lock` beside that manifest, since Cargo reads a git source from a directory only at a locked revision. A case whose source enables a feature of the language (`#![feature(…)]`) builds with `RUSTC_BOOTSTRAP=1`, so the pinned toolchain reads it as a nightly one does. */
 export function writeRustFixture(root, files) {
@@ -290,9 +294,12 @@ export function writeRustFixture(root, files) {
     writeFileSync(path.join(dir, '.cargo-checksum.json'), '{"files":{},"package":null}');
   }
   const nightly = files.some((f) => f.path.endsWith('.rs') && /#!\[\s*feature\s*\(/.test(f.code));
-  if (externals.length > 0 || nightly) {
+  // Every base the manifests name stands for the case root: the case itself says nothing of where it is, which is what such a case checks.
+  const bases = files.filter((f) => f.path.endsWith('Cargo.toml')).flatMap((f) => manifestValues(f.code).filter(({ keys, value }) => keys.length > 1 && keys.at(-1) === 'base' && value !== undefined).map(({ value }) => tomlText(value)));
+  const pathBases = [...new Set(bases)].map((name) => [name, root]);
+  if (externals.length > 0 || nightly || pathBases.length > 0) {
     mkdirSync(path.join(root, '.cargo'), { recursive: true });
-    writeFileSync(path.join(root, '.cargo', 'config.toml'), cargoConfig(stubs, externals, { nightly }));
+    writeFileSync(path.join(root, '.cargo', 'config.toml'), cargoConfig(stubs, externals, { nightly, pathBases }));
   }
   const manifests = files.filter((f) => f.path.endsWith('Cargo.toml')).map((f) => f.path);
   const manifest = manifests.includes('Cargo.toml') ? 'Cargo.toml' : manifests[0];

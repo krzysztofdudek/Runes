@@ -13,6 +13,8 @@ A `[patch]` entry with `base` puts a package in place that is not followed.
 ## Files
 
 ```toml path=Cargo.toml
+cargo-features = ["path-bases"]
+
 [workspace]
 members = ["app"]
 
@@ -38,7 +40,7 @@ pub fn f() -> k::X { k::X }
 ```toml path=k/Cargo.toml
 [package]
 name = "k"
-version = "0.1.0"
+version = "1.0.0"
 edition = "2021"
 ```
 

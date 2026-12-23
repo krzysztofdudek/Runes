@@ -13,13 +13,15 @@ A path dependency with `base` is not followed: its `path` is relative to a direc
 ## Files
 
 ```toml path=app/Cargo.toml
+cargo-features = ["path-bases"]
+
 [package]
 name = "app"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
-k = { base = "workspace", path = "k" }
+k = { base = "dev", path = "k" }
 ```
 
 ```rust path=app/src/lib.rs owner=app
