@@ -23,3 +23,9 @@ test('a folder that grows with every cd is read in proportion to the script', as
   await assertLinear(run(1000), run(8000));
   assert.deepEqual(await read(`${'cd abcdefgh\n'.repeat(1000)}. ./y.sh\n`), ['computed ./y.sh']);
 });
+
+test('a word that holds words that hold words is read once', async () => {
+  const run = (n) => () => uses(`${'<('.repeat(n)}a${')'.repeat(n)}\n`, counted);
+  await assertLinear(run(250), run(2000));
+  assert.deepEqual(await read('<(<(./a/b.sh))\n'), ['script-process a/b.sh', 'computed <(./a/b.sh)', 'computed <(<(./a/b.sh))']);
+});

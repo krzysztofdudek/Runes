@@ -167,22 +167,45 @@ export function calledBy({ words, functions }: ShellCommand, bats: boolean): She
 /** The nodes whose text is not written into the word as it stands. */
 const EXPANSIONS = new Set(['command_substitution', 'expansion', 'arithmetic_expansion']);
 
-/** What the word writes outside its expansions, in no order. */
-function writtenIn(word: Node): string {
-  let out = '';
-  const stack = [word];
+const SLASH = 1;
+const BREAK = 2;
+
+/** What `writtenIn` found, by tree and node: each word of a nest of `<( … )` holds all the words inside it. */
+const found = new WeakMap<Node['tree'], Map<number, number>>();
+
+/** Whether what the word writes outside its expansions holds a `/` or a line break. */
+function writtenIn(word: Node): number {
+  let known = found.get(word.tree);
+  if (known === undefined) found.set(word.tree, (known = new Map()));
+  const stack: { node: Node; inside?: Node[] }[] = [{ node: word }];
   while (stack.length > 0) {
-    const at = stack.pop()!;
-    if (EXPANSIONS.has(at.type)) continue;
-    if (at.childCount === 0) out += at.text;
-    const cursor = at.walk();
-    if (cursor.gotoFirstChild()) {
-      do stack.push(cursor.currentNode);
-      while (cursor.gotoNextSibling());
+    const top = stack[stack.length - 1]!;
+    const { node, inside } = top;
+    if (inside !== undefined) {
+      stack.pop();
+      let out = 0;
+      for (const child of inside) out |= known.get(child.id)!;
+      known.set(node.id, out);
+    } else if (known.has(node.id)) stack.pop();
+    else if (EXPANSIONS.has(node.type)) {
+      known.set(node.id, 0);
+      stack.pop();
+    } else if (node.childCount === 0) {
+      known.set(node.id, (node.text.includes('/') ? SLASH : 0) | (node.text.includes('\n') ? BREAK : 0));
+      stack.pop();
+    } else {
+      const children: Node[] = [];
+      const cursor = node.walk();
+      if (cursor.gotoFirstChild()) {
+        do children.push(cursor.currentNode);
+        while (cursor.gotoNextSibling());
+      }
+      cursor.delete();
+      top.inside = children;
+      for (const child of children) stack.push({ node: child });
     }
-    cursor.delete();
   }
-  return out;
+  return known.get(word.id)!;
 }
 
 /** The file a command word names as a script or a program to run, when it is a path of the project at all. */
@@ -194,8 +217,8 @@ function runByPath(word: ShellWord, folder: ShellValue): ShellRun | undefined {
   if (base === 'home') return undefined;
   const written = writtenIn(word.node);
   // Where the grammar loses a quote, one word holds the lines up to the next.
-  if (written.includes('\n')) return undefined;
-  if (base === 'nothing') return written.includes('/') ? { word, path: pathFrom(folder, word.value, word.text) } : undefined;
+  if (written & BREAK) return undefined;
+  if (base === 'nothing') return written & SLASH ? { word, path: pathFrom(folder, word.value, word.text) } : undefined;
   if (!text.includes('/') || (base === 'text' && text.startsWith('/')) || /(?:^|\/)\.{0,2}$/.test(text)) return undefined;
   return { word, path: pathFrom(folder, word.value, word.text) };
 }
