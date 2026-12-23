@@ -19,7 +19,7 @@ Code enters Runes only when both hold:
 |---|---|---|
 | `@chrisdudek/runes/relations` | per-language relation extractors (11 languages), the symbol table, the three-state resolver, path resolution, repository layout; files are grouped by an injected owner lookup | Yggdrasil (npm), Grain (vendor) |
 | `@chrisdudek/runes/ast` | `walk`, `closest`, the parse cache; a parser host over an injected tree-sitter runtime and runtime identity | Yggdrasil, Grain |
-| `@chrisdudek/runes/grammars` | the grammar manifest (26 grammar pins, the `web-tree-sitter` runtime pin, the `tree-sitter-cli` pin), the patches, the build recipe verified by sha256, and the language table | Yggdrasil, Grain |
+| `@chrisdudek/runes/grammars` | the grammar manifest (27 grammar pins, the `web-tree-sitter` runtime pin, the `tree-sitter-cli` pin), the patches, the licence texts, the build recipe verified by sha256, and the language table | Yggdrasil, Grain |
 | `@chrisdudek/runes/cli` | the command table (`defineTable`), the one source of a tool's CLI, MCP tools and parity tests | Jarl, Grain |
 | `@chrisdudek/runes/mcp` | a stdio MCP server generated from a command table, run in process or through the CLI | Jarl, Grain |
 | `@chrisdudek/runes/testkit` | the family guard, the runtime pin check, the git test environment, CLI/usage/MCP parity, `tools/list` measurement and a stdio MCP test client | all |

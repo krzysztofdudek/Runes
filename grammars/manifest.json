@@ -19,6 +19,10 @@
       "version": "v0.23.2 + upstream PRs #357 #358 #364 #365, regenerated",
       "cli": "0.27.2",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/typescript.txt"
+      },
       "source": {
         "kind": "source",
         "dir": "typescript",
@@ -50,6 +54,10 @@
       "version": "v0.23.2 + upstream PRs #357 #358 #364 #365, regenerated",
       "cli": "0.27.2",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/tsx.txt"
+      },
       "source": {
         "kind": "source",
         "dir": "tsx",
@@ -81,6 +89,10 @@
       "version": "0.25.0",
       "cli": "^0.25.8 (declared upstream)",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/javascript.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-javascript",
@@ -101,6 +113,10 @@
       "version": "0.25.0",
       "cli": "^0.25.9 (declared upstream)",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/python.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-python",
@@ -121,6 +137,10 @@
       "version": "0.25.0",
       "cli": "^0.25.8 (declared upstream)",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/go.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-go",
@@ -141,6 +161,10 @@
       "version": "0.24.2",
       "cli": "^0.26.7 (declared upstream)",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/rust.txt"
+      },
       "source": {
         "kind": "github-release",
         "url": "https://github.com/tree-sitter/tree-sitter-rust/releases/download/v0.24.2/tree-sitter-rust.wasm"
@@ -158,6 +182,10 @@
       "version": "0.23.5",
       "cli": "0.27.2",
       "abi": 14,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/java.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -176,6 +204,10 @@
       "version": "master after 0.23.5 (unreleased): C# 14",
       "cli": "0.27.2",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/csharp.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -194,6 +226,10 @@
       "version": "0.24.2",
       "cli": "^0.25.0 (declared upstream)",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/c.txt"
+      },
       "source": {
         "kind": "github-release",
         "url": "https://github.com/tree-sitter/tree-sitter-c/releases/download/v0.24.2/tree-sitter-c.wasm"
@@ -211,6 +247,10 @@
       "version": "master after 0.23.4 (unreleased)",
       "cli": "0.27.2",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/cpp.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -229,6 +269,10 @@
       "version": "master after 0.24.2 (unreleased)",
       "cli": "0.27.2",
       "abi": 15,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/php.txt"
+      },
       "source": {
         "kind": "source",
         "dir": "php",
@@ -248,6 +292,10 @@
       "version": "master after 0.23.1 (unreleased)",
       "cli": "0.27.2",
       "abi": 14,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/ruby.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -267,6 +315,10 @@
       "cli": "0.27.2",
       "abi": 15,
       "note": "The patch accepts a comma after the last entry of an array or an object, for settings files. What it gives up: that comma is no longer an error in strict files such as package.json and composer.json either.",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/json.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -288,6 +340,10 @@
       "version": "1.1.0",
       "cli": "0.27.2",
       "abi": 14,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/kotlin.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -307,6 +363,10 @@
       "cli": "0.27.2",
       "abi": 14,
       "note": "The scanner of 0.7.2 counts lines, columns and indentation in 16 bits and saves its state past the end of its buffer. The patch counts them in full, saves an indentation in 30 bits, and refuses a level that is deeper or does not fit in the buffer. It drops one line of the generated parser.c that took an unknown character, a null byte included, for the end of the file, and passes the rest of a damaged line in one go, because a question to the scanner at each character took time that grew with the square of the length and that no progressCallback cut. After an error outside every collection it no longer takes the following lines for the content of a text, so a bad first line no longer loses the file. parser.c is patched by hand, so generate stays false.",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/yaml.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -329,6 +389,10 @@
       "cli": "0.27.2",
       "abi": 15,
       "note": "The patch reads TOML 1.1 and blanks after a line-ending backslash. What it gives up: a { nobody closed no longer ends with its line, so a damaged file may lose a larger piece than before. Where 1.0 and 1.1 differ, a file for a tool that knows 1.0 alone passes all the same.",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/toml.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -346,6 +410,10 @@
       "language": "scala",
       "wasmFile": "tree-sitter-scala.wasm",
       "version": "0.24.0",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/scala.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-scala",
@@ -362,6 +430,10 @@
       "language": "bash",
       "wasmFile": "tree-sitter-bash.wasm",
       "version": "0.25.1",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/bash.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-bash",
@@ -380,6 +452,10 @@
       "repo": "https://github.com/tree-sitter-grammars/tree-sitter-lua",
       "commit": "10fe0054734eec83049514ea2e718b2a56acd0c9",
       "version": "0.5.0",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/lua.txt"
+      },
       "source": {
         "kind": "github-release",
         "url": "https://github.com/tree-sitter-grammars/tree-sitter-lua/releases/download/v0.5.0/tree-sitter-lua.wasm"
@@ -393,6 +469,10 @@
       "language": "zig",
       "wasmFile": "tree-sitter-zig.wasm",
       "version": "1.1.2",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/zig.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "@tree-sitter-grammars/tree-sitter-zig",
@@ -409,6 +489,10 @@
       "language": "groovy",
       "wasmFile": "tree-sitter-groovy.wasm",
       "version": "0.1.2",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/groovy.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-groovy",
@@ -425,6 +509,10 @@
       "language": "solidity",
       "wasmFile": "tree-sitter-solidity.wasm",
       "version": "1.2.13",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/solidity.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-solidity",
@@ -441,6 +529,10 @@
       "language": "properties",
       "wasmFile": "tree-sitter-properties.wasm",
       "version": "0.3.0",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/properties.txt"
+      },
       "source": {
         "kind": "npm",
         "package": "tree-sitter-properties",
@@ -461,6 +553,10 @@
       "version": "1.1.0",
       "cli": "0.27.2",
       "abi": 14,
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/scss.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -480,6 +576,10 @@
       "cli": "0.27.2",
       "abi": 15,
       "note": "The same repository and commit as scss, which holds one table and two entries, SCSS first. The runtime takes the first entry of a file, so CSS is a file of its own. The patch adds the folder css/ with the second entry and one line of grammar.js, so that .b&, && and b:hover& are read. The entry also accepts Sass syntax: a tree without errors does not prove a file is CSS.",
+      "license": {
+        "spdx": "MIT",
+        "file": "licenses/css.txt"
+      },
       "source": {
         "kind": "source",
         "dir": "css",
@@ -501,7 +601,11 @@
       "version": "master at 825bd9b + standard runtime + comments as the HTML Standard ends them, regenerated",
       "cli": "0.27.2",
       "abi": 15,
-      "note": "The first patch takes out a shortcut that only the runtime of the grammar's authors has, so web-tree-sitter loads it. The second ends a comment where a browser ends it (<!-->, <!--->, --!> and one nobody closed). Never hand this grammar an old tree: parser.parse(text, oldTree) throws and leaves the parser unusable. Licence: MIT, Copyright (c) 2014 Max Brunsfeld.",
+      "note": "The first patch takes out a shortcut that only the runtime of the grammar's authors has, so web-tree-sitter loads it. The second ends a comment where a browser ends it (<!-->, <!--->, --!> and one nobody closed). Never hand this grammar an old tree: parser.parse(text, oldTree) throws and leaves the parser unusable.",
+      "license": {
+        "spdx": "MIT AND BSD-3-Clause",
+        "file": "licenses/html.txt"
+      },
       "source": {
         "kind": "source",
         "dir": ".",
@@ -514,6 +618,33 @@
       "sha256": {
         "wasm": "4ff4cf8317a9086494e9f0a1acdab89d2bbd006653522ee6044de62102f20c88",
         "nodeTypes": "4ca298450d5e98a3cfb13c1025498de749ef9e6fb09356e0a20a9dac7d27e469"
+      }
+    },
+    {
+      "language": "swift",
+      "wasmFile": "tree-sitter-swift.wasm",
+      "repo": "https://github.com/konomanoasa/tree-sitter-swift",
+      "commit": "70ca9d371a42e999799e8284645a886cde4ab0f0",
+      "version": "master at 70ca9d3 + six forms, 1e-6 in a head, #if swift() and compiler() as other conditions, regenerated with a sparse table",
+      "cli": "0.27.2",
+      "abi": 15,
+      "note": "The patch reads @_documentation, @_lifetime, @_specialize, @specialized, @abi, a name of one's own in @available, objectFormat in #if and a number with a small e in the head of a statement, and reads #if swift() and #if compiler() as any other condition, where the grammar alone made a branch it turned down one node of text with no error. What it gives up: a branch written for a Swift the grammar does not know shows an ERROR, and @available(iOS, *), which the compiler refuses, reads without an error. sparseTable moves every row of the parse table but the first two to its sparse form: the same trees from a file of 4.9 MB instead of 21.4 MB, parsed a fifth slower.",
+      "license": {
+        "spdx": "MIT AND Unicode-3.0",
+        "file": "licenses/swift.txt"
+      },
+      "source": {
+        "kind": "source",
+        "dir": ".",
+        "generate": true,
+        "sparseTable": true,
+        "patches": [
+          "patches/tree-sitter-swift-forms-and-versions.patch"
+        ]
+      },
+      "sha256": {
+        "wasm": "6f1e19692950e42f6850dceb1cfb48ec32e1d41ddf0098c47e4f4804d41c7825",
+        "nodeTypes": "5632030901b4f79b4767889f8a8eeb0de276d2b75339b3f999b051a50b522191"
       }
     }
   ]
