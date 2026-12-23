@@ -4,6 +4,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 
 ## Unreleased
 
+For someone upgrading from 1.2.0. Runes now reads CSS, SCSS, HTML, Swift and shell scripts. The edges of Go, Java, Kotlin, C#, C, C++, PHP and Ruby stay as they were; those of TypeScript, JavaScript, Python and Rust change as listed here.
+
 ### Before you upgrade
 
 - **Add five grammars if you name yours one by one:** `css`, `scss`, `html`, `swift` and `bash`. Without them a tool that parses every file that has a language or an extractor stops at the first such file with `grammar tree-sitter-css.wasm not found`. `buildGrammars` without `only` takes them by itself.
