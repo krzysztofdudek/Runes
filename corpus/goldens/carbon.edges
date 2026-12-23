@@ -680,6 +680,7 @@ packages/feature-flags/tasks/build.mjs:11	packages/scss-generator/src/index.js
 packages/grid/__tests__/scss-test.js:12	packages/test-utils/scss.js
 packages/grid/examples/css-grid/src/pages/_app.js:1	packages/grid/examples/css-grid/src/styles.scss
 packages/grid/examples/css-grid/src/styles.scss:10	packages/grid/examples/css-grid/src/scss/_reset.scss
+packages/grid/examples/css-grid/src/styles.scss:9	packages/grid/index.scss
 packages/grid/examples/preview/src/pages/_app.js:1	packages/grid/examples/preview/styles.scss
 packages/grid/examples/preview/styles.scss:2	packages/styles/scss/grid/_index.scss
 packages/grid/examples/preview/styles.scss:3	packages/styles/scss/components/aspect-ratio/_index.scss
@@ -795,6 +796,7 @@ packages/layout/examples/layout-explorer/src/pages/_app.js:8	packages/layout/exa
 packages/layout/examples/layout-explorer/src/pages/index.js:9	packages/layout/tokens/layout.tokens.json
 packages/layout/examples/preview/src/pages/_app.js:1	packages/layout/examples/preview/src/styles.scss
 packages/layout/examples/preview/src/pages/index.js:2	packages/layout/src/index.ts
+packages/layout/examples/preview/src/styles.scss:1	packages/layout/index.scss
 packages/layout/index.scss:10	packages/layout/scss/_border-radius.scss
 packages/layout/index.scss:8	packages/layout/scss/_convert.scss
 packages/layout/index.scss:9	packages/layout/scss/_spacing.scss
@@ -7425,6 +7427,7 @@ packages/themes/examples/preview/src/pages/index.js:10	packages/themes/src/index
 packages/themes/examples/preview/src/pages/index.js:11	packages/themes/examples/shared/token-metadata.js
 packages/themes/examples/preview/src/pages/index.js:8	packages/colors/src/index.ts
 packages/themes/examples/sass-modules/src/pages/_app.js:8	packages/themes/examples/sass-modules/src/styles.scss
+packages/themes/examples/sass-modules/src/styles.scss:8	packages/themes/index.scss
 packages/themes/examples/shared/token-metadata.js:11	packages/themes/tokens/themes/white/theme.tokens.json
 packages/themes/examples/shared/token-metadata.js:12	packages/themes/tokens/themes/white/button.tokens.json
 packages/themes/examples/shared/token-metadata.js:13	packages/themes/tokens/themes/white/content-switcher.tokens.json
@@ -7568,6 +7571,7 @@ packages/type/__tests__/scss-test.js:15	packages/type/src/index.ts
 packages/type/examples/preview/src/pages/_app.js:1	packages/type/examples/preview/src/styles.scss
 packages/type/examples/preview/src/pages/index.js:2	packages/type/src/index.ts
 packages/type/examples/preview/src/styles.scss:10	packages/styles/scss/fonts/_index.scss
+packages/type/examples/preview/src/styles.scss:19	packages/type/index.scss
 packages/type/examples/preview/src/styles.scss:21	packages/type/examples/preview/src/scss/_reset.scss
 packages/type/examples/preview/src/styles.scss:7	packages/styles/scss/_config.scss
 packages/type/index.scss:10	packages/type/scss/_scale.scss

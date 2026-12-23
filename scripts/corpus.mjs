@@ -4,7 +4,7 @@
 //
 // Usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
@@ -78,6 +78,8 @@ function loadManifest(file) {
     if (typeof r.commit !== 'string' || !FULL_SHA.test(r.commit)) throw new CorpusError(`${where}: the commit must be a full 40-character SHA, not ${JSON.stringify(r.commit)}`);
     if (r.tier !== 'routine' && r.tier !== 'heavy') throw new CorpusError(`${where}: the tier must be routine or heavy`);
     if (r.sparse !== undefined && (!Array.isArray(r.sparse) || r.sparse.some((p) => typeof p !== 'string' || p === ''))) throw new CorpusError(`${where}: sparse must be a list of patterns`);
+    const isList = (v) => v === undefined || (Array.isArray(v) && v.every((p) => typeof p === 'string' && p !== ''));
+    if (r.sass !== undefined && (r.sass === null || typeof r.sass !== 'object' || Object.keys(r.sass).some((k) => k !== 'starts' && k !== 'loadPaths') || !isList(r.sass.starts) || !isList(r.sass.loadPaths))) throw new CorpusError(`${where}: sass must hold starts and loadPaths, each a list of paths`);
   }
   return data.repositories;
 }
@@ -99,7 +101,7 @@ const ORACLE_KINDS = new Set([
   'go:false-edge', 'go:recall-loss', 'go:mismatch',
   'csharp:recall-loss', 'csharp:false-reach',
   'c:false-edge', 'c:unreadable',
-  'sass:false-edge', 'sass:recall-loss',
+  'sass:false-edge', 'sass:recall-loss', 'sass:mismatch',
   'css:missed-address', 'css:extra-address',
 ]);
 
@@ -241,15 +243,15 @@ const dirOf = (file) => {
   return d === '.' ? '' : d;
 };
 
-const COMPONENT = /\.(vue|svelte)$/i;
+const EMBEDS = /\.(?:vue|svelte|html?)$/i;
 // Languages whose files are not read yet: each has its own piece of work, with its own pins and goldens.
-const PASSED_OVER = new Set(['html']);
+const PASSED_OVER = new Set(['html', 'swift', 'bash', 'zsh']);
 
-/** What of one file is parsed: the file itself in its language, or the views of a component, one for each language it holds. */
+/** What of one file is parsed: the file itself where its language has an extractor, and the views of what it embeds (a component, a page), each in its own language. */
 function piecesOf(relations, file, language, read) {
-  if (language === null) return COMPONENT.test(file) ? relations.embeddedViews(file, read(file)) : [];
-  if (PASSED_OVER.has(language) || !relations.extractorForLanguage(language)) return [];
-  return [{ language, parsePath: file, content: read(file) }];
+  if (PASSED_OVER.has(language)) return [];
+  const whole = language !== null && relations.extractorForLanguage(language) ? [{ language, parsePath: file, content: read(file) }] : [];
+  return [...whole, ...(EMBEDS.test(file) ? relations.embeddedViews(file, read(file)) : [])];
 }
 
 /**
@@ -287,7 +289,13 @@ async function resolveRepository(repoDir, runes) {
   const symbolTable = new relations.SymbolTable();
   for (const f of tracked) {
     if (f.mode === '120000') continue;
-    const pieces = piecesOf(relations, f.path, grammars.relationLanguageForPath(f.path, () => siblings.get(dirOf(f.path)) ?? []), read);
+    let pieces;
+    try {
+      pieces = piecesOf(relations, f.path, grammars.relationLanguageForPath(f.path, () => siblings.get(dirOf(f.path)) ?? []), read);
+    } catch (err) {
+      failures.push(`${f.path}: reading its views threw: ${err?.message ?? err}`);
+      continue;
+    }
     if (pieces.length === 0) continue;
     // A file with a NUL byte in its first 8000 bytes is binary, by git's own test (an MPEG transport stream named .ts, a compiled asset): it is no source, and parsing it costs seconds per megabyte.
     if (read(f.path).slice(0, 8000).includes('\0')) {
@@ -1005,7 +1013,52 @@ function cOracle(repoDir, repo, result, findings) {
 
 const SASS_LOADS = new Set(['sass-use', 'sass-import']);
 
-/** What Dart Sass loads when it compiles each starting sheet the manifest names, against every sheet Runes' load edges reach from that sheet, both ways. Plain CSS that Sass leaves to the browser is loaded by neither. */
+/** Dart Sass's own answer for one load, over a copy of the repository in which every sheet is empty: a sheet that holds nothing but the load compiles whatever the real one needs, and the only other file it loads is the one the address names. With `node_modules` among the load paths, the packages of the workspace are linked there as an install links them. */
+function sassLookup(sass, repo, result) {
+  const copy = realpathSync.native(mkdtempSync(path.join(os.tmpdir(), 'runes-corpus-sass-')));
+  const made = new Set();
+  const folder = (dir) => {
+    if (!made.has(dir)) mkdirSync(path.join(copy, dir), { recursive: true });
+    made.add(dir);
+  };
+  for (const f of result.tracked) {
+    if (f.mode === '120000' || !/\.(?:s[ac]ss|css)$/.test(f.path)) continue;
+    folder(dirOf(f.path));
+    writeFileSync(path.join(copy, f.path), '');
+  }
+  const loadPaths = repo.sass.loadPaths ?? [];
+  if (loadPaths.includes('node_modules')) {
+    for (const [name, dir] of workspaceLinks(result.tracked, result.read).packages) {
+      folder(dir);
+      folder(path.posix.join('node_modules', path.posix.dirname(name)));
+      symlinkSync(path.join(copy, dir), path.join(copy, 'node_modules', name), 'junction');
+    }
+  }
+  const asked = new Map();
+  const importer = { findFileUrl: (url) => new URL(url) };
+  const ask = (from, callForm, specifier) => {
+    const url = pathToFileURL(path.join(copy, dirOf(from), '-the-sheet-that-asks.scss'));
+    const text = callForm === 'sass-import' ? `@import ${JSON.stringify(specifier)};` : `@use ${JSON.stringify(specifier)}${specifier.startsWith('sass:') ? '' : ' as asked'};`;
+    try {
+      const { loadedUrls } = sass.compileString(text, { url, importer, loadPaths: loadPaths.map((d) => path.join(copy, d)), logger: sass.Logger.silent });
+      const loaded = loadedUrls.filter((u) => u.protocol === 'file:' && u.href !== url.href);
+      return loaded.length === 0 ? 'nothing' : loaded.map((u) => path.relative(copy, realpathSync.native(fileURLToPath(u))).split(path.sep).join('/')).join(', ');
+    } catch (err) {
+      const why = String(err.message).split('\n')[0];
+      return why.startsWith("Can't find stylesheet") ? 'nothing' : why;
+    }
+  };
+  return {
+    answer: (from, { callForm, specifier }) => {
+      const key = `${dirOf(from)}\0${callForm}\0${specifier}`;
+      if (!asked.has(key)) asked.set(key, ask(from, callForm, specifier));
+      return asked.get(key);
+    },
+    close: () => rmSync(copy, { recursive: true, force: true }),
+  };
+}
+
+/** Every load of a repository with a `sass` row against the file Dart Sass's own lookup gives, by line; and what Dart Sass loads when it compiles each starting sheet the row names, against every sheet Runes' load edges reach from that sheet, both ways. Plain CSS that Sass leaves to the browser is loaded by neither. */
 async function sassOracle(repoDir, repo, result, findings) {
   if (repo.sass === undefined) return { checked: 0 };
   let sass;
@@ -1015,13 +1068,26 @@ async function sassOracle(repoDir, repo, result, findings) {
     return { skipped: `the sass package is not installed (${err.message})` };
   }
   const loads = new Map();
+  let checked = 0;
+  const lookup = sassLookup(sass, repo, result);
+  try {
+    for (const r of result.references) {
+      if (!SASS_LOADS.has(r.candidates[0]?.callForm)) continue;
+      checked++;
+      const answer = lookup.answer(r.from, r.candidates[0]);
+      if (answer === (r.resolved ?? 'nothing')) continue;
+      const kind = r.resolved === undefined ? 'recall-loss' : answer === 'nothing' ? 'false-edge' : 'mismatch';
+      findings.push({ oracle: 'sass', kind, from: r.from, line: r.line, subject: r.candidates[0].specifier, runes: r.resolved ?? 'nothing', answer });
+    }
+  } finally {
+    lookup.close();
+  }
   for (const r of result.references) {
     if (r.resolved === undefined || r.resolved === r.from || !SASS_LOADS.has(r.candidates[0]?.callForm)) continue;
     if (!loads.has(r.from)) loads.set(r.from, new Set());
     loads.get(r.from).add(r.resolved);
   }
-  let checked = 0;
-  for (const start of repo.sass.starts) {
+  for (const start of repo.sass.starts ?? []) {
     let compiled;
     try {
       compiled = sass.compile(path.join(repoDir, start), { loadPaths: (repo.sass.loadPaths ?? []).map((d) => path.join(repoDir, d)), logger: sass.Logger.silent });
@@ -1073,9 +1139,9 @@ function cssAddresses(tokenize, text) {
   return out;
 }
 
-/** Every address the tokenizer finds in the `.css` files of a repository the manifest marks (`"css": true`), against the uses Runes gives of those files from a `url()`, a string or an `@import`, by line and address. */
-async function cssOracle(repo, result, findings) {
-  if (repo.css !== true) return { checked: 0 };
+/** Every address the tokenizer finds in the `.css` files of a repository, against the uses Runes gives of those files from a `url()`, a string or an `@import`, by line and address. */
+async function cssOracle(result, findings) {
+  if (!result.tracked.some((f) => f.mode !== '120000' && f.path.endsWith('.css'))) return { checked: 0 };
   let tokenize;
   try {
     ({ tokenize } = await import('@csstools/css-tokenizer'));
@@ -1152,7 +1218,7 @@ async function compareOracles(opts, repo, dir, result, runes, head, explained, s
     csharp: csharpOracle(dir, result, findings),
     c: cOracle(dir, repo, result, findings),
     sass: await sassOracle(dir, repo, result, findings),
-    css: await cssOracle(repo, result, findings),
+    css: await cssOracle(result, findings),
   };
   const parts = [];
   for (const [name, o] of Object.entries(outcomes)) {
