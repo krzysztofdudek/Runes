@@ -476,22 +476,19 @@ function uses(file) {
     return out;
 }
 const DECLARATION_TYPES = NAMED_TYPE_DECLARATIONS;
-/** The package FQN of a compilation unit, read from its `package_declaration`'s
- *  `scoped_identifier` (a bare `identifier` for a single-segment package). Empty string
- *  for the unnamed/default package. */
+/** The package FQN of a compilation unit, read from its `package_declaration`'s `scoped_identifier` (a bare `identifier` for a single-segment package). Empty string for the unnamed/default package. A damaged file can hold the declaration anywhere (in an ERROR node, in a body, after a type) and more than once: the last one that is not inside another counts. */
 function packageFqn(file) {
     let pkg = '';
-    walk(file.tree.rootNode, (node) => {
-        if (node.type !== 'package_declaration')
-            return undefined;
-        for (const c of node.namedChildren) {
-            if (c !== null && (c.type === 'scoped_identifier' || c.type === 'identifier')) {
-                pkg = c.text;
-                return false; // first package_declaration wins; stop descending it
-            }
-        }
-        return false;
-    });
+    let end = -1;
+    // The runtime searches the tree in one call; a walk from here would ask every node of the file for its type.
+    for (const node of file.tree.rootNode.descendantsOfType('package_declaration')) {
+        if (node.startIndex < end)
+            continue;
+        end = node.endIndex;
+        const name = node.namedChildren.find((c) => c !== null && (c.type === 'scoped_identifier' || c.type === 'identifier'));
+        if (name)
+            pkg = name.text;
+    }
     return pkg;
 }
 /**

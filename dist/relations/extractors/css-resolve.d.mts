@@ -27,5 +27,5 @@ export declare function fileLookup(files: FileSource): CssLookup;
 export declare function agreed(readings: StyleAnswer[]): StyleAnswer;
 /** The file an address names, looked up as `lookup` says: the steps a stylesheet and an asset address share. */
 export declare function resolveCssAddress(use: StyleUse, deps: StyleResolveDeps, lookup: CssLookup): StyleAnswer;
-/** The file a stylesheet address names (`style-import`, `style-from`). */
+/** The file a stylesheet address names (`style-import`, `style-import-css`, `style-from`). */
 export declare function resolveCssPath(use: StyleUse, deps: StyleResolveDeps): StyleAnswer;

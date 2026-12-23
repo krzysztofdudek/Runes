@@ -1,6 +1,6 @@
 import path from 'node:path';
 
-/** One piece of a component in one language, every character outside it a space and every line end kept. */
+/** One piece of a component or a page in one language, every character outside it a space and every line end kept. */
 export interface EmbeddedView {
   language: string;
   parsePath: string;
@@ -18,6 +18,7 @@ export interface SfcScriptView {
 }
 
 const SFC_EXTENSIONS = new Set(['.vue', '.svelte']);
+const PAGE_EXTENSIONS = new Set(['.html', '.htm']);
 
 /** A `<script>` or `<style>` element of a text: offsets into it, `contentStart` equal to `contentEnd` for an element without content. */
 export interface MarkupElement {
@@ -327,9 +328,277 @@ function componentElements(content: string, svelte: boolean): MarkupElement[] {
   }
 }
 
-/** The `<script>` and `<style>` elements of a text, in its order. Of a component only; the reading of a page is not built yet. `svelte` reads `{…}` as a Svelte expression. */
+/** What opens a comment or braces of a template tool, as `html-templates.mts` reads them. This file uses nothing, so the rule is written twice, and a test holds the two level. */
+const TEMPLATE_OPEN = /\{\{-?\s*\/\*|\{\{!?--|<%--|<#--|\{#|\{\*(?=[\s*])|@\*|#\*|\{%[-+]?\s*comment(?![\w-])|\{\{|\{%|<%|<\?/g;
+const TEMPLATE_COMMENT: Readonly<Record<string, string>> = { '{{/*': '*/', '{{--': '--}}', '<%--': '--%>', '<#--': '-->', '{#{#': '#}', '{*{*': '*}', '@*@*': '*@', '#*#*': '*#', '{%nt': 'endcomment' };
+const TEMPLATE_BRACES: Readonly<Record<string, string>> = { '{{': '}}', '{%': '%}', '<%': '%>', '<?': '?>' };
+/** A string, which may hold braces, or braces that open again. */
+const IN_BRACES = /"(?:[^"\\\n]|\\.)*"?|`[^`]*`?|'(?:[^'\\\n]|\\.)*'?|\{\{-?/g;
+
+/** The comments and braces of a template in a text, in order, each as its first and last place. */
+function templateRanges(content: string): [number, number][] {
+  const ranges: [number, number][] = [];
+  const closes = new Map<string, number>();
+  const closeFrom = (mark: string | undefined, from: number): number => {
+    if (mark === undefined) return -1;
+    let close = closes.get(mark);
+    if (close === undefined || (close >= 0 && close < from)) closes.set(mark, (close = content.indexOf(mark, from)));
+    return close;
+  };
+  const opens = new RegExp(TEMPLATE_OPEN);
+  for (let open = opens.exec(content); open !== null; open = opens.exec(content)) {
+    const mark = open[0].slice(0, 2);
+    const comment = TEMPLATE_COMMENT[mark + open[0].slice(-2)];
+    const commentEnd = closeFrom(comment, opens.lastIndex);
+    let start = open.index;
+    if (commentEnd >= 0) {
+      opens.lastIndex = commentEnd + comment!.length;
+    } else {
+      const close = closeFrom(TEMPLATE_BRACES[mark], open.index + 2);
+      if (close < 0) {
+        opens.lastIndex = open.index + 2;
+        continue;
+      }
+      // `{{` of a script or of plain text may stand unclosed before the braces that really close here.
+      if (mark === '{{') {
+        const text = content.slice(open.index, close);
+        const inside = new RegExp(IN_BRACES);
+        inside.lastIndex = text[2] === '-' ? 3 : 2;
+        for (let m = inside.exec(text); m !== null; m = inside.exec(text)) if (m[0].startsWith('{{')) start = open.index + m.index;
+      }
+      opens.lastIndex = close + 2;
+    }
+    ranges.push([start, opens.lastIndex]);
+  }
+  return ranges;
+}
+
+/** A tag name, from the letter after `<` or `</`. */
+const TAG_NAME = /[^\t\n\f\r />]+/y;
+/** The next attribute of a tag, or its `>`: name, then the value in double quotes, in single quotes or bare. A name may start with `=`, as a browser reads it. */
+const TAG_PIECE = /[\t\n\f\r /]*(?:(>)|([^\t\n\f\r />][^\t\n\f\r />=]*)(?:[\t\n\f\r ]*=[\t\n\f\r ]*(?:"([^"]*)("?)|'([^']*)('?)|([^\t\n\f\r >]*)))?)/y;
+const COMMENT_END = /--!?>/g;
+const SCRIPT_MARK = /<!--|-->|<\/?script(?=[\t\n\f\r />])/gi;
+
+/** The elements of HTML whose content is text. `noscript` is not one of them: what it holds is read as elements. */
+const TEXT_ELEMENTS = new Set(['iframe', 'noembed', 'noframes', 'style', 'textarea', 'title', 'xmp']);
+/** The elements of `svg` and `math` whose content is HTML again. */
+const HOLDS_HTML: Readonly<Record<'svg' | 'math', ReadonlySet<string>>> = { svg: new Set(['foreignobject', 'desc', 'title']), math: new Set(['mi', 'mo', 'mn', 'ms', 'mtext']) };
+/** The start tags that end every open `svg` and `math`. */
+const BREAKS_OUT = new Set('b big blockquote body br center code dd div dl dt em embed h1 h2 h3 h4 h5 h6 head hr i img li listing menu meta nobr ol p pre ruby s small span strong strike sub sup table tt u ul var'.split(' '));
+
+type Namespace = 'html' | 'svg' | 'math';
+
+/** An element of a page, and what of its place the views ask about. */
+interface PageElement extends MarkupElement {
+  namespace: Namespace;
+  /** Inside a `<template>` or a `<noscript>`, where no script runs as the page stands. */
+  inert: boolean;
+  closed: boolean;
+  /** Another element or a comment stands in the text of a script or a style of `svg` or `math`, so what the browser reads there is not told. `contentEnd` is then the place of the first. */
+  mixed: boolean;
+}
+
+/** An open element of a page, the namespace of what it holds, and how far down the open elements an end tag that meets this one first may close. */
+interface OpenElement {
+  name: string;
+  namespace: Namespace;
+  holds: Namespace;
+  inert: boolean;
+  reach: number;
+}
+
+/** Whether nothing inside the element runs as the page stands. Its end tag closes it whatever stands open in it. */
+const holdsInert = ({ name, namespace }: Pick<OpenElement, 'name' | 'namespace'>): boolean => namespace === 'html' && (name === 'template' || name === 'noscript');
+
+/** A written `style` attribute: where its value stands, and the comments and braces of a template that begin in it. */
+interface StyleValue {
+  start: number;
+  end: number;
+  parts: readonly [number, number][];
+}
+
+/** Where a script ends: at the `</script` an HTML tokenizer takes, which after `<!--` and a second `<script` is not the first one. */
+function scriptEnd(content: string, start: number): number {
+  const mark = new RegExp(SCRIPT_MARK);
+  mark.lastIndex = start;
+  let state: 'data' | 'escaped' | 'double' = 'data';
+  for (let m = mark.exec(content); m !== null; m = mark.exec(content)) {
+    if (m[0] === '<!--') {
+      if (state === 'data') state = 'escaped';
+      // The dashes that open it may close it too: `<!-->`.
+      mark.lastIndex = m.index + 2;
+    } else if (m[0] === '-->') {
+      state = 'data';
+    } else if (m[0][1] === '/') {
+      if (state !== 'double') return m.index;
+      state = 'escaped';
+    } else if (state === 'escaped') state = 'double';
+  }
+  return -1;
+}
+
+/**
+ * The tags of a page as an HTML tokenizer finds them, with as much of the tree builder as says how the text after a tag is read: the elements whose content is text, `svg` and `math` with what is HTML again inside them, `<template>` and `<noscript>`. A tag inside a comment or braces of a template is passed over, and a comment nobody closed takes the rest of the page.
+ */
+function readPage(content: string): { elements: PageElement[]; styles: StyleValue[] } {
+  const elements: PageElement[] = [];
+  const styles: StyleValue[] = [];
+  const ranges = templateRanges(content);
+  let range = 0;
+  const open: OpenElement[] = [];
+  const places = new Map<string, number[]>();
+  const pop = (): void => void places.get(open.pop()!.name)!.pop();
+  const breakOut = (): void => {
+    while (open.length > 0 && open[open.length - 1]!.holds !== 'html') pop();
+  };
+  let i = content.indexOf('<');
+  while (i >= 0) {
+    while (range < ranges.length && ranges[range]![1] <= i) range++;
+    if (range < ranges.length && ranges[range]![0] <= i) {
+      i = content.indexOf('<', ranges[range]![1]);
+      continue;
+    }
+    const around = open[open.length - 1]?.holds ?? 'html';
+    const ending = content[i + 1] === '/';
+    const letter = i + (ending ? 2 : 1);
+    if (!/[A-Za-z]/.test(content.charAt(letter))) {
+      let end: number;
+      if (content.startsWith('<!--', i)) {
+        // `<!-->` and `<!--->` end the comment at once.
+        const short = /-?>/y;
+        short.lastIndex = i + 4;
+        const close = new RegExp(COMMENT_END);
+        close.lastIndex = i + 4;
+        end = short.test(content) ? short.lastIndex : close.exec(content) === null ? -1 : close.lastIndex;
+      } else if (around !== 'html' && content.startsWith('<![CDATA[', i)) {
+        const close = content.indexOf(']]>', i + 9);
+        end = close < 0 ? -1 : close + 3;
+      } else if (ending || content[i + 1] === '!' || content[i + 1] === '?') {
+        const close = content.indexOf('>', i + 2);
+        end = close < 0 ? -1 : close + 1;
+      } else end = i + 1;
+      if (end < 0) break;
+      i = content.indexOf('<', end);
+      continue;
+    }
+    const tagName = new RegExp(TAG_NAME);
+    tagName.lastIndex = letter;
+    const name = tagName.exec(content)![0].toLowerCase();
+    const attributes = new Map<string, string>();
+    let at = tagName.lastIndex;
+    let style: { start: number; end: number } | undefined;
+    // The first part of a template that ends after the last `style` value began.
+    let near = range;
+    let closedAt = -1;
+    // Where the last value without quotes ends: a `/` before the `>` is a part of it.
+    let bareEnd = -1;
+    const piece = new RegExp(TAG_PIECE);
+    for (;;) {
+      piece.lastIndex = at;
+      const m = piece.exec(content);
+      if (m === null) break;
+      at = piece.lastIndex;
+      if (m[1] !== undefined) {
+        closedAt = at;
+        break;
+      }
+      const quoted = m[3] ?? m[5];
+      // A quote nobody closed takes the rest of the page, and the tag with it.
+      if (quoted !== undefined && (m[4] ?? m[6]) === '') break;
+      if (m[7]) bareEnd = at;
+      const attribute = m[2]!.toLowerCase();
+      const value = quoted ?? m[7] ?? '';
+      if (attribute === 'style' && style === undefined) {
+        const end = quoted === undefined ? at : at - 1;
+        const start = end - value.length;
+        while (near < ranges.length && ranges[near]![1] <= start) near++;
+        // One written inside a comment or braces of a template is none, so the next one counts.
+        if (near === ranges.length || ranges[near]![0] >= start) style = { start, end };
+      }
+      if (!attributes.has(attribute)) attributes.set(attribute, value);
+    }
+    // A browser drops a tag that the file ends in, and a script it was to close never runs.
+    if (closedAt < 0) {
+      const last = elements.at(-1);
+      if (ending && last?.name === 'script' && last.contentEnd === i) last.closed = false;
+      break;
+    }
+    if (ending) {
+      if (name === 'p' || name === 'br') breakOut();
+      // What follows `</head>` or `</body>` is still read into the element that was open.
+      const place = name === 'head' || name === 'body' || name === 'html' ? undefined : places.get(name)?.at(-1);
+      if (place !== undefined && (place >= open[open.length - 1]!.reach || holdsInert(open[place]!))) while (open.length > place) pop();
+      i = content.indexOf('<', closedAt);
+      continue;
+    }
+    if (BREAKS_OUT.has(name) || (name === 'font' && ['color', 'face', 'size'].some((each) => attributes.has(each)))) breakOut();
+    const parent = open[open.length - 1];
+    const outer = parent?.holds ?? 'html';
+    const starts = name === 'svg' || name === 'math';
+    const namespace: Namespace = starts && (outer === 'html' || (name === 'svg' && parent!.name === 'annotation-xml')) ? name : outer;
+    const selfClosing = namespace !== 'html' && content[closedAt - 2] === '/' && bareEnd !== closedAt - 1;
+    if (style !== undefined && style.end > style.start) {
+      const parts: [number, number][] = [];
+      for (let k = near; k < ranges.length && ranges[k]![0] < style.end; k++) parts.push(ranges[k]!);
+      styles.push({ ...style, parts });
+    }
+    const inert = parent?.inert ?? false;
+    if (!selfClosing && !(namespace === 'html' && VOID_ELEMENTS.has(name))) {
+      const encoded = name === 'annotation-xml' && /^(?:text\/html|application\/xhtml\+xml)$/i.test(attributes.get('encoding') ?? '');
+      const holds: Namespace = namespace !== 'html' && (HOLDS_HTML[namespace].has(name) || (namespace === 'math' && encoded)) ? 'html' : namespace;
+      const hidden = holdsInert({ name, namespace });
+      const walled = hidden || (namespace === 'html' && parent !== undefined && parent.namespace !== 'html');
+      if (!places.has(name)) places.set(name, []);
+      places.get(name)!.push(open.length);
+      open.push({ name, namespace, holds, inert: inert || hidden, reach: walled ? open.length : (parent?.reach ?? 0) });
+    }
+    let contentEnd = closedAt;
+    let next = closedAt;
+    let closed = true;
+    let mixed = false;
+    const element = name === 'script' || name === 'style' || name === 'base';
+    if (namespace === 'html') {
+      if (name === 'plaintext') next = content.length;
+      else if (name === 'script' || TEXT_ELEMENTS.has(name)) {
+        let end: number;
+        if (name === 'script') end = scriptEnd(content, closedAt);
+        else {
+          const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'gi');
+          close.lastIndex = closedAt;
+          end = close.exec(content)?.index ?? -1;
+        }
+        closed = end >= 0;
+        contentEnd = next = closed ? end : content.length;
+      }
+    } else if (element && !selfClosing) {
+      // Inside `svg` and `math` the content is read as markup, so its text ends at the first `<` that opens no CDATA section.
+      contentEnd = content.indexOf('<', closedAt);
+      while (contentEnd >= 0 && content.startsWith('<![CDATA[', contentEnd)) {
+        const end = content.indexOf(']]>', contentEnd + 9);
+        contentEnd = end < 0 ? -1 : content.indexOf('<', end + 3);
+      }
+      closed = contentEnd >= 0;
+      if (closed) {
+        const close = new RegExp(`</${name}(?=[\\t\\n\\f\\r />])`, 'iy');
+        close.lastIndex = contentEnd;
+        mixed = !close.test(content);
+      } else contentEnd = content.length;
+    }
+    if (element && (name !== 'base' || (namespace === 'html' && !inert))) {
+      elements.push({ name, attributes, startIndex: i, contentStart: closedAt, contentEnd: name === 'base' ? closedAt : contentEnd, namespace, inert, closed, mixed });
+    }
+    i = content.indexOf('<', next);
+  }
+  return { elements, styles };
+}
+
+/** The `<script>`, `<style>` and `<base>` elements of a page, or the `<script>` and `<style>` elements of a component, in the order of the text. A page gives no script that stands in a `<template>` or a `<noscript>`, and no base that does not count. `svelte` reads `{…}` as a Svelte expression. */
 export function findElements(content: string, kind: 'page' | 'component', svelte = false): MarkupElement[] {
-  return kind === 'component' ? componentElements(content, svelte) : [];
+  if (kind === 'component') return componentElements(content, svelte);
+  return readPage(content).elements
+    .filter((element) => element.name !== 'script' || !element.inert)
+    .map(({ name, attributes, startIndex, contentStart, contentEnd }) => ({ name, attributes, startIndex, contentStart, contentEnd }));
 }
 
 const SRC_ATTRIBUTE = /(?<=\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
@@ -396,9 +665,213 @@ function styleViews(filePath: string, content: string, svelte: boolean): Embedde
   return views;
 }
 
-/** The views of the pieces of a component Runes can read: the script view `sfcScriptView` gives, when there is one, then one for each `<style>` element in order. Empty for any other file. */
+/** The script types a browser runs: the JavaScript MIME type essences and `module`. */
+const RUNS = new Set(['module', ...['application', 'text'].flatMap((type) => ['ecmascript', 'javascript', 'x-ecmascript', 'x-javascript'].map((sub) => `${type}/${sub}`)), ...['javascript1.0', 'javascript1.1', 'javascript1.2', 'javascript1.3', 'javascript1.4', 'javascript1.5', 'jscript', 'livescript'].map((sub) => `text/${sub}`)]);
+
+/** A script with `for` and `event` runs only when they name the load of the window. */
+function forOtherEvent(attributes: ReadonlyMap<string, string>): boolean {
+  const on = attributes.get('for');
+  const event = attributes.get('event');
+  return on !== undefined && event !== undefined && !(on.trim().toLowerCase() === 'window' && /^onload(?:\(\))?$/i.test(event.trim()));
+}
+
+/** Whether a browser runs what stands between the tags of a script. A value with a character reference is not read, so such a script gives no view. */
+function runsInline({ attributes, namespace }: PageElement): boolean {
+  if (namespace === 'math') return false;
+  // A script of SVG names its file by `href` and passes `src` and `nomodule` over.
+  if (namespace === 'svg') {
+    if (attributes.has('href') || attributes.has('xlink:href')) return false;
+  } else if (attributes.has('src') || (attributes.has('nomodule') && attributes.get('type')?.toLowerCase() !== 'module') || forOtherEvent(attributes)) return false;
+  const type = attributes.get('type');
+  const language = namespace === 'html' ? attributes.get('language') : undefined;
+  if (type === '' || (type === undefined && !language)) return true;
+  if (type === undefined) return RUNS.has(`text/${language!.toLowerCase()}`) && language!.toLowerCase() !== 'module';
+  const written = type.toLowerCase();
+  if (written === 'module') return true;
+  const essence = written.replace(/^[\t\n\f\r ]+|[\t\n\f\r ]+$/g, '');
+  return essence !== 'module' && RUNS.has(essence);
+}
+
+/** The text of a script or a style of SVG as the browser reads it, where this can be told without reading references and elements: with no `<` and no `&` outside one CDATA section that holds it all. */
+function foreignText(body: string): [number, number] | undefined {
+  const wrapped = /^\s*<!\[CDATA\[/.exec(body);
+  if (wrapped !== null) {
+    const end = body.indexOf(']]>', wrapped[0].length);
+    return end >= 0 && body.slice(end + 3).trim() === '' ? [wrapped[0].length, end] : undefined;
+  }
+  return /[<&]/.test(body) ? undefined : [0, body.length];
+}
+
+const STYLE_REFERENCE = /&(?:#[xX]([0-9a-fA-F]+);?|#([0-9]+);?|(amp|lt|gt|quot|nbsp|AMP|LT|GT|QUOT)(?:;|(?![=0-9A-Za-z]))|(apos);|([0-9A-Za-z]+;))/y;
+const NAMED: Readonly<Record<string, string>> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: '\u00a0', AMP: '&', LT: '<', GT: '>', QUOT: '"' };
+
+/**
+ * The value of a `style` attribute with its references read, as long as it was written and with every line end in place. What a reference takes more than its character is made up with spaces: before a quote that opens a string and after one that closes it, so the text of the string starts where it was written, and at the end of its line for any other.
+ *
+ * A comment or braces of a template between the values read as spaces. In a string or in parentheses they may be a part of an address, so there they leave no text.
+ *
+ * undefined: the value cannot stand in a rule of its own. It holds a named reference Runes does not read, or other braces, an `@` outside `url(…)`, or a string, a comment, a parenthesis or a bracket that does not end inside it, which a browser would end at the attribute and a stylesheet would not.
+ */
+function styleText(content: string, { start, end, parts }: StyleValue): string | undefined {
+  const value = content.slice(start, end);
+  let out = '';
+  let owed = 0;
+  let quote = '';
+  let comment = false;
+  // What closes the parentheses and brackets open here.
+  const closers: string[] = [];
+  let address = false;
+  let part = 0;
+  // The last characters given, kept apart because asking `out` for its end copies all of it.
+  let tail = '';
+  const reference = new RegExp(STYLE_REFERENCE);
+  for (let i = 0; i < value.length; ) {
+    if (part < parts.length && parts[part]![0] <= start + i) {
+      const after = parts[part++]![1] - start;
+      if (quote !== '' || comment || closers.length > 0 || after > value.length) return undefined;
+      out += ' '.repeat(owed) + blank(value.slice(i, after));
+      owed = 0;
+      i = after;
+      tail = '';
+      continue;
+    }
+    let char = value[i]!;
+    let length = 1;
+    if (char === '&') {
+      reference.lastIndex = i;
+      const m = reference.exec(value);
+      if (m !== null) {
+        if (m[5] !== undefined) return undefined;
+        const code = m[1] ?? m[2] ? Number.parseInt(m[1] ?? m[2]!, m[1] !== undefined ? 16 : 10) : -1;
+        char = code < 0 ? NAMED[m[3] ?? m[4]!]! : code === 0 || code > 0x10ffff || (code >= 0xd800 && code <= 0xdfff) ? '\ufffd' : String.fromCodePoint(code);
+        // A line end written as a reference would move every line below it.
+        if (char === '\n' || char === '\r') char = ' ';
+        length = m[0].length;
+      }
+    }
+    const spare = length - char.length;
+    const newline = char === '\n' || char === '\r' || char === '\f';
+    let before = 0;
+    let after = 0;
+    let opened = false;
+    if (newline) {
+      if (quote !== '' && value[i - 1] !== '\\') return undefined;
+      out += ' '.repeat(owed);
+      owed = 0;
+    }
+    if (comment) {
+      if (char === '/' && tail.endsWith('*')) comment = false;
+      owed += spare;
+    } else if (quote !== '') {
+      if (char === quote) {
+        quote = '';
+        after = spare;
+      } else owed += spare;
+      if (char === '\\') {
+        const escaped = value[i + length];
+        if (escaped === undefined) return undefined;
+        char += escaped;
+        length += 1;
+      }
+    } else if (char === '"' || char === "'") {
+      quote = char;
+      before = spare;
+    } else {
+      owed += spare;
+      if (char === '*' && tail.endsWith('/')) {
+        // Between the parentheses of `url(…)` it is a part of the address.
+        if (address) return undefined;
+        comment = true;
+        // The `/` of `/*/` does not close it.
+        opened = true;
+      } else if (char === '(' || (char === '[' && !address)) {
+        address = char === '(' && tail.toLowerCase() === 'url';
+        closers.push(char === '(' ? ')' : ']');
+      } else if (char === ')' || (char === ']' && !address)) {
+        if (closers.pop() !== char) return undefined;
+        address = false;
+      } else if ((char === '/' && !address && tail.endsWith('*')) || char === '{' || char === '}' || (char === '@' && !address) || char === '\\') return undefined;
+    }
+    out += ' '.repeat(before) + char + ' '.repeat(after);
+    tail = opened ? '' : (tail + char).slice(-3);
+    i += length;
+  }
+  return quote === '' && !comment && closers.length === 0 ? out + ' '.repeat(owed) : undefined;
+}
+
+const LOADS_IN_STYLE = /(?:url|src|image-set)\(/i;
+
+/** All `style` attributes of a page in one view, each value in a rule of its own at its own place; undefined when none of them loads anything. */
+function styleAttributesView(content: string, styles: readonly StyleValue[], blanked: string): string | undefined {
+  const parts: string[] = [];
+  let done = 0;
+  let loads = false;
+  /** Writes `text` over the blank at `at`. */
+  const put = (at: number, text: string, length = text.length): void => {
+    parts.push(blanked.slice(done, at), text);
+    done = at + length;
+  };
+  const lineEnd = (at: number): boolean => content[at] === '\n' || content[at] === '\r';
+  for (const style of styles) {
+    const { start, end } = style;
+    const text = styleText(content, style);
+    if (text === undefined) continue;
+    loads ||= LOADS_IN_STYLE.test(text);
+    // The tag before a value always holds `style=`, so two places that end no line stand there.
+    let second = start - 1;
+    while (lineEnd(second)) second--;
+    let first = second - 1;
+    while (lineEnd(first)) first--;
+    put(first, 'a');
+    put(second, '{');
+    put(start, text);
+    // The `>` of the tag stands after every value, so there is a place for the closing brace.
+    let close = end;
+    while (lineEnd(close)) close++;
+    put(close, '}');
+  }
+  return loads ? parts.join('') + blanked.slice(done) : undefined;
+}
+
+/** One view for each script a page runs from its own text and each of its styles, in order, and one for its `style` attributes. */
+function pageViews(filePath: string, content: string): EmbeddedView[] {
+  const { elements, styles } = readPage(content);
+  const views: EmbeddedView[] = [];
+  let blanked: string | undefined;
+  for (const element of elements) {
+    if (element.mixed) continue;
+    let language: 'javascript' | 'css';
+    if (element.name === 'script') {
+      // A script the page ends in never runs.
+      if (element.inert || !element.closed || !runsInline(element)) continue;
+      language = 'javascript';
+    } else if (element.name === 'style') {
+      const type = element.attributes.get('type');
+      if (element.namespace === 'math' || !['', 'text/css'].includes(type?.toLowerCase() ?? '')) continue;
+      language = 'css';
+    } else continue;
+    let { contentStart, contentEnd } = element;
+    if (element.namespace !== 'html') {
+      const text = foreignText(content.slice(contentStart, contentEnd));
+      if (text === undefined) continue;
+      [contentStart, contentEnd] = [contentStart + text[0], contentStart + text[1]];
+    }
+    const body = content.slice(contentStart, contentEnd);
+    if (body.trim() === '') continue;
+    blanked ??= blank(content);
+    views.push({ language, parsePath: `${filePath}.${language === 'css' ? 'css' : 'js'}`, content: written(blanked, contentStart, body) });
+  }
+  if (styles.length > 0) {
+    const view = styleAttributesView(content, styles, (blanked ??= blank(content)));
+    if (view !== undefined) views.push({ language: 'css', parsePath: `${filePath}.css`, content: view });
+  }
+  return views;
+}
+
+/** The views of the pieces of a component or a page that Runes can read. Of a component: the script view `sfcScriptView` gives, when there is one, then one for each `<style>` element in order. Of a page: see `pageViews`. Empty for any other file. */
 export function embeddedViews(filePath: string, content: string): EmbeddedView[] {
   const extension = path.posix.extname(filePath).toLowerCase();
+  if (PAGE_EXTENSIONS.has(extension)) return pageViews(filePath, content);
   if (!SFC_EXTENSIONS.has(extension)) return [];
   const script = sfcScriptView(filePath, content);
   return [...(script === null ? [] : [script]), ...styleViews(filePath, content, extension === '.svelte')];

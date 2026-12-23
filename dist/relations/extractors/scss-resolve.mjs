@@ -234,17 +234,18 @@ function search(written, load, aliases) {
         if (rooted !== undefined)
             return uses(load, 'vite') ? UNFOLLOWED : rooted;
     }
-    if (aliases && settings.bundler !== undefined && alias !== undefined) {
-        if (alias.kind === 'path')
-            return handed(load, alias.path, folderOnly, throughAlias(settings.alias(written) === undefined ? name : written, load));
-        if (alias.kind === 'request')
-            return search(alias.request, load, false);
+    // A tool that finds nothing where an alias leads goes on to the load paths, past the packages of the name.
+    const replaced = aliases && settings.bundler !== undefined && (alias?.kind === 'path' || alias?.kind === 'request');
+    if (replaced) {
+        const through = alias.kind === 'path' ? handed(load, alias.path, folderOnly, throughAlias(settings.alias(written) === undefined ? name : written, load)) : search(alias.request, load, false);
+        if (through !== undefined)
+            return through;
     }
-    const inPackage = packaged(name, load);
+    const inPackage = replaced ? undefined : packaged(name, load);
     if (inPackage !== undefined && inPackage !== 'nothing')
         return inPackage;
     const first = /^(?:[./]|~\/)/.test(name) ? undefined : splitPackageSpecifier(name)?.[0];
-    const foreign = inPackage === undefined && first !== undefined && declared(first, load);
+    const foreign = !replaced && inPackage === undefined && first !== undefined && declared(first, load);
     const loaded = tilde ? undefined : onLoadPaths(written, load);
     // Vite and webpack take a dependency that has the file before any load path, and what it holds is not seen.
     if (loaded !== undefined)
