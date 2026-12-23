@@ -112,7 +112,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
         if (path.module === undefined && isBound(head.name, head.node, 'type'))
             return;
         // `[A].B` is `Swift.Array.B`: the file writes the type of the library with no name. `Self` alone gives nothing.
-        chain(form, path.names, path.module, place, base?.type !== 'type_identifier' ? 2 : head.name === 'Self' ? 1 : 0, kind);
+        chain(form, path.names, path.module, place, head.node.id === path.names[1]?.node.id ? 2 : head.name === 'Self' ? 1 : 0, kind);
     };
     /** A dotted name that begins an expression, read from its last member down. */
     const expression = (node, place, called) => {

@@ -48,6 +48,7 @@ test('each further name of a dotted one is a use of its own, a module selector s
     '1 type Outer', '1 type Outer.Inner', '1 type Outer.Inner.Deep', '2 type M::A', '2 type M::A.B', '3 type X', '3 type X.Z', '3 type Y',
   ]);
   assert.deepEqual(await uses('let c: [Order].Row\n'), ['1 type Swift.Array.Row', '1 type Order']);
+  assert.deepEqual(await uses('let c: (Outer).Inner\nlet d: (Outer)\nlet e: Order?.Row\n'), ['1 type Outer', '1 type Outer.Inner', '2 type Outer', '3 type Swift.Optional.Row', '3 type Order']);
 });
 
 test('a capitalised name that begins an expression', async () => {
