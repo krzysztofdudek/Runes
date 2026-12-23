@@ -24,7 +24,8 @@ function addressStrings(call, name) {
 }
 /** Whether the address names a file at all. Empty, a query or a fragment alone and `data:` do not. */
 const namesAFile = (specifier) => specifier !== '' && !/^(?:[?#]|data:)/i.test(specifier);
-/** A custom property is read where `var()` stands by a browser and where it is set by a bundler, so a relative address in it names no one file. */
+/** A custom property is read where `var()` stands by a browser and where it is set by a bundler, so a relative address in it names no one file. The `initial-value` that `@property` gives one is the same: Chrome counts it from the page. */
+const isCustom = (declaration) => /^(?:--|initial-value$)/i.test(declaration.firstNamedChild?.text ?? '');
 const relative = (specifier) => !/^(?:[a-z][a-z0-9+.-]*:|[/~])/i.test(specifier);
 /** The addresses in values. */
 export function cssUrlUses(file) {
@@ -42,7 +43,7 @@ export function cssUrlUses(file) {
     for (const declaration of declarations) {
         if (dropped(declaration))
             continue;
-        const custom = declaration.firstNamedChild?.text.startsWith('--') === true;
+        const custom = isCustom(declaration);
         for (const node of declaration.descendantsOfType(['url', 'call_expression'])) {
             if (seen.has(node.id))
                 continue;

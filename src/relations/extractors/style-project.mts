@@ -1,8 +1,8 @@
 import path from 'node:path';
 import { joinRel, type FileSource } from '../file-view.mjs';
-import type { DiagnosticSink } from '../diagnostics.mjs';
-import { BUNDLER_CONFIG_FILES, makeAliasTable, readBundlerAliases, viteMovesRoot, type AliasAnswer, type AliasEntry, type AliasTable } from './bundler-alias.mjs';
-import { joinUnder, matchPattern, type TsResolveDeps } from './typescript-resolve.mjs';
+import { reportUnreadable, type DiagnosticSink } from '../diagnostics.mjs';
+import { BUNDLER_CONFIG_FILES, makeAliasTable, readBundlerAliases, readViteLoadPaths, viteMovesRoot, type AliasAnswer, type AliasEntry, type AliasTable } from './bundler-alias.mjs';
+import { joinUnder, matchPattern, parseJsoncAt, type TsResolveDeps } from './typescript-resolve.mjs';
 
 export type StyleTool = 'vite' | 'webpack';
 
@@ -65,7 +65,83 @@ function nearest<T>(of: (dir: string) => T | undefined): (fromFile: string) => T
   };
 }
 
-export function makeStyleProject(files: FileSource, packages: TsResolveDeps, _report?: DiagnosticSink): StyleProject {
+/** What one folder says about where Sass searches. */
+interface LoadPathSources {
+  vite: Array<string[] | 'unknown'>;
+  /** The projects of an `angular.json`, each with its `root` and its `includePaths`; `'unknown'` when the file does not parse. */
+  angular: Array<{ root: string; paths?: string[] | 'unknown' }> | 'unknown';
+  rails?: string;
+}
+
+const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
+const member = (value: unknown, ...keys: string[]): unknown => keys.reduce((at, key) => (isRecord(at) ? at[key] : undefined), value);
+
+function angularProjects(text: string | undefined, dir: string, file: string, report: DiagnosticSink | undefined): LoadPathSources['angular'] {
+  const { value, failure } = text === undefined ? { value: undefined, failure: {} } : parseJsoncAt(text, report !== undefined);
+  if (value === undefined) {
+    if (report !== undefined) reportUnreadable(report, file, failure ?? {}, 'its includePaths are not read');
+    return 'unknown';
+  }
+  const projects = member(value, 'projects');
+  return (isRecord(projects) ? Object.values(projects) : []).flatMap((project) => {
+    const root = joinUnder(dir, typeof member(project, 'root') === 'string' ? (member(project, 'root') as string) : '');
+    if (root === undefined) return [];
+    const build = member(project, 'architect', 'build') ?? member(project, 'targets', 'build');
+    const written = member(build, 'options', 'stylePreprocessorOptions', 'includePaths');
+    if (written === undefined) return [{ root }];
+    const paths = Array.isArray(written) ? written.map((entry) => (typeof entry === 'string' && !entry.startsWith('/') ? joinUnder(dir, entry) : undefined)) : [undefined];
+    return [{ root, paths: paths.every((entry): entry is string => entry !== undefined) ? paths.map((entry) => entry.replace(/\/$/, '')) : ('unknown' as const) }];
+  });
+}
+
+/** The lists of `includePaths` that govern a sheet: those of the project whose `root` holds it, the longest `root` when several do. */
+function angularLists(projects: LoadPathSources['angular'], fromFile: string): Array<string[] | 'unknown'> {
+  if (projects === 'unknown') return ['unknown'];
+  const holding = projects.filter(({ root }) => root === '' || fromFile.startsWith(`${root.replace(/\/$/, '')}/`));
+  const longest = Math.max(0, ...holding.map(({ root }) => root.replace(/\/$/, '').length));
+  return holding.flatMap(({ root, paths }) => (root.replace(/\/$/, '').length === longest && paths !== undefined ? [paths] : []));
+}
+
+export function makeStyleProject(files: FileSource, packages: TsResolveDeps, report?: DiagnosticSink): StyleProject {
+  // A Vite configuration says both what the aliases are and where Sass searches.
+  const configurations = new Map<string, string | undefined>();
+  const configurationText = (file: string): string | undefined => {
+    if (!configurations.has(file)) configurations.set(file, files.read(file));
+    return configurations.get(file);
+  };
+  const sources = new Map<string, LoadPathSources>();
+  const sourcesAt = (dir: string): LoadPathSources => {
+    let found = sources.get(dir);
+    if (found !== undefined) return found;
+    const vite = TOOL_FILES.flatMap(([name, kind]) => {
+      const file = joinRel(dir, name);
+      return kind === 'vite' && files.isFile(file) ? readViteLoadPaths(configurationText(file) ?? '', dir) : [];
+    });
+    const workspace = joinRel(dir, 'angular.json');
+    const stylesheets = joinRel(dir, 'app/assets/stylesheets');
+    found = {
+      vite,
+      angular: files.isFile(workspace) ? angularProjects(files.read(workspace), dir, workspace, report) : [],
+      ...(files.isFile(joinRel(dir, 'Gemfile')) && files.isDirectory(stylesheets) ? { rails: stylesheets } : {}),
+    };
+    sources.set(dir, found);
+    return found;
+  };
+  const loadPathsByFolder = new Map<string, StyleSettings['loadPaths']>();
+  const loadPathsFor = (fromFile: string): StyleSettings['loadPaths'] => {
+    const folder = path.posix.dirname(fromFile);
+    let lists = loadPathsByFolder.get(folder);
+    if (lists !== undefined) return lists;
+    for (let dir = folder; ; dir = path.posix.dirname(dir)) {
+      if (dir === '.') dir = '';
+      const { vite, angular, rails } = sourcesAt(dir);
+      lists = [...vite, ...angularLists(angular, fromFile), ...(rails === undefined ? [] : [[rails]])];
+      if (lists.length > 0 || dir === '') break;
+    }
+    loadPathsByFolder.set(folder, lists);
+    return lists;
+  };
+
   const toolsFor = nearest<Tools>((dir) => {
     const lists = new Map<StyleTool, Array<AliasEntry[] | 'unknown'>>();
     let movesRoot = false;
@@ -75,7 +151,7 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, _re
       const tool = kind as StyleTool;
       const own = lists.get(tool) ?? [];
       lists.set(tool, own);
-      const text = files.read(file);
+      const text = configurationText(file);
       const read = text === undefined ? 'unknown' : readBundlerAliases(text, kind, dir);
       if (read === 'unknown') own.push('unknown');
       else own.push(...read);
@@ -122,7 +198,10 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, _re
       return {
         bundler: tools?.bundler,
         alias: (specifier, tool) => (tools === undefined ? tsPaths(specifier, fromFile) : ((tool && tools.byTool.get(tool)) ?? tools.table).lookup(specifier)),
-        loadPaths: [],
+        // Asked by Sass alone: a `.css` address pays nothing for it.
+        get loadPaths() {
+          return loadPathsFor(fromFile);
+        },
         postcssPaths: postcssFor(fromFile) === true,
       };
     },

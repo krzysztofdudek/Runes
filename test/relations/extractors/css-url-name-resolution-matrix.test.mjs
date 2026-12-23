@@ -29,6 +29,7 @@ describe('CSS name resolution: images and fonts', () => {
   it('css-url-nested-rule-edge', () => runCase('css-url-nested-rule-edge'));
   it('css-url-overridden-declaration-edge', () => runCase('css-url-overridden-declaration-edge'));
   it('css-url-parcel-pipeline-silence', () => runCase('css-url-parcel-pipeline-silence'));
+  it('css-url-property-initial-value-silence', () => runCase('css-url-property-initial-value-silence'));
   it('css-url-query-iefix-edge', () => runCase('css-url-query-iefix-edge'));
   it('css-url-query-only-silence', () => runCase('css-url-query-only-silence'));
   it('css-url-quoted-with-space-edge', () => runCase('css-url-quoted-with-space-edge'));

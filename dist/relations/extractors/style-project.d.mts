@@ -1,5 +1,5 @@
 import { type FileSource } from '../file-view.mjs';
-import type { DiagnosticSink } from '../diagnostics.mjs';
+import { type DiagnosticSink } from '../diagnostics.mjs';
 import { type AliasAnswer } from './bundler-alias.mjs';
 import { type TsResolveDeps } from './typescript-resolve.mjs';
 export type StyleTool = 'vite' | 'webpack';
@@ -28,4 +28,4 @@ export interface StyleProject {
         callForm: string;
     }): boolean;
 }
-export declare function makeStyleProject(files: FileSource, packages: TsResolveDeps, _report?: DiagnosticSink): StyleProject;
+export declare function makeStyleProject(files: FileSource, packages: TsResolveDeps, report?: DiagnosticSink): StyleProject;
