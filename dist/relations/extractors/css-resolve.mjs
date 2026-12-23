@@ -67,7 +67,7 @@ export function fileLookup(files) {
     };
 }
 /** One answer from every reading that finds something: the file they agree on, or all their files. A reading that leaves the repository, or finds a file Runes cannot see, may lead anywhere. */
-function agreed(readings) {
+export function agreed(readings) {
     const found = readings.filter((reading) => reading !== undefined);
     if (found.length > 0 && found.every((reading) => 'miss' in reading && reading.miss === 'outside'))
         return OUTSIDE;
@@ -94,40 +94,64 @@ function under(base, rest, bundlers, { lookup }) {
     const place = joinUnder(base, rest)?.replace(/\/$/, '');
     return place === undefined ? undefined : lookup.at(place, endsAsFolder(rest), bundlers);
 }
+/** Whether the address stands in an `@import` or in `@reference`. */
+const isImport = ({ use }) => use.callForm === 'style-import' || use.callForm === 'style-import-css';
 /** Whether the address stands in `composes`, `@value` or another `from`. Vite and css-loader ask an alias for the address as written before all else there, and never `public/`. */
 const isComposed = ({ use }) => use.callForm === 'style-from';
 const folderOf = ({ use }) => path.posix.dirname(use.fromFile).replace(/^\.$/, '');
+/** What stands beside the sheet. Where the address may count from another sheet, a file here says that one may stand there too. */
+function beside(name, bundlers, asked) {
+    const found = under(folderOf(asked), name, bundlers, asked);
+    return found === undefined || asked.own ? found : UNFOLLOWED;
+}
 /** What a package of the repository gives. `outside`: the repository holds no package of that name. */
 function packaged(specifier, { use, deps, lookup }) {
     const found = resolveStylePackage(specifier, use.fromFile, lookup.package, deps.files, deps.packages);
     return found === undefined ? OUTSIDE : answerOf(found);
 }
-/** What an alias makes of an address. `taken`: one takes it, whether or not a file is there. One that cannot be read says nothing, and stops nothing. */
-function aliased(name, asked) {
-    const alias = asked.settings.alias(name);
+/** What an alias makes of an address; with `tool`, one of that tool's own. `taken`: one takes it, whether or not a file is there. One that cannot be read says nothing, and stops nothing. */
+function aliased(name, asked, tool) {
+    const alias = asked.settings.alias(name, tool);
     if (alias === undefined || alias.kind === 'unknown')
         return { taken: false, answer: undefined };
     if (alias.kind === 'path')
         return { taken: true, answer: asked.lookup.at(alias.path, endsAsFolder(name), asked.settings.bundler !== undefined) };
     // Another request is read as if it had been written: beside the sheet, then among the packages.
-    return { taken: true, answer: under(folderOf(asked), alias.request, true, asked) ?? packaged(alias.request, asked) };
+    return { taken: true, answer: beside(alias.request, true, asked) ?? packaged(alias.request, asked) };
 }
 /** A relative or a bare address: beside the sheet, then an alias, then a package. */
 function besideOrNamed(name, asked) {
     const { use, deps, settings, lookup } = asked;
+    const bare = !/^\.{1,2}(?:\/|$)/.test(name);
+    if (!bare && !asked.own)
+        return UNFOLLOWED;
     const joined = path.posix.join(folderOf(asked), name);
     if (joined === '..' || joined.startsWith('../'))
         return OUTSIDE;
-    const bare = !/^\.{1,2}(?:\/|$)/.test(name);
     const first = bare ? splitPackageSpecifier(name)?.[0] : undefined;
     // Tailwind takes an `@import` of a bare name from the packages, and `tailwindcss` is always one.
-    const mayBePackage = use.callForm === 'style-import' ? first : undefined;
+    const mayBePackage = isImport(asked) ? first : undefined;
     const alias = bare || settings.bundler !== undefined ? aliased(name, asked) : { taken: false, answer: undefined };
-    const beside = mayBePackage === 'tailwindcss' ? undefined : under(folderOf(asked), name, false, asked);
-    if (beside !== undefined) {
-        if (!('file' in beside))
-            return beside;
-        const readings = [beside, alias.answer];
+    const here = mayBePackage === 'tailwindcss' ? undefined : beside(name, false, asked);
+    if (here !== undefined) {
+        if (!('file' in here))
+            return here;
+        // Every tool asks an alias for the address as written before the folder of the sheet, webpack for a bare `@import` alone after it. An alias that leads to no file ends the search of a tool, but css-loader reads a bare name after `from` in the folder too.
+        const readings = [
+            byTool(asked, {
+                vite: () => {
+                    const own = aliased(name, asked, 'vite');
+                    return own.taken ? own.answer : here;
+                },
+                webpack: () => {
+                    const own = aliased(name, asked, 'webpack');
+                    if (!own.taken || (bare && isImport(asked)))
+                        return here;
+                    return own.answer ?? (bare && isComposed(asked) ? here : undefined);
+                },
+                neither: () => agreed([here, alias.answer]),
+            }),
+        ];
         if (mayBePackage !== undefined) {
             const found = packaged(name, asked);
             if (!isOutside(found))
@@ -148,10 +172,11 @@ function besideOrNamed(name, asked) {
     return isOutside(found) ? named(name, [name], asked) : found;
 }
 /** Why a bare name that nothing in the repository holds is not followed. `asWritten`: the spellings an alias that cannot be read may take. */
-function named(name, asWritten, { use, deps, settings, lookup }) {
+function named(name, asWritten, { use, deps, settings, lookup, own }) {
     if (settings.postcssPaths || asWritten.some((spelling) => settings.alias(spelling) !== undefined))
         return UNFOLLOWED;
-    if (lookup.bareIsPackage)
+    // Beside the sheet that loads this one there may be such a file.
+    if (lookup.bareIsPackage && own)
         return !name.includes('/') && name.endsWith('.css') ? UNFOLLOWED : OUTSIDE;
     const first = splitPackageSpecifier(name)?.[0];
     return first !== undefined && deps.packages.declaresDependency?.(first, use.fromFile) === true ? OUTSIDE : UNFOLLOWED;
@@ -171,25 +196,32 @@ function fromRoot(name, asked) {
     if (settings.bundler?.movesRoot === true)
         return UNFOLLOWED;
     const own = atRoot(name.slice(1), asked);
-    const alias = aliased(name, asked);
     const base = settings.bundler?.dir ?? deps.packages.nearestPackage(use.fromFile)?.dir;
     const place = isComposed(asked) || base === undefined ? undefined : joinUnder(joinRel(base, 'public'), name.slice(1));
     const served = place !== undefined && deps.files.isFile(place) ? { file: place } : undefined;
     return byTool(asked, {
-        vite: () => served ?? (alias.taken ? alias.answer : own),
-        webpack: () => (use.callForm === 'style-import' ? (own ?? alias.answer) : (alias.answer ?? own)),
+        vite: () => {
+            const taken = aliased(name, asked, 'vite');
+            return served ?? (taken.taken ? taken.answer : own);
+        },
+        webpack: () => {
+            const { answer } = aliased(name, asked, 'webpack');
+            return isImport(asked) ? (own ?? answer) : (answer ?? own);
+        },
         // Whether the project is Vite's, which alone serves `public/`, nobody says.
-        neither: () => (served !== undefined && own === undefined ? UNFOLLOWED : agreed([own, served, alias.answer])),
+        neither: () => (served !== undefined && own === undefined ? UNFOLLOWED : agreed([own, served, aliased(name, asked).answer])),
     });
 }
 /** `~/a`: webpack and Parcel read it as `/a`. To Vite it means what an alias makes of it, and nothing without one. */
 function fromHome(name, asked) {
     const own = atRoot(name.slice(2), asked);
-    const alias = aliased(name, asked).answer;
     return byTool(asked, {
-        vite: () => alias,
-        webpack: () => (isComposed(asked) ? alias : undefined) ?? own ?? aliased(name.slice(1), asked).answer ?? alias,
-        neither: () => agreed([own, alias]),
+        vite: () => aliased(name, asked, 'vite').answer,
+        webpack: () => {
+            const { answer } = aliased(name, asked, 'webpack');
+            return (isComposed(asked) ? answer : undefined) ?? own ?? aliased(name.slice(1), asked, 'webpack').answer ?? answer;
+        },
+        neither: () => agreed([own, aliased(name, asked).answer]),
     });
 }
 /** `~a`: webpack takes the `~` off and asks an alias, the folder of the sheet and the packages, then an alias for the address as written. To Vite it means what an alias makes of it. */
@@ -197,16 +229,21 @@ function tilde(name, asked) {
     const rest = name.slice(1);
     const written = aliased(name, asked);
     const stripped = aliased(rest, asked);
-    const own = () => under(folderOf(asked), rest, true, asked) ?? packaged(rest, asked);
+    const own = () => beside(rest, true, asked) ?? packaged(rest, asked);
     const webpack = () => {
-        if (isComposed(asked) && written.answer !== undefined)
-            return written.answer;
-        const found = stripped.taken ? stripped.answer : own();
-        return found === undefined || isOutside(found) ? (written.answer ?? found) : found;
+        const whole = aliased(name, asked, 'webpack').answer;
+        if (isComposed(asked) && whole !== undefined)
+            return whole;
+        const bare = aliased(rest, asked, 'webpack');
+        const found = bare.taken ? bare.answer : own();
+        return found === undefined || isOutside(found) ? (whole ?? found) : found;
     };
     const answer = byTool(asked, {
         // Without an alias for it, a project of Vite's that writes `~` has another tool that reads it.
-        vite: () => (written.taken ? written.answer : webpack()),
+        vite: () => {
+            const taken = aliased(name, asked, 'vite');
+            return taken.taken ? taken.answer : webpack();
+        },
         webpack,
         neither: () => {
             const found = own();
@@ -221,6 +258,8 @@ function importsMap(name, asked) {
     const alias = aliased(name, asked);
     if (alias.taken)
         return alias.answer;
+    if (!asked.own)
+        return UNFOLLOWED;
     const pkg = asked.deps.packages.nearestPackage(asked.use.fromFile);
     const match = pkg === undefined ? undefined : matchSubpathKey(pkg.manifest.imports, name);
     if (pkg === undefined || match === undefined)
@@ -246,14 +285,16 @@ export function resolveCssAddress(use, deps, lookup) {
     // A `#` at the start is part of the name, and any later one ends it.
     const hash = address.startsWith('#') ? '#' : '';
     const read = fileName(npm ? address.slice(scheme[0].length) : address.slice(hash.length));
-    if (read === undefined || read === '' || read.includes('*') || !deps.project.readFromOwnFolder(use))
+    if (read === undefined || read === '' || read.includes('*'))
         return UNFOLLOWED;
     const name = hash + read;
-    const asked = { use, deps, settings: deps.project.settingsFor(use.fromFile), lookup };
+    // No tool moves an address with `~` back to a partial.
+    const own = deps.project.readFromOwnFolder(name.startsWith('~') ? { ...use, callForm: 'url-string' } : use);
+    const asked = { use, deps, settings: deps.project.settingsFor(use.fromFile), lookup, own };
     const search = npm ? packaged : hash !== '' ? importsMap : name.startsWith('~/') ? fromHome : name.startsWith('~') ? tilde : name.startsWith('/') ? fromRoot : besideOrNamed;
     return search(name, asked) ?? UNFOLLOWED;
 }
-/** The file a stylesheet address names (`style-import`, `style-from`). */
+/** The file a stylesheet address names (`style-import`, `style-import-css`, `style-from`). */
 export function resolveCssPath(use, deps) {
     return resolveCssAddress(use, deps, stylesheetLookup(deps.files, deps.packages));
 }

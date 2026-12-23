@@ -8,7 +8,7 @@ import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { checkRuntimePins, formatRuntimePinReport } from '@chrisdudek/runes/testkit';
-import { loadGrammarManifest } from '@chrisdudek/runes/grammars';
+import { LANGUAGES, loadGrammarManifest } from '@chrisdudek/runes/grammars';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 
@@ -95,4 +95,23 @@ test('an npm grammar package that is not installed is not reported where the pac
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('languages takes every id of the language table, and zsh stands for the pin of its grammar file', () => {
+  const dir = fakeConsumer({ 'web-tree-sitter': '0.27.2' }, readFileSync(realWasm));
+  const options = { resolveFrom: dir, shippedDir: path.join(dir, 'none-shipped') };
+  const wanted = [{ package: '@willbooster/tree-sitter-bash', role: 'bash', expected: '2.1.9' }];
+  try {
+    for (const languages of [['zsh'], ['bash', 'zsh']]) assert.deepEqual(checkRuntimePins({ ...options, languages }), wanted, languages.join());
+    const table = checkRuntimePins({ ...options, languages: Object.keys(LANGUAGES) });
+    assert.deepEqual(table.filter((p) => p.role === 'bash'), wanted);
+    assert.throws(() => checkRuntimePins({ ...options, languages: ['zsh', 'cobol'] }), /pins no grammar for: cobol$/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('Runes itself runs the pinned grammar package of bash', () => {
+  const problems = checkRuntimePins({ resolveFrom: root, languages: ['bash', 'zsh'], shippedDir: path.join(root, 'none-shipped') });
+  assert.deepEqual(problems, [], formatRuntimePinReport(problems));
 });

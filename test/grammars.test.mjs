@@ -48,12 +48,25 @@ describe('the shipped manifest', () => {
     assert.deepEqual(manifest.grammars.map((g) => g.language), [...shared, ...more]);
   });
 
-  test('every language of the table has a pinned grammar under the same file name', () => {
+  test('every language of the table has a pinned grammar for the file it names, and a pin of its own name names the same file', () => {
+    const byFile = new Map(manifest.grammars.map((g) => [g.wasmFile, g]));
     for (const def of Object.values(LANGUAGES)) {
-      const pin = byLanguage.get(def.id);
-      assert.ok(pin, `no pin for ${def.id}`);
-      assert.equal(pin.wasmFile, def.wasmFile, def.id);
+      assert.ok(byFile.get(def.wasmFile), `no pin for the grammar file of ${def.id}`);
+      if (byLanguage.has(def.id)) assert.equal(byLanguage.get(def.id).wasmFile, def.wasmFile, def.id);
     }
+  });
+
+  test('bash is the npm package of WillBooster as it stands, and its note says how to rebuild it', () => {
+    const bash = byLanguage.get('bash');
+    assert.equal(bash.wasmFile, 'tree-sitter-bash.wasm');
+    assert.equal(bash.repo, 'https://github.com/WillBooster/tree-sitter-bash');
+    assert.equal(bash.commit, 'd60ac397733811881a47e96fb72485268126ceff');
+    assert.equal(bash.version, '2.1.9');
+    assert.equal(bash.cli, '0.27.0');
+    assert.equal(bash.abi, 15);
+    assert.deepEqual(bash.source, { kind: 'npm', package: '@willbooster/tree-sitter-bash', version: '2.1.9', wasmPath: 'tree-sitter-bash.wasm', nodeTypesPath: 'src/node-types.json' });
+    assert.deepEqual(bash.sha256, { wasm: 'edf297ee7ed7479ada6946294cf0ed63c60ff808eb3b79372e579d45a50ea0ce', nodeTypes: '2c59170bf7be8e51312e825b7c6a93a7916e659e7989faf6de8106e59662a6d8' });
+    assert.match(bash.note, /runtime of their own[\s\S]*last[\s\S]*0\.27\.2[\s\S]*1 105 366[\s\S]*4af34425/);
   });
 
   test('PHP is the php grammar (PHP with the HTML around it), not php_only', () => {
@@ -545,6 +558,31 @@ describe('buildGrammars and verifyGrammarFiles', () => {
     await assert.rejects(buildGrammars({ outDir: tmp(), only: ['cobol'], resolveFrom: root, offline: true }), /pins no grammar for: cobol/);
   });
 
+  test('verifyGrammarFiles refuses an id the manifest does not pin, so a misspelt one never reads as a directory without a fault', () => {
+    for (const only of [['bahs'], ['bash', 'bahs'], ['toString']]) assert.throws(() => verifyGrammarFiles(path.join(root, '.grammars'), { only }), new RegExp(`pins no grammar for: ${only.at(-1)}$`));
+    assert.deepEqual(verifyGrammarFiles(path.join(root, '.grammars'), { only: [] }), []);
+  });
+
+  test('only takes every id of the language table, and zsh stands for the pin of its grammar file, built and reported once', async () => {
+    const out = tmp();
+    const build = (dir, only) => buildGrammars({ outDir: path.join(out, dir), only, resolveFrom: root, offline: true, cacheDir: path.join(out, 'cache'), shippedDir: path.join(root, '.grammars') });
+    try {
+      assert.deepEqual((await build('a', ['zsh'])).map((b) => b.language), ['bash']);
+      assert.deepEqual((await build('b', ['bash', 'zsh'])).map((b) => b.language), ['bash']);
+      const table = await build('c', Object.keys(LANGUAGES));
+      assert.deepEqual(table.map((b) => b.wasmFile).sort(), [...new Set(Object.values(LANGUAGES).map((d) => d.wasmFile))].sort());
+      assert.deepEqual(verifyGrammarFiles(path.join(out, 'c'), { only: Object.keys(LANGUAGES) }), []);
+      mkdirSync(path.join(out, 'empty'));
+      for (const only of [['zsh'], ['bash', 'zsh']]) {
+        assert.deepEqual(verifyGrammarFiles(path.join(out, 'empty'), { only }).map((p) => [p.language, p.file]), [['bash', 'tree-sitter-bash.wasm'], ['bash', 'tree-sitter-bash.node-types.json']], only.join());
+      }
+      await assert.rejects(build('d', ['zsh', 'cobol']), /pins no grammar for: cobol$/);
+      await assert.rejects(build('e', ['toString']), /pins no grammar for: toString$/);
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
   test('the grammars the tests parse with are the pinned bytes', () => {
     assert.deepEqual(verifyGrammarFiles(path.join(root, '.grammars'), { only: Object.keys(LANGUAGES) }), []);
   });
@@ -637,6 +675,37 @@ describe('the language table', () => {
     assert.deepEqual(LANGUAGES.swift.commentTypes, ['line_comment', 'block_comment']);
     assert.deepEqual(LANGUAGES.swift.commentDelimiters, ['//', '/*']);
     assert.equal(LANGUAGES.swift.externalScanner, true);
+  });
+
+  const BASH_ENDINGS = ['.sh', '.bash', '.bats', '.ksh', '.command', '.ebuild', '.eclass'];
+  const ZSH_ENDINGS = ['.zsh', '.zsh-theme'];
+  const dotted = (names) => names.flatMap((name) => [name, `.${name}`]);
+  const BASH_NAMES = [...dotted(['bashrc', 'bash_profile', 'bash_login', 'bash_logout', 'bash_aliases', 'bash_functions', 'kshrc', 'xinitrc', 'xsession']), '.profile', '.envrc', 'PKGBUILD', 'APKBUILD'];
+  const ZSH_NAMES = dotted(['zshenv', 'zprofile', 'zshrc', 'zlogin', 'zlogout']);
+
+  test('every ending and whole name of a shell script has its language', () => {
+    for (const [language, endings, names] of [['bash', BASH_ENDINGS, BASH_NAMES], ['zsh', ZSH_ENDINGS, ZSH_NAMES]]) {
+      for (const ext of endings) {
+        assert.equal(languageOfPath(`app/file${ext}`), language, ext);
+        assert.equal(getLanguageForExtension(ext.toUpperCase()), language, ext);
+      }
+      for (const name of names) {
+        assert.equal(languageOfPath(`app/${name}`), language, name);
+        assert.equal(languageOfPath(name), language, name);
+      }
+      assert.deepEqual([...LANGUAGES[language].extensions].sort(), [...endings].sort());
+      assert.deepEqual([...LANGUAGES[language].fileNames].sort(), [...names].sort());
+      assert.equal(LANGUAGES[language].wasmFile, 'tree-sitter-bash.wasm');
+      assert.equal(LANGUAGES[language].externalScanner, true);
+      assert.deepEqual(LANGUAGES[language].commentTypes, ['comment']);
+      assert.deepEqual(LANGUAGES[language].commentDelimiters, ['#']);
+    }
+    assert.equal(getLanguageDisplayName('bash'), 'Bash');
+    assert.equal(getLanguageDisplayName('zsh'), 'Zsh');
+  });
+
+  test('a file whose name does not tell a shell script has no language', () => {
+    for (const name of ['a.install', 'a.fish', 'a.csh', 'gradlew', 'configure', '.env', 'deploy', 'pkgbuild', 'envrc', 'profile', 'a.sh.in']) assert.equal(languageOfPath(`app/${name}`), null, name);
   });
 
   test('no name and no ending belongs to two languages, and every ending in the table is lower case', () => {

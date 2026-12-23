@@ -1,14 +1,14 @@
 ---
-id: css-import-alias-beside-folder-silence
+id: css-import-alias-beside-folder-edge
 language: css
 category: trap
-expectation: silence
-cites: "Vite 8.4.5 and esbuild 0.28.2 ask the alias first, webpack the folder"
+expectation: edge
+cites: "Vite 8.4.5 asks the alias first"
 ---
 
 ## Rule
 
-A folder beside the sheet and an alias of the same name have two answers.
+Under Vite alone an alias goes before a folder of its name beside the sheet.
 
 ## Files
 
@@ -31,5 +31,4 @@ export default { resolve: { alias: { 'part': path.resolve(__dirname, './other') 
 
 ## Expect
 
-silence
-r/app/m.css:1 answers ambiguous other/a.css, r/app/part/a.css
+r/app/m.css:1 -> node:other

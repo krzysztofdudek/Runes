@@ -1,6 +1,6 @@
 # Swift
 
-**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.swift` and reads nothing from it.
+**(not built yet: every part of this page but [The language](#the-language).)** Runes 1.2.0 answers `null` for `.swift` and reads nothing from it.
 
 A Swift file names no other file. It names types, and in a working module one file declares each of them. Runes follows those names, in the order the compiler looks them up. Where the source does not say which file a name comes from, Runes gives no edge and says why.
 

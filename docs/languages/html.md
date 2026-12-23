@@ -1,6 +1,6 @@
 # HTML
 
-**(not built yet: most uses of a page.)** Runes parses `.html` and `.htm` and reads from them what their elements load, the table "What is a use" below, each from the folder of the page: a `<base href>` is not read yet, and an address that starts with `/` is `unfollowed`. Runes 1.2.0 answered `null` for `.html`. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
+**(not built yet: most uses of a page.)** Runes parses `.html` and `.htm` and reads from them what their elements load, the table "What is a use" below, and what templates of other tools pull in, the table of the section on templates, each from the folder of the page: a `<base href>` is not read yet, and an address that starts with `/` is `unfollowed`. Runes 1.2.0 answered `null` for `.html`. Its code readers already give an edge to a page that an `import` or a PHP `include` names.
 
 What Runes reads in an HTML file, which file each address leads to, and what a consumer does to get it. Runes gives an edge where the browser loads a file and the page itself says which one. Where only the server or another tool knows, it says that it does not know.
 
@@ -42,19 +42,31 @@ The official grammar makes up elements from the text of a `<textarea>` on 380 of
 
 | Written in the file | Answer |
 |---|---|
-| an address with a sign of another tool in it | one use, `unfollowed`. The signs: `{{`, `{%`, `<%`, `<?`, `${`, `@{`, `#{`, `~{`, `[[`, `%NAME%` with three capital letters or more (`%CE%` is a piece of an encoded Greek letter), and `@` at the start |
+| an address with a sign of another tool in it | one use, `unfollowed`. The signs: `{{`, `{%`, `<%`, `<?`, `${`, `@{`, `#{`, `~{`, `[[`, `%NAME%` with three capital letters or more (`%CE%` is a piece of an encoded Greek letter, and so is the start of `%A9ABC%` in `%C3%A9ABC%20.png`), and `@` at the start |
+| a `srcset` or an `imagesrcset` with a sign anywhere in its value | one use, `unfollowed`, with the whole value as its `specifier`, on the line the value starts on. It is not cut, and none of its parts is read: the commas and white space inside a sign are not the ones a browser cuts at |
 | `{% extends … %}`, `{% include … %}`, `{% import … %}`, `{% from … %}` in the text | one use, `unfollowed`, with the tag as its `specifier` |
-| `{{ template "…" }}`, `{{ partial "…" }}`, `{{ partialCached "…" }}`, `{{ block "…" }}` in the text, with `-` inside the braces or without | the same, when a quote, a backquote, `$` or `(` follows the word. Django's `{{ block.super }}` and Angular's `{{ template.title }}` are values and no use |
-| `th:replace`, `th:insert`, `th:include` | the same, with the value as its `specifier` |
+| `{{ template "…" }}`, `{{ block "…" }}` in the text, with `-` inside the braces or without | the same, when a quote, a backquote, `$` or `(` follows the word. Django's `{{ block.super }}` and Angular's `{{ template.title }}` are values and no use |
+| `partial`, `partialCached`, `partials.Include` and `partials.IncludeCached` of Hugo, anywhere inside the braces: `{{ partial "…" . }}`, `{{ with partial "…" . }}`, `{{ $v := partial "…" . }}`, `{{ return (partial "…" .) }}` | the same, one use for each pair of braces, when a quote, a backquote, `$` or `(` follows the word, or a `.` after white space, as in `{{ partial .Name . }}`. Not in a string of the template, and not as a field (`.partial`). `include` and `import` in the braces of a Go template name templates and not files, so they give no use |
+| `th:replace`, `th:insert`, `th:include`, and the same as `data-th-replace`, `data-th-insert`, `data-th-include` | the same, with the value as its `specifier` |
+| an element or an attribute that starts inside a comment or the braces of a template: `{# <img src="x.png"> #}`, `{% trans "see src=x.png" %}` | its address is `unfollowed`, whatever it looks like. An attribute of the same name outside the braces goes before it |
+| a tag that pulls in a file, inside a comment of the template | no use |
 | any other address, `src="../b/x.png"` | read as in a page |
 
-The last line is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. The review of this design read 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl): of 2183 addresses 284 reach a file, 283 of them right. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance. The one wrong edge is of this kind: PaperMod, a Hugo theme, writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file.
+The comments are `{# … #}`, `{% comment %} … {% endcomment %}`, `{{/* … */}}`, `{{!-- … --}}`, `{{-- … --}}`, `<%-- … --%>`, `<#-- … -->`, `{* … *}`, `@* … *@` and `#* … *#`; the braces are `{{ … }}`, `{% … %}`, `<% … %>` and `<? … ?>`. A mark that nothing closes is text and hides nothing. What stands between two tags, as in `{% if a %}<img src="x.png">{% endif %}`, is text of the page.
+
+The last line of the table is safe by measurement. In the six projects of templates 32 such addresses reach a file, and all are right: 27 in one plain test page of Django, two in Thymeleaf, whose templates are meant to open as pages, and three in one Angular template. The review of this design read 22 more projects with templates of ten engines (Angular, AngularJS, Thymeleaf, Django, Jinja, Hugo, Jekyll, Twig, Fluid, Twirl): of 2183 addresses 284 reach a file, 283 of them right. **Known limit:** the tool may serve a template from somewhere else, so such an edge is wrong if a file of that name stands beside the template by chance. The one wrong edge is of this kind: PaperMod, a Hugo theme, writes `../index.json` for a file Hugo makes, and beside the template stands the template of that file.
+
+**Known limits of the signs:**
+
+- A quote inside a sign ends the value for the reader, so `title="{% trans "a" %} <img src='x.png'>"` holds an element for the reader and only text for a browser. Its address is followed.
+- What Smarty, Velocity, Blade and Razor write in the middle of an address (`{$x}`, `$x`, `{!! $x !!}`, `a/@x`) is no sign. Such an address finds no file, because no folder has that name, unless `..` leaves the folder again: `{$x}/../a.png` reads as `a.png`.
+- A plain name that holds a sign, such as `@2x.png`, `[[slug]].html` or `%TEMP%.png`, is `unfollowed`. `./@2x.png` is followed.
 
 **How a consumer learns that a file was read in part:** the tree has an error (`rootNode.hasError`), or the file gives uses that answer `unfollowed`. A page with an error still gives the uses the tree shows: an error is no reason to pass a page over. Some legal pages report one (a `<p>` left open at the end of the file, `a <3`, `<br/ >`), and with `<html><body><p>b` the whole tree is one error node. Its elements are read all the same. The reader reports an error in 24 of the 12 088 pages and in 147 of the 1801 other files.
 
 ## What is a use
 
-The line of a use is the line its address starts on, so each address of a `srcset` has its own. When an attribute stands twice, the first counts.
+The line of a use is the line its address starts on, so each address of a `srcset` has its own, but for one that a template fills in. When an attribute stands twice, the first counts.
 
 | Element | Attribute | Counts when |
 |---|---|---|
@@ -122,6 +134,18 @@ The first step that answers ends the search. A file is found only under the exac
 
 The page itself is not in the list. A consumer parses it as HTML, like any other file, and the views beside it. `sfcScriptView` still answers `null` for a page.
 
+**What gives a view:**
+
+- **A script** runs by the rules of the table "What is a use". Further, `nomodule` keeps a classic script from running, and so do `for` and `event` unless they name `window` and `onload`. A `src` without a value counts as a `src`. A `type` with a character reference in it is not read, so that script gives no view. A script whose end tag is missing, or cut off by the end of the file, does not run.
+- **A style** counts whatever its `media` says, `not all` too, and to the end of the file when nobody closed it. A `type` with white space or a `;` in it is another type.
+- **Inside `<template>` and `<noscript>`** a style gives its view and a `style` attribute counts, as an image there does. A script there gives none and a `<base>` there is no base, because neither works as the page stands.
+- **Inside `svg`** a script and a style count when their text holds no `<` and no `&`, or is one `<![CDATA[…]]>`. Anything else, `a < b` and `//<![CDATA[` too, gives no view: a browser reads that text as markup. A script with an `href` gives none. Inside `math` nothing counts, but for the places that hold HTML again.
+- **Inside a comment or the braces of a template of another tool** nothing gives a view, and a `style` attribute written there is passed over.
+
+**Known limit:** a script inside `<frameset>` gives a view, and a browser drops it.
+
+**The `style` attributes.** A value is left out alone, and the others keep theirs, when it could reach into the next one or when its text is not certain: a string, a comment, a parenthesis or a bracket that does not end inside it, a stray `}` or `*/`, any other `{`, an `@` outside `url(…)`, a `\` outside a string, or a named reference Runes does not read. Comments and braces of a template between the values read as spaces, so `width:{{w}}px; background:url(x.png)` gives `x.png`. In a string or in parentheses they leave the value out, because `url({{dir}}x.png)` names another file than `x.png`. A use keeps its line. Its column can move to the left by the length of a reference before it on the same line, as after `url(a?b&amp;c)`.
+
 The uses of a view carry the path of the page, so the resolver knows that a page wrote them, and three things change:
 
 - **An address in a style** follows [stylesheets](stylesheets.md) from the folder of the page. One that starts with `/` follows step 4 above.
@@ -157,11 +181,21 @@ Stencil's `@Component` writes `styleUrl` and `styleUrls` from the same folder, s
 |---|---|
 | a tree of a page | ship `html` with the grammars. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first page until it does** |
 | what a page loads | parse it as any language |
-| what its scripts and styles use | read `embeddedViews` as well, with the grammars `javascript` and `css`, and keep the uses of several languages for one path |
+| what its scripts and styles use | read `embeddedViews` as well, each view with the grammar its `language` names, `javascript` or `css`. Add the uses of all views to those of the page: one path has uses in up to three languages, and several views in one |
+
+```js
+const pieces = [{ language: 'html', parsePath: 'app/index.html', content: text }, ...embeddedViews('app/index.html', text)];
+for (const { language, parsePath, content } of pieces) {
+  uses.push(...await host.withParsedFile(parsePath, content, (tree) =>
+    extractorForLanguage(language).uses({ path: 'app/index.html', content, tree, language, newParser: host.newParser })));
+}
+```
+
+`parsePath` is for the parser alone. The extractor and the resolver get the path of the page. No use comes twice: the tree of the page gives what attributes such as `src` and `href` name, and the views give what the text of scripts, styles and `style` attributes names. A rule that reads trees sees `a{…}` around each `style` attribute in its view, which nobody wrote.
 
 A page declares no keys, so nothing has to be read before it. A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` on. The resolver reads the text of the page through the `FileView`, for `<base>` and the import map.
 
-**Cost,** measured on one core. The 7704 pages of WebGL (25 MB) take 2.1 s as HTML and 5.0 s more for their 10 017 views; the 1694 pages of three.js (15 MB) take 2.7 s and 1.9 s. A page of 1 MB takes 0.3 s. Each view is as long as the page, so a page of 500 KB with 200 inline styles would take some 15 s: a consumer that reads pages it does not know passes `progressCallback` with a budget.
+**Cost,** measured on one core. The 7704 pages of WebGL (25 MB) take 2.1 s as HTML and 5.0 s more for their 10 017 views; the 1694 pages of three.js (15 MB) take 2.7 s and 1.9 s. A page of 1 MB takes 0.3 s. Each view is as long as the page, so the time grows with the number of views times the size, some 0.15 s for each MB of views. A page of 1 MB with 10 scripts took 1 s, with 50 scripts 7 s, with 200 scripts 39 s. A consumer that reads pages it does not know adds up the length of the views before it parses them and stops at a limit, and passes `progressCallback` with a budget. It lets go of each view once it is read: the list of 5000 views of a 1 MB page is small when it comes, and each view takes its full 1 MB once a parser has read it.
 
 ## Left out
 
