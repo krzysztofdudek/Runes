@@ -11852,6 +11852,7 @@ Jellyfin.Server/Startup.cs:92	src/Jellyfin.Networking/HappyEyeballs/HttpClientEx
 Jellyfin.Server/StartupOptions.cs:12	Emby.Server.Implementations/IStartupOptions.cs
 Jellyfin.Server/StartupOptions.cs:5	MediaBrowser.Controller/Extensions/ConfigurationExtensions.cs
 Jellyfin.Server/StartupOptions.cs:88	Jellyfin.Server/Configuration/StartupMode.cs
+Jellyfin.Server/wwwroot/api-docs/swagger/custom.css:9	Jellyfin.Server/wwwroot/api-docs/jellyfin.svg
 MediaBrowser.Common/Configuration/EncodingConfigurationExtensions.cs:17	MediaBrowser.Common/Configuration/IConfigurationManager.cs
 MediaBrowser.Common/Configuration/EncodingConfigurationExtensions.cs:17	MediaBrowser.Model/Configuration/EncodingOptions.cs
 MediaBrowser.Common/Configuration/EncodingConfigurationExtensions.cs:18	MediaBrowser.Common/Configuration/IConfigurationManager.cs

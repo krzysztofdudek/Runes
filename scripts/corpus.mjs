@@ -1,6 +1,6 @@
-// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild` and the C preprocessor. `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. Nothing here ships and nothing here runs inside npm test.
+// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild`, the C preprocessor, Dart Sass and a CSS tokenizer. `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. Nothing here ships and nothing here runs inside npm test.
 //
-// Each repository is fetched by its commit alone into `${RUNES_CORPUS_DIR:-~/.cache/runes/corpus}/<id>@<commit>`, never into a checkout. The files resolution sees are the files git tracks at that commit, through a listed file view, so a stray file on disk cannot move an edge. A golden line is `<from>:<line>\t<resolved file>`, one per resolved reference (a reference that resolves to its own file is no edge), sorted by code unit. Every file is its directory's: the owner the resolver counts ambiguity by is the file's directory, as a consumer that maps one component per directory sees it.
+// Each repository is fetched by its commit alone into `${RUNES_CORPUS_DIR:-~/.cache/runes/corpus}/<id>@<commit>`, never into a checkout. The files resolution sees are the files git tracks at that commit, through a listed file view, so a stray file on disk cannot move an edge. A golden line is `<from>:<line>\t<resolved file>`, one per resolved reference (a reference that resolves to its own file is no edge), sorted by code unit. A Vue or Svelte component is read as the views `embeddedViews` gives, each in its own language, so one path can hold several. Every file is its directory's: the owner the resolver counts ambiguity by is the file's directory, as a consumer that maps one component per directory sees it.
 //
 // Usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]
 import { spawnSync } from 'node:child_process';
@@ -99,6 +99,8 @@ const ORACLE_KINDS = new Set([
   'go:false-edge', 'go:recall-loss', 'go:mismatch',
   'csharp:recall-loss', 'csharp:false-reach',
   'c:false-edge', 'c:unreadable',
+  'sass:false-edge', 'sass:recall-loss',
+  'css:missed-address', 'css:extra-address',
 ]);
 
 const EDGE_FORM = '- `<repository>` `<+|->` `<from>:<line>` `<target>`: <reason>';
@@ -239,6 +241,17 @@ const dirOf = (file) => {
   return d === '.' ? '' : d;
 };
 
+const COMPONENT = /\.(vue|svelte)$/i;
+// Languages whose files are not read yet: each has its own piece of work, with its own pins and goldens.
+const PASSED_OVER = new Set(['html']);
+
+/** What of one file is parsed: the file itself in its language, or the views of a component, one for each language it holds. */
+function piecesOf(relations, file, language, read) {
+  if (language === null) return COMPONENT.test(file) ? relations.embeddedViews(file, read(file)) : [];
+  if (PASSED_OVER.has(language) || !relations.extractorForLanguage(language)) return [];
+  return [{ language, parsePath: file, content: read(file) }];
+}
+
 /**
  * Every reference of one checked-out repository, resolved as the catalogue runner resolves a case: the universe symbol table from every file's declarations, the C# project scopes and reachability, the path resolver over a listed view of the tracked files, then the ordered candidate walk of each detected reference. Returns the golden lines, the per-reference records the oracles compare against, the files and a read function, and any extractor failure (each one fails the run).
  */
@@ -274,40 +287,32 @@ async function resolveRepository(repoDir, runes) {
   const symbolTable = new relations.SymbolTable();
   for (const f of tracked) {
     if (f.mode === '120000') continue;
-    let language = grammars.relationLanguageForPath(f.path, () => siblings.get(dirOf(f.path)) ?? []);
-    // Stylesheets have no goldens yet.
-    if (language === 'css' || language === 'scss' || language === 'html') continue;
-    let parsePath = f.path;
-    let code;
-    if (language === null) {
-      if (!/\.(vue|svelte)$/i.test(f.path)) continue;
-      const sfc = relations.sfcScriptView(f.path, read(f.path));
-      if (sfc === null) continue;
-      ({ language, parsePath, content: code } = sfc);
-    }
-    const extractor = relations.extractorForLanguage(language);
-    if (!extractor) continue;
-    code ??= read(f.path);
+    const pieces = piecesOf(relations, f.path, grammars.relationLanguageForPath(f.path, () => siblings.get(dirOf(f.path)) ?? []), read);
+    if (pieces.length === 0) continue;
     // A file with a NUL byte in its first 8000 bytes is binary, by git's own test (an MPEG transport stream named .ts, a compiled asset): it is no source, and parsing it costs seconds per megabyte.
-    if (code.slice(0, 8000).includes('\0')) {
+    if (read(f.path).slice(0, 8000).includes('\0')) {
       binaries++;
       continue;
     }
-    const override = grammars.getLanguageForExtension(path.posix.extname(parsePath)) === language ? undefined : language;
-    try {
-      const record = await host.withParsedFile(parsePath, code, (tree) => {
-        const parsed = { path: f.path, content: code, tree, language, newParser: host.newParser };
-        const declarations = extractor.declarations(parsed);
-        if (language === 'csharp') {
-          const extract = relations.extractCsharpRefs(parsed);
-          return { path: f.path, language, declarations, extract };
-        }
-        return { path: f.path, language, declarations, detected: extractor.uses(parsed) };
-      }, override);
-      for (const d of record.declarations) symbolTable.declare(language, d.symbolKey, f.path);
-      sources.push(record);
-    } catch (err) {
-      failures.push(`${f.path}: ${language} extraction threw: ${err?.message ?? err}`);
+    for (const { language, parsePath, content: code } of pieces) {
+      const extractor = relations.extractorForLanguage(language);
+      if (!extractor) continue;
+      const override = grammars.getLanguageForExtension(path.posix.extname(parsePath)) === language ? undefined : language;
+      try {
+        const record = await host.withParsedFile(parsePath, code, (tree) => {
+          const parsed = { path: f.path, content: code, tree, language, newParser: host.newParser };
+          const declarations = extractor.declarations(parsed);
+          if (language === 'csharp') {
+            const extract = relations.extractCsharpRefs(parsed);
+            return { path: f.path, language, declarations, extract };
+          }
+          return { path: f.path, language, declarations, detected: extractor.uses(parsed) };
+        }, override);
+        for (const d of record.declarations) symbolTable.declare(language, d.symbolKey, f.path);
+        sources.push(record);
+      } catch (err) {
+        failures.push(`${f.path}: ${language} extraction threw: ${err?.message ?? err}`);
+      }
     }
   }
 
@@ -345,7 +350,7 @@ async function resolveRepository(repoDir, runes) {
       if (resolved !== undefined && resolved !== s.path) lines.add(`${s.path}:${dep.line}\t${resolved}`);
     }
   }
-  return { lines: [...lines].sort(), references, tracked, read, view, reach, csharpFiles: csharp.map((s) => s.path), failures, diagnostics, parsed: sources.length, binaries };
+  return { lines: [...lines].sort(), references, tracked, read, view, reach, csharpFiles: csharp.map((s) => s.path), failures, diagnostics, parsed: new Set(sources.map((s) => s.path)).size, binaries };
 }
 
 // ---------------------------------------------------------------------------
@@ -488,7 +493,7 @@ async function typescriptOracle(repoDir, result, findings) {
   } catch (err) {
     return { skipped: `the typescript6 package is not installed (${err.message})` };
   }
-  const deps = result.references.filter((r) => TS_LANGUAGES.has(r.language) || /\.(vue|svelte)$/i.test(r.from)).filter((r) => r.candidates.length > 0 && r.candidates.every((c) => c.kind === 'path'));
+  const deps = result.references.filter((r) => TS_LANGUAGES.has(r.language)).filter((r) => r.candidates.length > 0 && r.candidates.every((c) => c.kind === 'path'));
   if (deps.length === 0) return { checked: 0 };
   const listed = new Set(result.tracked.map((f) => f.path));
   const { packages, linked } = workspaceLinks(result.tracked, result.read);
@@ -998,6 +1003,111 @@ function cOracle(repoDir, repo, result, findings) {
   return { checked };
 }
 
+const SASS_LOADS = new Set(['sass-use', 'sass-import']);
+
+/** What Dart Sass loads when it compiles each starting sheet the manifest names, against every sheet Runes' load edges reach from that sheet, both ways. Plain CSS that Sass leaves to the browser is loaded by neither. */
+async function sassOracle(repoDir, repo, result, findings) {
+  if (repo.sass === undefined) return { checked: 0 };
+  let sass;
+  try {
+    sass = await import('sass');
+  } catch (err) {
+    return { skipped: `the sass package is not installed (${err.message})` };
+  }
+  const loads = new Map();
+  for (const r of result.references) {
+    if (r.resolved === undefined || r.resolved === r.from || !SASS_LOADS.has(r.candidates[0]?.callForm)) continue;
+    if (!loads.has(r.from)) loads.set(r.from, new Set());
+    loads.get(r.from).add(r.resolved);
+  }
+  let checked = 0;
+  for (const start of repo.sass.starts) {
+    let compiled;
+    try {
+      compiled = sass.compile(path.join(repoDir, start), { loadPaths: (repo.sass.loadPaths ?? []).map((d) => path.join(repoDir, d)), logger: sass.Logger.silent });
+    } catch (err) {
+      throw new CorpusError(`the Sass oracle could not compile ${start} of ${repo.id}: ${err.message}`);
+    }
+    const loaded = new Set(compiled.loadedUrls.filter((u) => u.protocol === 'file:').map((u) => path.relative(repoDir, realpathSync.native(fileURLToPath(u))).split(path.sep).join('/')));
+    loaded.delete(start);
+    const reached = new Set();
+    const queue = [start];
+    for (let i = 0; i < queue.length; i++) {
+      for (const next of loads.get(queue[i]) ?? []) {
+        if (next === start || reached.has(next)) continue;
+        reached.add(next);
+        queue.push(next);
+      }
+    }
+    for (const file of [...loaded].sort()) if (!reached.has(file)) findings.push({ oracle: 'sass', kind: 'recall-loss', from: start, line: 0, subject: file, runes: 'not reached', answer: 'loaded' });
+    for (const file of [...reached].sort()) if (!loaded.has(file)) findings.push({ oracle: 'sass', kind: 'false-edge', from: start, line: 0, subject: file, runes: 'reached', answer: 'not loaded' });
+    checked += loaded.size;
+  }
+  return { checked };
+}
+
+/** The addresses of one CSS text as the tokenizer of the CSS Syntax specification gives them: a `url()` token, the string of `url()` and `src()`, the strings of `image-set()` and the string of `@import`; `data:` and an address that is empty or a query or a fragment alone name no file. Each with its 1-based line. */
+function cssAddresses(tokenize, text) {
+  const out = [];
+  const open = [];
+  let afterImport = false;
+  let line = 1;
+  for (const [type, raw, , , data] of tokenize({ css: text })) {
+    const at = line;
+    for (const m of raw.matchAll(/\r\n|\r|\n|\f/g)) line += m.length > 0 ? 1 : 0;
+    if (type === 'whitespace-token' || type === 'comment') continue;
+    let address;
+    if (type === 'url-token') address = data.value;
+    else if (type === 'string-token') {
+      const top = open[open.length - 1];
+      if (afterImport || top?.takes === true) address = data.value;
+      if (top !== undefined && top.name !== 'image-set') top.takes = false;
+    } else if (type === 'function-token') {
+      const name = data.value.toLowerCase().replace(/^-\w+-/, '');
+      open.push({ name, takes: name === 'url' || name === 'src' || name === 'image-set' });
+    } else if (type === '(-token') open.push({ name: '', takes: false });
+    else if (type === ')-token') open.pop();
+    afterImport = type === 'at-keyword-token' && data.value.toLowerCase() === 'import';
+    if (address !== undefined && !/^(?:data:|$|[?#])/i.test(address)) out.push({ line: at, address });
+  }
+  return out;
+}
+
+/** Every address the tokenizer finds in the `.css` files of a repository the manifest marks (`"css": true`), against the uses Runes gives of those files from a `url()`, a string or an `@import`, by line and address. */
+async function cssOracle(repo, result, findings) {
+  if (repo.css !== true) return { checked: 0 };
+  let tokenize;
+  try {
+    ({ tokenize } = await import('@csstools/css-tokenizer'));
+  } catch (err) {
+    return { skipped: `the @csstools/css-tokenizer package is not installed (${err.message})` };
+  }
+  const uses = new Map();
+  for (const r of result.references) {
+    // A `from` of CSS Modules and a module a tool loads are no address to a tokenizer of CSS.
+    if (r.language !== 'css' || !r.from.endsWith('.css') || ['style-from', 'style-tool'].includes(r.candidates[0].callForm)) continue;
+    const key = `${r.from}\0${r.line}\0${r.candidates[0].specifier}`;
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  }
+  let checked = 0;
+  for (const f of result.tracked) {
+    if (f.mode === '120000' || !f.path.endsWith('.css')) continue;
+    for (const { line, address } of cssAddresses(tokenize, result.read(f.path))) {
+      checked++;
+      const key = `${f.path}\0${line}\0${address}`;
+      const left = uses.get(key) ?? 0;
+      if (left > 0) uses.set(key, left - 1);
+      else findings.push({ oracle: 'css', kind: 'missed-address', from: f.path, line, subject: address, runes: 'no use', answer: 'an address' });
+    }
+  }
+  for (const [key, left] of uses) {
+    if (left === 0) continue;
+    const [from, line, address] = key.split('\0');
+    findings.push({ oracle: 'css', kind: 'extra-address', from, line: Number(line), subject: address, runes: 'a use', answer: 'no address' });
+  }
+  return { checked };
+}
+
 // ---------------------------------------------------------------------------
 // Commands
 
@@ -1041,6 +1151,8 @@ async function compareOracles(opts, repo, dir, result, runes, head, explained, s
     go: goOracle(dir, result, findings),
     csharp: csharpOracle(dir, result, findings),
     c: cOracle(dir, repo, result, findings),
+    sass: await sassOracle(dir, repo, result, findings),
+    css: await cssOracle(repo, result, findings),
   };
   const parts = [];
   for (const [name, o] of Object.entries(outcomes)) {
