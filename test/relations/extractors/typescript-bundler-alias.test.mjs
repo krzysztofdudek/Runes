@@ -4,7 +4,13 @@ import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { assertLinear, assertRatio, counted, SMALL } from '../../helpers/work.mjs';
 import { makeResolver, makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
-import { readBundlerAliases, applyBundlerAliases, combineAliasAnswers } from '../../helpers/internal/relations.mjs';
+import { readBundlerAliases as readEntries, applyBundlerAliases, combineAliasAnswers } from '../../helpers/internal/relations.mjs';
+
+// The entries without what an unreadable key could match, which only the reader of pages asks and the tests of that reader hold.
+const readBundlerAliases = (...args) => {
+  const read = readEntries(...args);
+  return read === 'unknown' ? read : read.map((list) => list.map(({ may, ...entry }) => entry));
+};
 
 const resolverOf = (files) => {
   const contents = new Map(Object.entries(files));
