@@ -91,7 +91,7 @@
     "@csstools/css-tokenizer": "4.0.3",
     "@types/node": "22.20.4",
     "@willbooster/tree-sitter-bash": "2.1.9",
-    "lawcheck": "0.1.0",
+    "lawcheck": "0.2.0",
     "parse5": "8.1.1",
     "sass": "2.3.0",
     "tree-sitter-cli": "0.27.2",
