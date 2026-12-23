@@ -217,13 +217,35 @@ export function readViteLoadPaths(text: string, configDir: string): Array<string
 export function viteMovesRoot(text: string): boolean {
   const tokens = tokenize(text);
   if (tokens === undefined) return true;
-  return tokens.some((tok, i) => {
-    if ((tok.t !== 'id' && tok.t !== 'str') || (tok.v !== 'root' && tok.v !== 'publicDir')) return false;
-    const before = tokens[i - 1]?.v;
-    const after = tokens[i + 1]?.v;
-    if (before === '.') return after === '=';
-    return (before === '{' || before === ',') && (after === ':' || after === ',' || after === '}');
-  });
+  return tokens.some((tok, i) => writesFolder(tokens, i) || (['root', 'publicDir'].includes(tok.v) && (tok.t === 'id' || tok.t === 'str') && tokens[i - 1]?.v === '.' && tokens[i + 1]?.v === '='));
+}
+
+/** Whether `root` or `publicDir` stands at `i` as a key or a shorthand of an object. */
+function writesFolder(tokens: Token[], i: number): boolean {
+  const { t, v } = tokens[i];
+  if ((t !== 'id' && t !== 'str') || (v !== 'root' && v !== 'publicDir')) return false;
+  return ['{', ','].includes(tokens[i - 1]?.v) && [':', ',', '}'].includes(tokens[i + 1]?.v);
+}
+
+/** Whether `root` or `publicDir` is written where Vite merges it into the configuration: in what the `config` hook of a plugin of the file holds, or in the arguments of `Object.assign`. Linear in the tokens. */
+function mergesFolder(tokens: Token[], close: number[]): boolean {
+  const n = tokens.length;
+  for (let i = 0; i < n; i++) {
+    let end = i;
+    if (tokens[i].v === 'Object' && tokens[i + 1]?.v === '.' && tokens[i + 2]?.v === 'assign' && tokens[i + 3]?.v === '(') end = close[i + 3];
+    else if (tokens[i].v === 'config' && ['{', ',', 'async'].includes(tokens[i - 1]?.v)) {
+      if (tokens[i + 1]?.v === '(' && ['{', ':'].includes(tokens[close[i + 1] + 1]?.v)) {
+        i = close[i + 1] + 1;
+        while (i < n && tokens[i].v !== '{') i++;
+        end = close[i] ?? n;
+      } else if (tokens[i + 1]?.v === ':') {
+        end = i + 2;
+        while (end < n && ![',', '}'].includes(tokens[end].v)) end = (close[end] ?? end) + 1;
+      }
+    }
+    for (; i < end; i++) if (writesFolder(tokens, i)) return true;
+  }
+  return false;
 }
 
 /** The names a Vite configuration goes by, in the order Vite looks for them. */
@@ -233,6 +255,8 @@ export const VITE_CONFIG_FILES: readonly string[] = ['js', 'mjs', 'ts', 'cjs', '
 export interface ViteFolders {
   root: string;
   publicDir: string;
+  /** Whether `base` is, or may be, set to a path of its own, so that the site does not start at the root of its server. */
+  based: boolean;
 }
 
 /**
@@ -244,14 +268,21 @@ export function readViteFolders(text: string, configDir: string): ViteFolders | 
   const { close, open, parent } = brackets(tokens);
   const structure = configurationObjects(tokens, close, open, parent);
   if (structure === 'unknown') return undefined;
-  // `config.root = …` after the object is written. `this.root` is a plugin's own.
-  const assigned = tokens.some((tok, i) => {
-    if (tok.v !== 'root' && tok.v !== 'publicDir') return false;
-    const end = tokens[i + 1]?.v === ']' ? i + 2 : i + 1;
+  // `config.root = …` or `config.root ??= …` after the object is written. `this.root` is a plugin's own.
+  const assigned = (i: number): boolean => {
+    let end = tokens[i + 1]?.v === ']' ? i + 2 : i + 1;
     const member = tokens[i - 1]?.v === '[' || (tokens[i - 1]?.v === '.' && tokens[i - 2]?.v !== 'this');
+    if (['?', '|', '&'].includes(tokens[end]?.v) && tokens[end + 1]?.v === tokens[end].v) end += 2;
     return member && tokens[end]?.v === '=' && tokens[end + 1]?.v !== '=';
+  };
+  if (tokens.some((tok, i) => (tok.v === 'root' || tok.v === 'publicDir') && assigned(i)) || mergesFolder(tokens, close)) return undefined;
+  const based = tokens.some((tok, i) => {
+    if (tok.v !== 'base' || (tok.t !== 'id' && tok.t !== 'str')) return false;
+    if (assigned(i)) return true;
+    if (!['{', ','].includes(tokens[i - 1]?.v) || ![':', ',', '}'].includes(tokens[i + 1]?.v)) return false;
+    const written = tokens[i + 2];
+    return tokens[i + 1].v !== ':' || written?.t !== 'str' || !['', '/', './'].includes(written.v) || ![',', '}'].includes(tokens[i + 3]?.v);
   });
-  if (assigned) return undefined;
   const env: ReadEnv = {
     kind: 'vite',
     configDir,
@@ -280,10 +311,10 @@ export function readViteFolders(text: string, configDir: string): ViteFolders | 
     const root = rootAt! < 0 ? configDir : folder(members[rootAt!]!, configDir);
     if (root === undefined) return undefined;
     const publicDir = publicAt! < 0 ? path.posix.join(root, 'public') : folder(members[publicAt!]!, root);
-    return publicDir === undefined ? undefined : { root, publicDir };
+    return publicDir === undefined ? undefined : { root, publicDir, based };
   };
   const read = [...structure.objects.keys()].map(foldersOf);
-  const first = read.length === 0 ? { root: configDir, publicDir: path.posix.join(configDir, 'public') } : read[0];
+  const first = read.length === 0 ? { root: configDir, publicDir: path.posix.join(configDir, 'public'), based } : read[0];
   return read.every((each) => each !== undefined && each.root === first?.root && each.publicDir === first.publicDir) ? first : undefined;
 }
 
