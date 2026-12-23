@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findInstalledPackage } from './installed.mjs';
+import { pinsOfIds } from './pins.mjs';
 import { parseGrammarManifest, syntaxNodeTypesFile, type GrammarManifest, type GrammarPin } from './manifest.mjs';
 
 /** The shipped grammars/ directory: the manifest, its schema and the patches. */
@@ -30,7 +31,7 @@ export function loadGrammarManifest(): GrammarManifest {
 export interface BuildGrammarsOptions {
   /** Where `<wasmFile>` and its node-types.json are written. Created when missing. */
   outDir: string;
-  /** Language ids to build; every pin when absent. A name the manifest does not pin is an error. */
+  /** Language ids to build; every pin when absent. An id of the language table without a pin of its own name stands for the pin of its grammar file; any other name the manifest does not pin is an error. */
   only?: readonly string[];
   /** The manifest to build; the shipped one when absent. */
   manifest?: GrammarManifest;
@@ -249,12 +250,9 @@ export async function buildGrammars(options: BuildGrammarsOptions): Promise<Buil
   const shippedDir = options.shippedDir ?? shippedGrammarFilesDir();
   const patchesRoot = options.patchesRoot ?? shippedGrammarsDir();
   const resolveFrom = path.resolve(options.resolveFrom ?? process.cwd());
-  const only = options.only === undefined ? undefined : new Set(options.only);
-  const pins = manifest.grammars.filter((g) => only === undefined || only.has(g.language));
-  if (only !== undefined) {
-    const missing = [...only].filter((l) => !manifest.grammars.some((g) => g.language === l));
-    if (missing.length > 0) throw new Error(`the grammar manifest pins no grammar for: ${missing.join(', ')}`);
-  }
+  const asked = options.only === undefined ? undefined : pinsOfIds(manifest, options.only);
+  if (asked !== undefined && asked.unknown.length > 0) throw new Error(`the grammar manifest pins no grammar for: ${asked.unknown.join(', ')}`);
+  const pins = asked?.pins ?? manifest.grammars;
   let cli: string | undefined;
   const outputs: Array<{ pin: GrammarPin; wasm: Buffer; nodeTypes: Buffer; from: BuiltGrammar['from'] }> = [];
 
@@ -338,10 +336,8 @@ export interface GrammarFileProblem {
  */
 export function verifyGrammarFiles(dir: string, options: { only?: readonly string[]; manifest?: GrammarManifest } = {}): GrammarFileProblem[] {
   const manifest = options.manifest ?? loadGrammarManifest();
-  const only = options.only === undefined ? undefined : new Set(options.only);
   const problems: GrammarFileProblem[] = [];
-  for (const pin of manifest.grammars) {
-    if (only !== undefined && !only.has(pin.language)) continue;
+  for (const pin of options.only === undefined ? manifest.grammars : pinsOfIds(manifest, options.only).pins) {
     for (const [file, expected] of [[pin.wasmFile, pin.sha256.wasm], [syntaxNodeTypesFile(pin.wasmFile), pin.sha256.nodeTypes]] as const) {
       const p = path.join(dir, file);
       if (!existsSync(p)) { problems.push({ language: pin.language, file, problem: 'missing', expected }); continue; }

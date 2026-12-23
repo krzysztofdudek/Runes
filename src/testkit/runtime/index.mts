@@ -7,6 +7,7 @@ import path from 'node:path';
 import { findInstalledPackage } from '../../grammars/installed.mjs';
 import { loadGrammarManifest, shippedGrammarFilesDir, verifyGrammarFiles } from '../../grammars/build.mjs';
 import type { GrammarManifest } from '../../grammars/manifest.mjs';
+import { pinsOfIds } from '../../grammars/pins.mjs';
 
 export interface RuntimePinOptions {
   /** Directory the packages are resolved from, as from a file in it (usually the consumer's package root). */
@@ -40,15 +41,12 @@ export function checkRuntimePins(options: RuntimePinOptions): RuntimePinProblem[
   const version = (pkg: string): string | undefined => (options.versions && Object.hasOwn(options.versions, pkg) ? options.versions[pkg] : findInstalledPackage(options.resolveFrom, pkg)?.version);
   const wanted: Array<{ package: string; role: string; expected: string }> = [{ package: manifest.runtime.package, role: 'runtime', expected: manifest.runtime.version }];
   if (options.cli === true) wanted.push({ package: manifest.cli.package, role: 'cli', expected: manifest.cli.version });
-  const only = options.languages === undefined ? undefined : new Set(options.languages);
-  if (only !== undefined) {
-    const unknown = [...only].filter((l) => !manifest.grammars.some((g) => g.language === l));
-    if (unknown.length > 0) throw new Error(`checkRuntimePins: the grammar manifest pins no grammar for: ${unknown.join(', ')}`);
-  }
+  const asked = options.languages === undefined ? undefined : pinsOfIds(manifest, options.languages);
+  if (asked !== undefined && asked.unknown.length > 0) throw new Error(`checkRuntimePins: the grammar manifest pins no grammar for: ${asked.unknown.join(', ')}`);
   const shippedDir = options.shippedDir ?? shippedGrammarFilesDir();
   const shipped = new Set<string>();
-  for (const g of manifest.grammars) {
-    if (g.source.kind !== 'npm' || (only !== undefined && !only.has(g.language))) continue;
+  for (const g of asked?.pins ?? manifest.grammars) {
+    if (g.source.kind !== 'npm') continue;
     wanted.push({ package: g.source.package, role: g.language, expected: g.source.version });
     if (verifyGrammarFiles(shippedDir, { only: [g.language], manifest }).length === 0) shipped.add(g.source.package);
   }

@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { findInstalledPackage } from './installed.mjs';
+import { pinsOfIds } from './pins.mjs';
 import { parseGrammarManifest, syntaxNodeTypesFile } from './manifest.mjs';
 /** The shipped grammars/ directory: the manifest, its schema and the patches. */
 export function shippedGrammarsDir() {
@@ -216,13 +217,10 @@ export async function buildGrammars(options) {
     const shippedDir = options.shippedDir ?? shippedGrammarFilesDir();
     const patchesRoot = options.patchesRoot ?? shippedGrammarsDir();
     const resolveFrom = path.resolve(options.resolveFrom ?? process.cwd());
-    const only = options.only === undefined ? undefined : new Set(options.only);
-    const pins = manifest.grammars.filter((g) => only === undefined || only.has(g.language));
-    if (only !== undefined) {
-        const missing = [...only].filter((l) => !manifest.grammars.some((g) => g.language === l));
-        if (missing.length > 0)
-            throw new Error(`the grammar manifest pins no grammar for: ${missing.join(', ')}`);
-    }
+    const asked = options.only === undefined ? undefined : pinsOfIds(manifest, options.only);
+    if (asked !== undefined && asked.unknown.length > 0)
+        throw new Error(`the grammar manifest pins no grammar for: ${asked.unknown.join(', ')}`);
+    const pins = asked?.pins ?? manifest.grammars;
     let cli;
     const outputs = [];
     for (const pin of pins) {
@@ -307,11 +305,8 @@ export async function buildGrammars(options) {
  */
 export function verifyGrammarFiles(dir, options = {}) {
     const manifest = options.manifest ?? loadGrammarManifest();
-    const only = options.only === undefined ? undefined : new Set(options.only);
     const problems = [];
-    for (const pin of manifest.grammars) {
-        if (only !== undefined && !only.has(pin.language))
-            continue;
+    for (const pin of options.only === undefined ? manifest.grammars : pinsOfIds(manifest, options.only).pins) {
         for (const [file, expected] of [[pin.wasmFile, pin.sha256.wasm], [syntaxNodeTypesFile(pin.wasmFile), pin.sha256.nodeTypes]]) {
             const p = path.join(dir, file);
             if (!existsSync(p)) {

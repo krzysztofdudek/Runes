@@ -34,6 +34,8 @@ describe('every grammar of the language table', () => {
     { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
     { ext: '.html', lang: 'html', src: '<!DOCTYPE html>\n<!-- c -->\n<p>x</p>\n', comments: 1 },
     { ext: '.swift', lang: 'swift', src: '// line\n/* block /* nested */ */\nfunc main() {}\n', comments: 2 },
+    { ext: '.sh', lang: 'bash', src: '#!/bin/sh\n# a comment\n. ./lib.sh  # trailing\necho "# no comment" $#\n', comments: 3 },
+    { ext: '.zsh', lang: 'zsh', src: '# a comment\nsource ./lib.zsh  # trailing\n', comments: 2 },
   ];
 
   it('the cases cover the whole table', () => {
@@ -51,13 +53,13 @@ describe('every grammar of the language table', () => {
     });
   }
 
-  const pins = new Map(loadGrammarManifest().grammars.map((g) => [g.language, g]));
+  const pins = new Map(loadGrammarManifest().grammars.map((g) => [g.wasmFile, g]));
   for (const def of Object.values(LANGUAGES)) {
     it(`${def.id}: loads on the pinned runtime with the ABI its pin records`, async () => {
       await TreeSitter.Parser.init();
       const lang = await TreeSitter.Language.load(path.join(GRAMMAR_DIR, def.wasmFile));
-      assert.equal(typeof pins.get(def.id)?.abi, 'number', `the ${def.id} pin records no abi`);
-      assert.equal(lang.abiVersion, pins.get(def.id).abi);
+      assert.equal(typeof pins.get(def.wasmFile)?.abi, 'number', `the pin of ${def.wasmFile} records no abi`);
+      assert.equal(lang.abiVersion, pins.get(def.wasmFile).abi);
     });
   }
 });
@@ -516,6 +518,61 @@ describe('what the Swift grammar reads', () => {
     const found = await clean(`let x = a${'.f()'.repeat(10000)}\n`);
     assert.equal(found.filter((word) => word === 'f').length, 10000);
   });
+});
+
+describe('what the grammar of shell scripts reads (docs/languages/shell.md)', () => {
+  const read = (src, fn, path = 'a.sh') => host.withParsedFile(path, src, (tree) => fn(tree.rootNode));
+  const commands = (root) => root.descendantsOfType('command').map((node) => node.childForFieldName('name')?.text ?? null);
+
+  it('bash and zsh have one grammar file, and one digest', () => {
+    assert.match(host.grammarDigestForLanguage('bash'), /^[0-9a-f]{64}$/);
+    assert.equal(host.grammarDigestForLanguage('zsh'), host.grammarDigestForLanguage('bash'));
+  });
+
+  // Each of these lost a command or gave an error with tree-sitter-bash 0.25.1. A command without a name (null) is an assignment or a redirection alone.
+  const KEPT = [
+    ['a=1 b=2\nsource ./lib.sh\n', [null, 'source']],
+    ['IFS=x s=(`a`)\nIFS="$O"\nfor s in "${a[@]}"; do source "$s"; done\n', [null, 'a', null, 'source']],
+    ['echo a\n\\source ./lib.sh\n', ['echo', '\\source']],
+    ['A=1\n\\. ./lib.sh\n', [null, '\\.']],
+    ['if ! { [ -f a ]; }; then b; fi\n', ['[', 'b']],
+    ['cat <<PY\nPY; not the end\nx\nPY\nb\n', ['cat', 'b']],
+    ['a | b | c\nd <<E\nx\nE\n', ['a', 'b', 'c', 'd']],
+    ['time a | b\n', ['a', 'b']],
+    ['coproc N { a; }\n', ['a']],
+    ['cat <<E; b\nx\nE\nc\n', ['cat', 'b', 'c']],
+    ['cat <<E >f | b\nx\nE\n', ['cat', 'b']],
+    ['cat >f <<<"x"\n', ['cat']],
+    ['for a do b; done\n', ['b']],
+    ['a <>f\n', ['a']],
+    ['echo $((10#$n))\n', ['echo']],
+    ['echo "${x:+ (${y})}"\n', ['echo']],
+    ['y="${x%%]*}"\n', [null]],
+    ['case $x in *"a b"*"c"*) d;; esac\n', ['d']],
+    ['[[ (a == b) && ! (c =~ d) ]]\n', []],
+    ['x=1 >f\n', [null]],
+    ['r() while a; do b; done\n', ['a', 'b']],
+    ['x=${ a; }\n', [null, 'a']],
+    ['echo ==; source lib.sh\n', ['echo', 'source']],
+  ];
+  for (const [src, names] of KEPT) {
+    it(`reads ${JSON.stringify(src)} without an error, with every command`, async () => {
+      await read(src, (root) => {
+        assert.equal(root.hasError, false, root.toString());
+        assert.deepEqual(commands(root), names);
+      });
+    });
+  }
+
+  it('gives an error for a base glued to an expansion, the known gap', async () => {
+    assert.equal(await read('echo $((0x${a}))\n', (root) => root.hasError), true);
+  });
+
+  for (const run of [')', '|']) {
+    it(`reads 16 KB of ${run} to an error`, async () => {
+      assert.equal(await read(run.repeat(16384), (root) => root.hasError), true);
+    });
+  }
 });
 
 describe('failure isolation', () => {

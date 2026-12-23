@@ -8,7 +8,7 @@ export declare function loadGrammarManifest(): GrammarManifest;
 export interface BuildGrammarsOptions {
     /** Where `<wasmFile>` and its node-types.json are written. Created when missing. */
     outDir: string;
-    /** Language ids to build; every pin when absent. A name the manifest does not pin is an error. */
+    /** Language ids to build; every pin when absent. An id of the language table without a pin of its own name stands for the pin of its grammar file; any other name the manifest does not pin is an error. */
     only?: readonly string[];
     /** The manifest to build; the shipped one when absent. */
     manifest?: GrammarManifest;
