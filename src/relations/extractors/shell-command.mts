@@ -191,8 +191,8 @@ function runByPath(word: ShellWord, folder: ShellValue): ShellRun | undefined {
   // zsh gives `$0` a value so, `0="…"`, and the grammar reads a command.
   if (/^\d+=/.test(word.text)) return undefined;
   // By its name alone the shell looks in PATH, by a full path it is a program of the machine, and a word that is only a variable is a program most of the time.
-  if (base === 'file' || base === 'home') return undefined;
-  const written = base === 'nothing' ? writtenIn(word.node) : text;
+  if (base === 'home') return undefined;
+  const written = writtenIn(word.node);
   // Where the grammar loses a quote, one word holds the lines up to the next.
   if (written.includes('\n')) return undefined;
   if (base === 'nothing') return written.includes('/') ? { word, path: pathFrom(folder, word.value, word.text) } : undefined;

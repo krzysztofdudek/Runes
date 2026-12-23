@@ -31,6 +31,7 @@ describe("ShellCheck's line", () => {
     ['# shellcheck source=/dev/null\n. ./y.sh', ['2 script-process y.sh']],
     ['# shellcheck source=lib/x.sh\necho a\n. "$X"', ['3 computed "$X"']],
     ['# shellcheck source=lib/x.sh\n\n. "$X"', ['3 computed "$X"']],
+    ['# shellcheck source=lib/x.sh\n\n# more\n. "$X"', ['4 computed "$X"']],
     ['echo a # shellcheck source=lib/x.sh\n. "$X"', ['2 computed "$X"']],
     ['echo "# shellcheck source=lib/x.sh"\n. "$X"', ['2 computed "$X"']],
     ['# shellcheck source=lib/x.sh\n./y.sh', ['2 script-process y.sh']],
@@ -55,6 +56,12 @@ describe('load of bats', () => {
     ['load() { :; }\nload x', []],
     ['\\load x\n"load" y', ['1 script-file x.bash | script-file x', '2 script-file y.bash | script-file y']],
     ['@test "t" {\n  load x\n  run load y\n}', ['2 script-file x.bash | script-file x', '3 script-file y.bash | script-file y']],
+    // The tree has the first command of a test on one line as arguments of `@test`.
+    ['@test "t" { load a; }\nload b', ['1 script-file a.bash | script-file a', '2 script-file b.bash | script-file b']],
+    ['@test "t" { load a; run ./y.sh; }', ['1 script-file a.bash | script-file a', '1 script-process y.sh']],
+    ['@test "$(./n.sh)" { . "$(./m.sh)/x.sh" >"$(./o.sh)"; }', ['1 script-process n.sh', '1 script-process m.sh', '1 script-process o.sh', '1 computed "$(./m.sh)/x.sh"']],
+    ['@test "t" { D=a; load b; }\n@test "t" { cd ..; load b; ./y.sh; }', ['1 script-file b.bash | script-file b', '2 script-file b.bash | script-file b', '2 computed ./y.sh']],
+    ['@test "t" { a/b=1; }\n@test "t { u" { ./x.sh { }; }\n@test "t" { }', []],
     ['sudo load x\ncommand load x\nbuiltin load x', []],
   ], 'app/a.bats');
   describe('in a helper', () => {

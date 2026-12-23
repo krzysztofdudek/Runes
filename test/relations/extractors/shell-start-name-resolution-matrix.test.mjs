@@ -15,6 +15,7 @@ describe('Shell name resolution: where a path starts when the start is known', (
   it('bash-source-escapes-repository-silence', () => runCase('bash-source-escapes-repository-silence'));
   it('bash-source-git-toplevel-edge', () => runCase('bash-source-git-toplevel-edge'));
   it('bash-source-readlink-edge', () => runCase('bash-source-readlink-edge'));
+  it('bash-source-symlink-loop-edge', () => runCase('bash-source-symlink-loop-edge'));
   it('bash-source-suffix-removal-edge', () => runCase('bash-source-suffix-removal-edge'));
   it('bash-source-variable-chain-edge', () => runCase('bash-source-variable-chain-edge'));
   it('bash-source-variable-from-program-silence', () => runCase('bash-source-variable-from-program-silence'));

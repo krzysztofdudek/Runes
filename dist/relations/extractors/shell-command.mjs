@@ -167,9 +167,9 @@ function runByPath(word, folder) {
     if (/^\d+=/.test(word.text))
         return undefined;
     // By its name alone the shell looks in PATH, by a full path it is a program of the machine, and a word that is only a variable is a program most of the time.
-    if (base === 'file' || base === 'home')
+    if (base === 'home')
         return undefined;
-    const written = base === 'nothing' ? writtenIn(word.node) : text;
+    const written = writtenIn(word.node);
     // Where the grammar loses a quote, one word holds the lines up to the next.
     if (written.includes('\n'))
         return undefined;

@@ -32,6 +32,7 @@ describe('source and .', () => {
 
 describe('a script or a program as a command', () => {
   table([
+    ['SUDO=\n$SUDO ./x.sh', ['2 script-process x.sh']],
     ['./x.sh -v', ['1 script-process x.sh']],
     ['a/x', ['1 script-process a/x']],
     ['"$(dirname "$0")/x.sh"', ['1 script-file x.sh']],
@@ -93,7 +94,8 @@ describe('words that run another command', () => {
     table([
       ['@test "t" {\n  run ./x.sh -v\n}', ['2 script-process x.sh']],
       ['@test "t" {\n  run -127 ./x.sh\n  run ! ./y.sh\n  run --separate-stderr --keep-empty-lines -- ./z.sh\n  run -1 bash w.sh\n  run =1 ./v.sh\n}', ['2 script-process x.sh', '3 script-process y.sh', '4 script-process z.sh', '5 script-process w.sh']],
-      ['@test "t" { ./x.sh; }', []],
+      ['@test "t" { ./x.sh; }', ['1 script-process x.sh']],
+      ['@test "t" { bash x.sh -v; run ./y.sh\n  ./z.sh\n}', ['1 script-process x.sh', '1 script-process y.sh', '2 script-process z.sh']],
     ], 'app/a.bats');
   });
 });
@@ -220,4 +222,18 @@ describe('the options of the words that run another command', () => {
     const lines = [...'-m -c -h -V -um -qc'.split(' ').map((o) => `python3 ${o} x.py`), ...'-e -p -pe -h -v --eval --print --run --eval=1'.split(' ').map((o) => `node ${o} x.js`), ...'-c -s -ec --help --version'.split(' ').map((o) => `bash ${o} x.sh`)];
     assert.deepEqual(await shellUses(lines.join('\n')), []);
   });
+});
+
+describe('a loop that follows the links to the script', () => {
+  const loop = (after) => `S="\${BASH_SOURCE[0]}"\nwhile [ -h "$S" ]; do\nD=$(dirname "$S")\nS=$(readlink "$S")\n[[ $S != /* ]] && S="$D/$S"\ndone\n${after}`;
+  table([
+    [loop('D=$(dirname "$S")\nf() { . "$D/x.sh"; . "$(dirname "$S")/y.sh"; }\nf'), ['8 script-file x.sh', '8 script-file y.sh']],
+    // Nothing is given again behind the loop, or something else is.
+    [loop('f() { . "$D/x.sh"; }\nf'), ['7 computed "$D/x.sh"']],
+    [loop('D=$(dirname "$S")\nf() { . "$D/x.sh"; }\nD=/opt\nf'), ['8 computed "$D/x.sh"']],
+    // The function can run inside the loop.
+    [`f() { . "$D/x.sh"; }\n${loop('D=$(dirname "$S")').replace('do\n', 'do\nf\n')}`, ['1 computed "$D/x.sh"']],
+    // One loop in another, and one behind them.
+    [loop('D=$(dirname "$S")\nf() { . "$D/x.sh"; }').replace('do\n', 'do\nwhile [ -h "$S" ]; do D=a; done\nwhile [ -h "$S" ]; do D=b; done\n').replace('done\nD', 'done\nwhile [ -h "$S" ]; do D=c; done\nD'), ['11 script-file x.sh']],
+  ]);
 });

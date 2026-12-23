@@ -86,12 +86,18 @@ function invoked(command, args) {
         word = bare(args[i++].text);
     return { name: word, args: args.slice(i) };
 }
+/** Commands whose words the shell reads as they stand, and that change no variable and no folder of the test: the first one of a test on one line is read when it is one of them. */
+const PLAIN = /^(?:load|run|source|\.|(?:ba|da|k|z)?sh)$|\//;
 /**
- * Whether a command opens a test of bats that goes on below it: `blind` when the body begins on the same line, where the tree has its first command as arguments.
+ * Whether a command opens a test of bats that goes on below it. When the body begins on the same line, the tree has its first command as arguments: `first` is the place of its name there, or -1 where nobody can say what it does.
  */
 function testOf(name, args) {
     const brace = args.indexOf('{');
-    return name !== '@test' || brace < 0 || args.at(-1) === '}' ? undefined : { blind: brace < args.length - 1 };
+    if (name !== '@test' || brace < 0 || args.at(-1) === '}')
+        return undefined;
+    if (brace === args.length - 1)
+        return {};
+    return { first: PLAIN.test(args[brace + 1]) && !args[brace + 1].includes('=') && args.lastIndexOf('{') === brace ? brace + 1 : -1 };
 }
 /** The command a statement is, through its redirects. */
 function statement(node) {
@@ -650,6 +656,8 @@ export function walkShellScript(root, script, onCommand) {
     const printed = new Map();
     const globals = new Map();
     const deferred = [];
+    /** The loops of the top level that follow the links to the script. */
+    const linkLoops = [];
     let topMoved = false;
     let processes = 0;
     const lost = events.torn || root.type === 'ERROR';
@@ -805,7 +813,12 @@ export function walkShellScript(root, script, onCommand) {
                 while (end < list.length && !(list[end].node.type === 'command' && bare(nameOf(list[end].node)?.text ?? '') === '}'))
                     end++;
                 const body = list.slice(i + 1, end);
-                out.push(visit(node), () => void deferred.push({ nodes: body, blind: test.blind }));
+                const args = children(node).filter((p) => p.field === 'argument').map((p) => p.node);
+                const { first } = test;
+                if (first === undefined || first < 0)
+                    out.push(visit(node), () => void deferred.push({ nodes: body, blind: first !== undefined }));
+                else
+                    out.push(() => command(node, [nameOf(node), ...args.slice(0, first)], false), () => void deferred.push({ nodes: body, first: () => command(node, args.slice(first)) }));
                 i = end;
                 continue;
             }
@@ -901,12 +914,13 @@ export function walkShellScript(root, script, onCommand) {
     };
     /** Whether the redirects send away what the command prints. */
     const silenced = (redirects) => redirects.some((r) => r.type === 'file_redirect' && /^(?:1?>|&>)/.test(r.text) && !/^1?>&\s*1$/.test(r.text));
-    const command = (node) => {
+    /** `only` names the words of the one command to run, where the tree holds two in one node. */
+    const command = (node, only, redirected = true) => {
         const parts = children(node);
-        const nameNode = nameOf(node);
+        const nameNode = only === undefined ? nameOf(node) : only[0];
         const assignments = parts.filter((p) => p.field === 'assignment').map((p) => p.node);
-        const args = parts.filter((p) => p.field === 'argument').map((p) => p.node);
-        const redirects = parts.filter((p) => p.field === 'redirect').map((p) => p.node);
+        const args = only?.slice(1) ?? parts.filter((p) => p.field === 'argument').map((p) => p.node);
+        const redirects = redirected ? parts.filter((p) => p.field === 'redirect').map((p) => p.node) : [];
         const subs = (nodes) => () => next(...substitutionsIn(nodes).map(visit));
         const hand = (words, assigns) => onCommand({ node, words, assignments: assigns, folder: folder(), testFolder, functions: events.functions });
         if (nameNode === null) {
@@ -1153,8 +1167,10 @@ export function walkShellScript(root, script, onCommand) {
         const key = linkOfScript(node);
         const itself = key === undefined ? undefined : variable(key);
         next(loop(node, () => sequence(children(node))), () => {
-            if (key !== undefined && itself !== undefined)
-                set(key, itself, node.endIndex);
+            if (key === undefined || itself === undefined)
+                return;
+            set(key, itself, node.endIndex);
+            linkLoops.push({ start: node.startIndex, end: node.endIndex });
         });
     };
     const conditional = (node) => {
@@ -1283,20 +1299,31 @@ export function walkShellScript(root, script, onCommand) {
             tasks.pop()();
     };
     drain();
+    // A loop ends after those inside it, so it takes their place.
+    const outer = [];
+    for (const one of linkLoops) {
+        while (outer.length > 0 && outer.at(-1).start > one.start)
+            outer.pop();
+        outer.push(one);
+    }
+    const starts = outer.map((l) => l.start);
+    const inLinkLoop = (at) => at < (outer[firstFrom(starts, at + 1) - 1]?.end ?? 0);
     for (const [key, count] of events.top) {
-        const entry = count === 1 ? run.variables.get(key) : undefined;
+        // What a loop over the links gives a name is a step on the way: the value behind the loop is the one that counts.
+        const steps = count > 1 && linkLoops.length > 0 ? events.at.get(key).filter(inLinkLoop).length : 0;
+        const entry = count - steps === 1 ? run.variables.get(key) : undefined;
         if (entry !== undefined && !markedSince(ANY, entry.at))
             globals.set(key, { value: entry.value, at: entry.at });
     }
     // Functions and tests of bats run after the top level, each as a process of its own; one defined inside another joins the queue.
     for (let i = 0; i < deferred.length; i++) {
-        const { nodes, name, at, blind } = deferred[i];
+        const { nodes, name, at, blind, first } = deferred[i];
         broken = lost || blind === true ? 1 : 0;
         run = newRun(at, false, topMoved || (name !== undefined && events.moved.has(name)), events.firstCall.get(name ?? '') ?? Infinity);
         processes = 0;
         if (blind === true)
             run.folders.set(FOLDER, UNKNOWN, -1);
-        next(() => sequence(nodes));
+        next(...(first === undefined ? [] : [first]), () => sequence(nodes));
         drain();
     }
 }
