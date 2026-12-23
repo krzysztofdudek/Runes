@@ -118,7 +118,7 @@ Swift binds names over the whole repository, as C# does. [languages/swift.md](la
 | `swift-uses.mts` | names in the place of a type, in an expression, after `extension` and in an attribute |
 | `swift-imports.mts` | imports |
 | `swift-macros.mts` | macros by name, and the module and type `#externalMacro` writes |
-| `swift-environment.mts` | the key paths of SwiftUI's environment |
+| `swift-environment.mts` | the key paths of SwiftUI's environment and focused values |
 | `swift-facts.mts` | the shape of the record, and its text in a key |
 | `swift-manifest.mts` | the targets and the local packages a `Package.swift` writes, read as text |
 | `swift-modules-resolve.mts` | the module of a file, its files, and the module an import names |

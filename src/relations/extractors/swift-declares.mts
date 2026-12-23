@@ -161,7 +161,7 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
   const declarations: SwiftDeclaration[] = [];
   const extensions: SwiftExtension[] = [];
   const lists: { from: Set<string>; to: string[] }[] = [];
-    const damage: Damage = root.hasError ? damageOf(root, lineOf, count) : { from: Infinity, unbalanced: false, stray: false };
+  const damage: Damage = root.hasError ? damageOf(root, lineOf, count) : { from: Infinity, unbalanced: false, stray: false };
   const text = root.hasError ? root.text : '';
   const braceAfter = (index: number): number => {
     const at = text.indexOf('{', index - root.startIndex);
