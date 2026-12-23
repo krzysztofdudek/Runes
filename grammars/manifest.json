@@ -254,10 +254,11 @@
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": false,
+        "optimizedLexer": true
       },
       "sha256": {
-        "wasm": "ab9e891709f5dc88fd6b1b4d33f110fb23e5ddc5e64296caf4a41d0a3e585ebe",
+        "wasm": "c6bc91a65715bb64579c5da651a24b9a4b431af88c3ab0963da82a9d440e6d5f",
         "nodeTypes": "bc49c50d6b8af62df4cfda2675e5142bfba85bc1790ff2693aa0ca1286d5c7fe"
       }
     },
@@ -347,10 +348,11 @@
       "source": {
         "kind": "source",
         "dir": ".",
-        "generate": false
+        "generate": false,
+        "optimizedLexer": true
       },
       "sha256": {
-        "wasm": "5d44eef5c02b4546f01ddc376ed237294b18604f727b192a832a5ce08a040e8f",
+        "wasm": "69544256aa073599a801280515ae1546714387d9f27d80fe6d32f7113985dfad",
         "nodeTypes": "0f21509031ad37902dc05d5828f178fed3545c466ffcf38ef30d969cb64e8e9d"
       }
     },
@@ -589,12 +591,13 @@
         "kind": "source",
         "dir": "css",
         "generate": true,
+        "optimizedLexer": true,
         "patches": [
           "patches/tree-sitter-scss-css-entry.patch"
         ]
       },
       "sha256": {
-        "wasm": "51508b4db0ee041ed16f450323333e54168364a097a27d0c817cff88b27c7c71",
+        "wasm": "052dfb99ebb88eb6aea6d5e961e2ac27b344279f832323719694f969bc11c020",
         "nodeTypes": "862555b7cbbce508900a15107d8147841c6d74da1f0c05921acaa28f2fd0e382"
       }
     },

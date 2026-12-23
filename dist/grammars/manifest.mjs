@@ -100,7 +100,7 @@ export function validateGrammarManifest(value) {
                 errors.push(`${at}.commit: required for a github-release source`);
         }
         else if (s.kind === 'source') {
-            onlyKeys(s, ['kind', 'dir', 'generate', 'sparseTable', 'patches', 'deps'], `${at}.source`, errors);
+            onlyKeys(s, ['kind', 'dir', 'generate', 'sparseTable', 'optimizedLexer', 'patches', 'deps'], `${at}.source`, errors);
             if (typeof s.dir !== 'string' || !REL_PATH.test(s.dir))
                 errors.push(`${at}.source.dir: expected a relative path inside the repository`);
             if (typeof s.generate !== 'boolean')
@@ -109,6 +109,8 @@ export function validateGrammarManifest(value) {
                 errors.push(`${at}.source.sparseTable: expected a boolean`);
             else if (s.sparseTable === true && s.generate !== true)
                 errors.push(`${at}.source.sparseTable: needs generate, which writes the parser.c it changes`);
+            if (s.optimizedLexer !== undefined && typeof s.optimizedLexer !== 'boolean')
+                errors.push(`${at}.source.optimizedLexer: expected a boolean`);
             if (g.repo === undefined)
                 errors.push(`${at}.repo: required for a source build`);
             if (g.commit === undefined)

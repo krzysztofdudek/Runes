@@ -36,6 +36,7 @@ export interface BuiltGrammar {
     from: 'out' | 'shipped' | 'cache' | 'npm' | 'download' | 'source';
 }
 export declare function sparseParseTable(parserC: string, language: string): string;
+export declare function optimizeLexer(parserC: string, language: string): string;
 /**
  * Builds (or fetches, or copies) the pinned grammars into `outDir`, verified by sha256. The sources are tried in order: the files already in `outDir`, the files the package ships, then by the pin's kind the installed npm package, or the cache and then a download or a source build. Every requested grammar is materialized before anything is written, so a failing pin leaves no partial set behind. A grammar whose two files already sit in `outDir` with the pinned bytes is left as it is.
  */

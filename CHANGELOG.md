@@ -2,6 +2,12 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
+## Unreleased
+
+### Fixed
+
+- Parsing `.css` files, however small, no longer takes about 580 MiB for a moment in Node 24; Kotlin took about 410 MiB too much and C++ about 310. If you build or vendor the grammars, build `css`, `kotlin` and `cpp` again: their pins changed, their trees did not. If you check the manifest against a copy of its schema, take the new one, which knows `optimizedLexer`. [docs/languages/stylesheets.md](docs/languages/stylesheets.md)
+
 ## [1.3.0] - 2026-12-23
 
 For someone upgrading from 1.2.0. Runes now reads CSS, SCSS, HTML, Swift and shell scripts. The edges of Go, Java, Kotlin, C#, C, C++, PHP and Ruby stay as they were; those of TypeScript, JavaScript, Python and Rust change as listed here.

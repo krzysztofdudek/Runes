@@ -217,6 +217,17 @@ export function sparseParseTable(parserC: string, language: string): string {
   return (out + parserC.slice(done)).replace(count[0], `#define LARGE_STATE_COUNT ${DENSE_ROWS_KEPT}`);
 }
 
+// The generator writes these lines above a lexer of more than 300 states. Its version decides the last one, and the parser.c of a pin may come from an older version.
+const OPTIMIZER_OFF = /#ifdef _MSC_VER\n#pragma optimize\("", off\)\n#elif defined\(__clang__\)\n#pragma clang optimize off\n#elif defined\(__GNUC__\)\n#pragma GCC optimize \("O0"(?:, "jump-tables")?\)\n#endif\n\n/;
+
+export function optimizeLexer(parserC: string, language: string): string {
+  const optimized = parserC.replace(OPTIMIZER_OFF, '');
+  if (optimized === parserC || /#pragma [^\n]*optimize/.test(optimized)) {
+    throw new Error(`grammar ${language}: optimizedLexer does not find in this parser.c the lines with which tree-sitter turns the optimizer off, or finds more than those.`);
+  }
+  return optimized;
+}
+
 function buildFromSource(pin: GrammarPin, source: Extract<GrammarPin['source'], { kind: 'source' }>, cli: string, patchesRoot: string): { wasm: Buffer; nodeTypes: Buffer } {
   const work = mkdtempSync(path.join(os.tmpdir(), 'runes-grammar-'));
   try {
@@ -226,10 +237,9 @@ function buildFromSource(pin: GrammarPin, source: Extract<GrammarPin['source'], 
     for (const dep of source.deps ?? []) checkout(path.join(repoDir, dep.path), dep.repo, dep.commit);
     const grammarDir = path.join(repoDir, source.dir);
     if (source.generate) execFileSync(cli, ['generate'], { cwd: grammarDir, stdio: ['ignore', 'ignore', 'inherit'] });
-    if (source.sparseTable) {
-      const parserC = path.join(grammarDir, 'src', 'parser.c');
-      writeFileSync(parserC, sparseParseTable(readFileSync(parserC, 'utf8'), pin.language));
-    }
+    const parserC = path.join(grammarDir, 'src', 'parser.c');
+    if (source.sparseTable) writeFileSync(parserC, sparseParseTable(readFileSync(parserC, 'utf8'), pin.language));
+    if (source.optimizedLexer) writeFileSync(parserC, optimizeLexer(readFileSync(parserC, 'utf8'), pin.language));
     const out = path.join(work, 'out.wasm');
     execFileSync(cli, ['build', '--wasm', '-o', out, grammarDir], { cwd: repoDir, stdio: ['ignore', 'ignore', 'inherit'] });
     return { wasm: readFileSync(out), nodeTypes: readFileSync(path.join(grammarDir, 'src', 'node-types.json')) };

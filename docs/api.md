@@ -221,6 +221,8 @@ The grammar manifest and its recipe (`buildGrammars`, `verifyGrammarFiles`, `loa
 
 **Two fields of a pin (from 1.3.0).** `GrammarSource` of the kind `source` gains the optional `sparseTable`. With it the recipe moves the parse table of the generated `parser.c` to tree-sitter's sparse form: the file gets smaller, parsing gets slower, and no tree changes ([languages/swift.md](languages/swift.md), "A smaller table"). `GrammarPin` gains the optional `license`, `{ spdx, file }`, where `file` is a path under `grammars/`. A grammar built from the source of another holds the texts of both. The author of the Groovy grammar states MIT and ships no text, so its file says that and gives the licence with the author's name.
 
+**One more field of a pin (from 1.3.1).** `GrammarSource` of the kind `source` gains the optional `optimizedLexer`. With it the recipe takes out of `parser.c` the pragma with which tree-sitter turns the compiler's optimizer off for a large lexer. No tree changes, and V8 needs far less memory to optimize the file ([languages/stylesheets.md](languages/stylesheets.md), "A lexer V8 can optimize").
+
 | Export | Kind | Consumers |
 |---|---|---|
 | `version` | value | Yggdrasil |

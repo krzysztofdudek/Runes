@@ -9,12 +9,12 @@ export const GRAMMAR_MANIFEST_SCHEMA = 'runes-grammars/1';
  *
  * - `npm`: the prebuilt WASM and node-types.json inside an npm package, exactly as published. The installed package version must equal `version`.
  * - `github-release`: a WASM asset of an upstream GitHub release that never reached npm, downloaded from `url`. node-types.json is read from the pin's `repo` at its `commit`.
- * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `sparseTable`, only with `generate`, moves every row of the parse table but the first two into the sparse form in that parser.c, which keeps the trees and makes the WASM smaller and parsing slower; `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
+ * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `sparseTable`, only with `generate`, moves every row of the parse table but the first two into the sparse form in that parser.c, which keeps the trees and makes the WASM smaller and parsing slower; `optimizedLexer` takes out of parser.c, generated or not, the lines with which tree-sitter turns the compiler's optimizer off for a large lexer, which keeps the trees and spares V8 hundreds of MiB when it optimizes the lexer; `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
  */
 export type GrammarSource =
   | { kind: 'npm'; package: string; version: string; wasmPath: string; nodeTypesPath: string }
   | { kind: 'github-release'; url: string }
-  | { kind: 'source'; dir: string; generate: boolean; sparseTable?: boolean; patches?: string[]; deps?: Array<{ path: string; repo: string; commit: string }> };
+  | { kind: 'source'; dir: string; generate: boolean; sparseTable?: boolean; optimizedLexer?: boolean; patches?: string[]; deps?: Array<{ path: string; repo: string; commit: string }> };
 
 export interface GrammarPin {
   /** Language id, unique in the manifest. */
@@ -119,11 +119,12 @@ export function validateGrammarManifest(value: unknown): string[] {
       if (g.repo === undefined) errors.push(`${at}.repo: required for a github-release source (node-types.json is read from it)`);
       if (g.commit === undefined) errors.push(`${at}.commit: required for a github-release source`);
     } else if (s.kind === 'source') {
-      onlyKeys(s, ['kind', 'dir', 'generate', 'sparseTable', 'patches', 'deps'], `${at}.source`, errors);
+      onlyKeys(s, ['kind', 'dir', 'generate', 'sparseTable', 'optimizedLexer', 'patches', 'deps'], `${at}.source`, errors);
       if (typeof s.dir !== 'string' || !REL_PATH.test(s.dir)) errors.push(`${at}.source.dir: expected a relative path inside the repository`);
       if (typeof s.generate !== 'boolean') errors.push(`${at}.source.generate: expected a boolean`);
       if (s.sparseTable !== undefined && typeof s.sparseTable !== 'boolean') errors.push(`${at}.source.sparseTable: expected a boolean`);
       else if (s.sparseTable === true && s.generate !== true) errors.push(`${at}.source.sparseTable: needs generate, which writes the parser.c it changes`);
+      if (s.optimizedLexer !== undefined && typeof s.optimizedLexer !== 'boolean') errors.push(`${at}.source.optimizedLexer: expected a boolean`);
       if (g.repo === undefined) errors.push(`${at}.repo: required for a source build`);
       if (g.commit === undefined) errors.push(`${at}.commit: required for a source build`);
       if (g.cli !== cliVersion) errors.push(`${at}.cli: a source build must name the manifest's cli.version (${String(cliVersion)})`);

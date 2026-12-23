@@ -11,8 +11,9 @@ import {
   grammarExtensionForPath, getLanguageForExtension, relationLanguageForPath, primaryExtensionForLanguage, getGrammarForExtension, getLanguageDisplayName,
 } from '@chrisdudek/runes/grammars';
 import { makeTempRepo } from './helpers/internal/testkit.mjs';
+import { MAX_JUMPS_TO_ONE_PLACE, mostJumpsToOnePlace } from './helpers/wasm-jumps.mjs';
 import {
-  validateGrammarManifest, parseGrammarManifest, GRAMMAR_MANIFEST_SCHEMA, shippedGrammarsDir, syntaxNodeTypesFile, sparseParseTable,
+  validateGrammarManifest, parseGrammarManifest, GRAMMAR_MANIFEST_SCHEMA, shippedGrammarsDir, syntaxNodeTypesFile, sparseParseTable, optimizeLexer,
 } from './helpers/internal/grammars.mjs';
 
 const require = createRequire(import.meta.url);
@@ -131,7 +132,7 @@ describe('the shipped manifest', () => {
       assert.equal(pin.wasmFile, `tree-sitter-${pin.language}.wasm`);
     }
     assert.deepEqual(scss.source, { kind: 'source', dir: '.', generate: false });
-    assert.deepEqual(css.source, { kind: 'source', dir: 'css', generate: true, patches: ['patches/tree-sitter-scss-css-entry.patch'] });
+    assert.deepEqual(css.source, { kind: 'source', dir: 'css', generate: true, optimizedLexer: true, patches: ['patches/tree-sitter-scss-css-entry.patch'] });
     assert.equal(css.sha256.nodeTypes, scss.sha256.nodeTypes, 'the two grammars have the same node names');
     assert.equal(typeof css.note, 'string');
   });
@@ -204,6 +205,11 @@ describe('validateGrammarManifest', () => {
     assert.deepEqual(validateGrammarManifest(pinned({ generate: false, sparseTable: false })), []);
   });
 
+  test('a source may ask for an optimized lexer, generated or not, and the field is a boolean', () => {
+    for (const generate of [true, false]) assert.deepEqual(validateGrammarManifest(pinned({ generate, optimizedLexer: true })), []);
+    assert.deepEqual(validateGrammarManifest(pinned({ optimizedLexer: 'yes' })), ['manifest.grammars[0].source.optimizedLexer: expected a boolean']);
+  });
+
   test('sparseTable without generate, and a licence that is not an SPDX expression with a file under licenses/, are refused', () => {
     const errorsOf = (source, extra) => validateGrammarManifest(pinned(source, extra));
     assert.deepEqual(errorsOf({ sparseTable: 'yes' }), ['manifest.grammars[0].source.sparseTable: expected a boolean']);
@@ -216,6 +222,55 @@ describe('validateGrammarManifest', () => {
   test('syntaxNodeTypesFile names the node-types.json beside a grammar', () => {
     assert.equal(syntaxNodeTypesFile('tree-sitter-c_sharp.wasm'), 'tree-sitter-c_sharp.node-types.json');
   });
+});
+
+// The lines tree-sitter's generator writes above a lexer of more than 300 states: 0.27.2 with "jump-tables", the older ones that wrote the parser.c of some pins without.
+const optimizerOff = (gcc) => `#ifdef _MSC_VER
+#pragma optimize("", off)
+#elif defined(__clang__)
+#pragma clang optimize off
+#elif defined(__GNUC__)
+#pragma GCC optimize (${gcc})
+#endif
+
+`;
+
+describe('optimizedLexer', () => {
+  const parser = (pragma) => `#include "tree_sitter/parser.h"\n\n${pragma}#define STATE_COUNT 6\n`;
+
+  test('takes the lines that turn the compiler\'s optimizer off out of parser.c, in each form the generator has written', () => {
+    for (const gcc of ['"O0"', '"O0", "jump-tables"']) assert.equal(optimizeLexer(parser(optimizerOff(gcc)), 'toy'), parser(''), gcc);
+  });
+
+  test('refuses a parser.c without those lines, and one that turns the optimizer off in another way', () => {
+    assert.throws(() => optimizeLexer(parser(''), 'toy'), /^Error: grammar toy: optimizedLexer /);
+    assert.throws(() => optimizeLexer(parser('#pragma clang optimize off\n'), 'toy'), /^Error: grammar toy: optimizedLexer /);
+    assert.throws(() => optimizeLexer(parser(optimizerOff('"O0"')) + '#pragma clang optimize off\n', 'toy'), /^Error: grammar toy: optimizedLexer /);
+  });
+});
+
+describe('what V8 needs to optimize a grammar', () => {
+  test('the reader counts each br, br_if, entry of a br_table and return by the place it leads to', () => {
+    const wasm = (...code) => Uint8Array.from([0, 0x61, 0x73, 0x6d, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0, 10, code.length + 4, 1, code.length + 2, 0, ...code, 0x0b]);
+    const read = (...code) => {
+      const bytes = wasm(...code);
+      assert.ok(WebAssembly.validate(bytes), 'the example is a valid module');
+      return mostJumpsToOnePlace(bytes);
+    };
+    const zero = [0x41, 0];
+    assert.equal(read(), 0);
+    assert.equal(read(0x02, 0x40, ...zero, 0x0d, 0, ...zero, 0x0d, 0, 0x0c, 0, 0x0b), 3);
+    assert.equal(read(0x02, 0x40, 0x02, 0x40, ...zero, 0x0e, 3, 1, 0, 1, 1, 0x0b, ...zero, 0x0d, 0, 0x0b), 4);
+    assert.equal(read(0x02, 0x40, ...zero, 0x0d, 1, ...zero, 0x0d, 0, 0x0f, 0x0b), 2);
+    assert.throws(() => mostJumpsToOnePlace(wasm(0xfd, 0)), /0xfd is not one this reader knows/);
+  });
+
+  for (const { language, wasmFile } of manifest.grammars.filter((g) => existsSync(path.join(root, '.grammars', g.wasmFile)))) {
+    test(`${language}: no place of a function takes more jumps than V8 can hold in little memory`, () => {
+      const jumps = mostJumpsToOnePlace(readFileSync(path.join(root, '.grammars', wasmFile)));
+      assert.ok(jumps <= MAX_JUMPS_TO_ONE_PLACE, `${jumps} jumps lead to one place of a function in ${wasmFile}, more than ${MAX_JUMPS_TO_ONE_PLACE}: V8 takes hundreds of MiB to optimize it. Give the pin's source optimizedLexer, or find what else makes them (docs/languages/stylesheets.md, "A lexer V8 can optimize").`);
+    });
+  }
 });
 
 const DENSE_PARSER = `#define STATE_COUNT 6
@@ -513,6 +568,28 @@ describe('buildGrammars and verifyGrammarFiles', () => {
       }] };
       await buildGrammars({ outDir: path.join(out, 'g'), manifest: m, resolveFrom: path.join(out, 'proj'), cacheDir: path.join(out, 'cache'), shippedDir: path.join(out, 'none-shipped') });
       assert.equal(readFileSync(path.join(out, 'g', 'tree-sitter-toy.wasm'), 'utf8'), SPARSE_PARSER);
+    } finally {
+      grammar.cleanup();
+      rmSync(out, { recursive: true, force: true });
+    }
+  });
+
+  test('optimizedLexer rewrites parser.c before the build, one that was not generated too', { skip: process.platform === 'win32' && 'the stand-in CLI is a shell script, and Windows refuses source builds anyway' }, async () => {
+    const out = tmp();
+    const parserC = '#define STATE_COUNT 6\n';
+    const grammar = makeTempRepo({ files: { 'src/parser.c': optimizerOff('"O0"') + parserC, 'src/node-types.json': '[]\n' } });
+    try {
+      const cliDir = path.join(out, 'proj', 'node_modules', 'tree-sitter-cli');
+      mkdirSync(cliDir, { recursive: true });
+      writeFileSync(path.join(cliDir, 'package.json'), JSON.stringify({ name: 'tree-sitter-cli', version: manifest.cli.version }));
+      writeFileSync(path.join(cliDir, 'tree-sitter'), `#!/bin/sh\ncase "$1" in\n  --version) echo "tree-sitter ${manifest.cli.version}";;\n  build) cat "$5/src/parser.c" > "$4";;\nesac\n`, { mode: 0o755 });
+      const m = { ...structuredClone(manifest), grammars: [{
+        language: 'toy', wasmFile: 'tree-sitter-toy.wasm', repo: grammar.dir, commit: grammar.git('rev-parse', 'HEAD').trim(), cli: manifest.cli.version,
+        source: { kind: 'source', dir: '.', generate: false, optimizedLexer: true },
+        sha256: { wasm: sha(parserC), nodeTypes: sha('[]\n') },
+      }] };
+      await buildGrammars({ outDir: path.join(out, 'g'), manifest: m, resolveFrom: path.join(out, 'proj'), cacheDir: path.join(out, 'cache'), shippedDir: path.join(out, 'none-shipped') });
+      assert.equal(readFileSync(path.join(out, 'g', 'tree-sitter-toy.wasm'), 'utf8'), parserC);
     } finally {
       grammar.cleanup();
       rmSync(out, { recursive: true, force: true });

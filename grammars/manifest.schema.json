@@ -219,6 +219,10 @@
                   "type": "boolean",
                   "description": "After generate and before the build, move every row of the parse table in parser.c but the first two into the sparse table. Same trees, smaller WASM, slower parsing. Needs generate."
                 },
+                "optimizedLexer": {
+                  "type": "boolean",
+                  "description": "Before the build, take out of parser.c the lines with which tree-sitter turns the compiler's optimizer off for a lexer of more than 300 states. Same trees, smaller WASM, and V8 needs far less memory to optimize the lexer."
+                },
                 "patches": {
                   "type": "array",
                   "items": {

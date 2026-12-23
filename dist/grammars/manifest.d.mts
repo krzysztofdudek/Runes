@@ -7,7 +7,7 @@ export declare const GRAMMAR_MANIFEST_SCHEMA = "runes-grammars/1";
  *
  * - `npm`: the prebuilt WASM and node-types.json inside an npm package, exactly as published. The installed package version must equal `version`.
  * - `github-release`: a WASM asset of an upstream GitHub release that never reached npm, downloaded from `url`. node-types.json is read from the pin's `repo` at its `commit`.
- * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `sparseTable`, only with `generate`, moves every row of the parse table but the first two into the sparse form in that parser.c, which keeps the trees and makes the WASM smaller and parsing slower; `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
+ * - `source`: built from the pin's `repo` at its `commit` with the manifest's tree-sitter CLI. `dir` is the grammar directory inside the repository; `generate` regenerates parser.c from grammar.js first (needed when patches change the grammar); `sparseTable`, only with `generate`, moves every row of the parse table but the first two into the sparse form in that parser.c, which keeps the trees and makes the WASM smaller and parsing slower; `optimizedLexer` takes out of parser.c, generated or not, the lines with which tree-sitter turns the compiler's optimizer off for a large lexer, which keeps the trees and spares V8 hundreds of MiB when it optimizes the lexer; `patches` are applied in order, as paths relative to grammars/; `deps` are other grammar repositories checked out at a pinned commit under `path` (a grammar.js that `require`s another one).
  */
 export type GrammarSource = {
     kind: 'npm';
@@ -23,6 +23,7 @@ export type GrammarSource = {
     dir: string;
     generate: boolean;
     sparseTable?: boolean;
+    optimizedLexer?: boolean;
     patches?: string[];
     deps?: Array<{
         path: string;
