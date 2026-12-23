@@ -48,7 +48,7 @@ function webpackFile(deps, place, inline) {
         return found;
     return deps.files.isFile(place) ? 'stop' : file(deps, `${place}.css`);
 }
-/** What webpack finds at a place: the file, then the folder with its fields and its index. `asked`: the fields already followed, as one may name another folder, and two folders each other. */
+/** What webpack finds at a place: the file, then the folder with its fields and its index. `asked`: the fields already followed, as one may name another folder, and two folders each other: webpack refuses such a round. */
 function webpackAt(deps, place, folderOnly, inline, asked = new Set()) {
     const found = folderOnly ? undefined : webpackFile(deps, place, inline);
     if (found !== undefined)
@@ -58,8 +58,10 @@ function webpackAt(deps, place, folderOnly, inline, asked = new Set()) {
         return 'stop';
     const at = (target, folder, name) => {
         const key = `${place}/${name}`;
-        if (target === place || asked.has(key))
+        if (target === place)
             return undefined;
+        if (asked.has(key))
+            return 'stop';
         asked.add(key);
         return webpackAt(deps, target, folder, inline, asked);
     };
@@ -115,15 +117,15 @@ function readingOf(tool, address, inline, fromFile) {
     const place = joined(own, fromFile);
     return { named: nameOf(address, inline, fromFile), place, inline, folderOnly: alone || own.endsWith('/') || place === '' };
 }
-/** What a tool finds for an address already cut of its `?` and `#`. */
-function look(tool, address, query, inline, fromFile, deps) {
+/** What a tool finds for an address already cut of its `?` and `#`. `backslash`: a `\` stands in it as written, and then no tool looks further than for the name Less gives the file. */
+function look(tool, { address, query, backslash }, inline, fromFile, deps) {
     // Vite finds an address with `?` or `#` in `paths` alone, and only some of the time.
     if (tool === 'vite' && query)
         return undefined;
     const reading = readingOf(tool, address, inline, fromFile);
     if (reading === undefined)
         return undefined;
-    for (const step of STEPS[tool]) {
+    for (const step of backslash ? [named] : STEPS[tool]) {
         const found = step(reading, deps);
         if (found === 'stop')
             return undefined;
@@ -158,17 +160,17 @@ function addressOf(specifier, fromFile, deps) {
     const read = specifier.replace(/\\/g, '/');
     // A `#` at the start or right behind `~` is part of the name, which only an alias leads anywhere.
     const cut = [...read.matchAll(/[?#]/g)].find((mark) => !(mark[0] === '#' && (mark.index === 0 || read[mark.index - 1] === '~')));
-    return { address: cut === undefined ? read : read.slice(0, cut.index), query: cut !== undefined };
+    return { address: cut === undefined ? read : read.slice(0, cut.index), query: cut !== undefined, backslash: read !== specifier };
 }
 /** The file a Less import names (`less-import`, `less-inline`), as each of `tools` finds it. */
 export function lessImportOf(use, tools, deps) {
     const before = addressOf(use.specifier, use.fromFile, deps);
     if ('answer' in before)
         return before.answer;
-    const { address, query } = before;
+    const { address } = before;
     if (address === '')
         return UNFOLLOWED;
-    const found = agreed(tools.map((tool) => look(tool, address, query, use.callForm === 'less-inline', use.fromFile, deps)));
+    const found = agreed(tools.map((tool) => look(tool, before, use.callForm === 'less-inline', use.fromFile, deps)));
     return found ?? nothing(address, use.fromFile, deps);
 }
 /** The file a Less import names (`less-import`, `less-inline`). */

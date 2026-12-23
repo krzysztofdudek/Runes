@@ -30,6 +30,9 @@ const TABLE = [
   ['t-3.3', ['t-3.3.less'], 't-3.3.less', 't-3.3.less', 't-3.3.less'],
   ['a.CSS', ['a.CSS'], '-', '-', 'a.CSS'],
   ['x\\y', ['x/y.less'], 'x/y.less', 'x/y.less', 'x/y.less'],
+  ['x\\y', ['x/y.css'], '-', '-', '-'],
+  ['x\\y', ['x/y/index.less'], '-', '-', '-'],
+  ['~x\\y', ['x/y.less'], '-', '-', '-'],
   ['a?v=1', ['a.less'], 'a.less', 'a.less', '-'],
   ['a#f', ['a.less'], 'a.less', 'a.less', '-'],
   ['~a', ['a.less'], '-', '-', '-'],
@@ -153,9 +156,9 @@ describe('a folder with a package.json', () => {
   it('is unfollowed where `main` names a folder whose own `main` names a script', () => {
     expect(ask('webpack', { main: 's' }, ['s/x.js', 'index.less'], { 'd/a/s/package.json': '{"main":"x.js"}' })).toEqual(unfollowed);
   });
-  it('ends where fields name each other round', () => {
-    expect(ask('webpack', { less: 's' }, ['index.css', 's/index.less'], { 'd/a/s/package.json': '{"less":".."}' })).toEqual(file('d/a/index.css'));
-    expect(ask('webpack', { less: '../b' }, ['index.less'], { 'd/b/package.json': '{"less":"../a"}' })).toEqual(file('d/a/index.less'));
+  it('gives nothing where fields name each other round, which webpack refuses', () => {
+    expect(ask('webpack', { less: 's' }, ['index.css', 's/index.less'], { 'd/a/s/package.json': '{"less":".."}' })).toEqual(unfollowed);
+    expect(ask('webpack', { less: '../b' }, ['index.less'], { 'd/b/package.json': '{"less":"../a"}' })).toEqual(unfollowed);
   });
 });
 
