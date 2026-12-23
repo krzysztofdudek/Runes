@@ -3,10 +3,12 @@ import { runCase } from '../reference-case-runner.mjs';
 
 // The cases under reference/relations/css/ of CSS Modules and Tailwind.
 describe('CSS name resolution: CSS Modules and Tailwind', () => {
+  it('css-composes-alias-beside-folder-edge', () => runCase('css-composes-alias-beside-folder-edge'));
   it('css-composes-bare-file-edge', () => runCase('css-composes-bare-file-edge'));
   it('css-composes-from-file-edge', () => runCase('css-composes-from-file-edge'));
   it('css-composes-global-silence', () => runCase('css-composes-global-silence'));
   it('css-composes-local-silence', () => runCase('css-composes-local-silence'));
+  it('css-composes-relative-alias-edge', () => runCase('css-composes-relative-alias-edge'));
   it('css-composes-two-sources-edge', () => runCase('css-composes-two-sources-edge'));
   it('css-composes-value-name-last-edge', () => runCase('css-composes-value-name-last-edge'));
   it('css-icss-import-edge', () => runCase('css-icss-import-edge'));

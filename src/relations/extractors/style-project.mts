@@ -4,17 +4,19 @@ import { reportUnreadable, type DiagnosticSink } from '../diagnostics.mjs';
 import { BUNDLER_CONFIG_FILES, makeAliasTable, readBundlerAliases, readViteLoadPaths, viteMovesRoot, type AliasAnswer, type AliasEntry, type AliasTable } from './bundler-alias.mjs';
 import { joinUnder, matchPattern, parseJsoncAt, type TsResolveDeps } from './typescript-resolve.mjs';
 
+export type StyleTool = 'vite' | 'webpack';
+
 /** The settings that govern one stylesheet. */
 export interface StyleSettings {
   /** The nearest folder at or above the sheet that holds a Vite or webpack configuration, and whose they are. `/` and `~/` start there. undefined: there is none, and only then the `paths` of a tsconfig apply. */
   bundler?: {
     dir: string;
-    tools: ReadonlyArray<'vite' | 'webpack'>;
+    tools: readonly StyleTool[];
     /** Whether a Vite configuration sets `root` or `publicDir`, so that `/` and `~/` start in a place Runes does not follow. */
     movesRoot: boolean;
   };
-  /** What the aliases of that folder make of an address as it is written. undefined: none takes it. `unknown`: one that cannot be read may take it, or two disagree. */
-  alias(specifier: string): AliasAnswer | undefined;
+  /** What the aliases of that folder make of an address as it is written; with `tool`, those of its configuration alone. undefined: none takes it. `unknown`: one that cannot be read may take it, or two disagree. */
+  alias(specifier: string, tool?: StyleTool): AliasAnswer | undefined;
   /** The folders Sass searches, in order, one list for each configuration of the nearest folder that sets any; `'unknown'` for a list that cannot be read. */
   loadPaths: ReadonlyArray<readonly string[] | 'unknown'>;
   /** Whether a PostCSS configuration gives `postcss-import` a `path` or a `resolve`, so that a bare name may lead anywhere. */
@@ -35,7 +37,9 @@ const GIVES_PATH = /\b(?:path|resolve)["']?\s*:|[{,]\s*(?:path|resolve)\s*[,}]/;
 
 interface Tools {
   bundler: NonNullable<StyleSettings['bundler']>;
+  /** The aliases of every configuration together. */
   table: AliasTable;
+  byTool: Map<StyleTool, AliasTable>;
 }
 
 /** The value `of` gives for the nearest folder at or above a file that has one, each folder asked once. */
@@ -139,20 +143,24 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
   };
 
   const toolsFor = nearest<Tools>((dir) => {
-    const lists: Array<AliasEntry[] | 'unknown'> = [];
-    const tools = new Set<'vite' | 'webpack'>();
+    const lists = new Map<StyleTool, Array<AliasEntry[] | 'unknown'>>();
     let movesRoot = false;
     for (const [name, kind] of TOOL_FILES) {
       const file = joinRel(dir, name);
       if (!files.isFile(file)) continue;
-      tools.add(kind as 'vite' | 'webpack');
+      const tool = kind as StyleTool;
+      const own = lists.get(tool) ?? [];
+      lists.set(tool, own);
       const text = configurationText(file);
       const read = text === undefined ? 'unknown' : readBundlerAliases(text, kind, dir);
-      if (read === 'unknown') lists.push('unknown');
-      else lists.push(...read);
+      if (read === 'unknown') own.push('unknown');
+      else own.push(...read);
       if (kind === 'vite') movesRoot ||= text === undefined || viteMovesRoot(text);
     }
-    return tools.size === 0 ? undefined : { bundler: { dir, tools: [...tools], movesRoot }, table: makeAliasTable(lists) };
+    if (lists.size === 0) return undefined;
+    const byTool = new Map([...lists].map(([tool, own]) => [tool, makeAliasTable(own)]));
+    const table = byTool.size === 1 ? [...byTool.values()][0]! : makeAliasTable([...lists.values()].flat());
+    return { bundler: { dir, tools: [...lists.keys()], movesRoot }, table, byTool };
   });
 
   const postcssFor = nearest<boolean>((dir) => {
@@ -189,7 +197,7 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
       const tools = toolsFor(fromFile);
       return {
         bundler: tools?.bundler,
-        alias: (specifier) => (tools === undefined ? tsPaths(specifier, fromFile) : tools.table.lookup(specifier)),
+        alias: (specifier, tool) => (tools === undefined ? tsPaths(specifier, fromFile) : ((tool && tools.byTool.get(tool)) ?? tools.table).lookup(specifier)),
         // Asked by Sass alone: a `.css` address pays nothing for it.
         get loadPaths() {
           return loadPathsFor(fromFile);

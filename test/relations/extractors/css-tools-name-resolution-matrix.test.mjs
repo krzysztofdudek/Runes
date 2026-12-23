@@ -3,7 +3,8 @@ import { runCase } from '../reference-case-runner.mjs';
 
 // The cases under reference/relations/css/ of where the build tools look: endings, folders, /, ~, aliases and packages of the repository.
 describe('CSS name resolution: where tools look', () => {
-  it('css-import-alias-beside-folder-silence', () => runCase('css-import-alias-beside-folder-silence'));
+  it('css-import-alias-beside-folder-edge', () => runCase('css-import-alias-beside-folder-edge'));
+  it('css-import-alias-beside-folder-two-tools-silence', () => runCase('css-import-alias-beside-folder-two-tools-silence'));
   it('css-import-alias-extensionless-edge', () => runCase('css-import-alias-extensionless-edge'));
   it('css-import-alias-folder-style-edge', () => runCase('css-import-alias-folder-style-edge'));
   it('css-import-alias-to-name-beside-edge', () => runCase('css-import-alias-to-name-beside-edge'));

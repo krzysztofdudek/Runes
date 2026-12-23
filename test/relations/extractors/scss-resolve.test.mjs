@@ -261,7 +261,37 @@ describe('a folder whose package.json names the sheet', () => {
   });
   it('comes after an alias under webpack, and before it under Vite', () => {
     expect(answer({ sass: 'x.scss' }, WEBPACK, ['s/index.scss'])).toEqual(file('s/index.scss'));
-    expect(answer({ sass: 'x.scss' }, { ...WEBPACK, ...VITE }, ['s/index.scss'])).toEqual(unfollowed);
+    expect(answer({ sass: 'x.scss' }, { ...WEBPACK, ...VITE }, ['s/index.scss'])).toEqual(split('d/a/x.scss', 's/index.scss'));
+  });
+});
+
+describe('an alias that two configured tools do not share', () => {
+  const vite = (alias) => ({ 'vite.config.js': `import path from 'node:path';\nexport default { resolve: { alias: { ${alias} } } };` });
+  const webpack = (alias) => ({ 'webpack.config.js': `const path = require('path');\nmodule.exports = { resolve: { alias: { ${alias} } } };` });
+  const at = (key, folder) => `'${key}': path.resolve(__dirname, '${folder}')`;
+  const ui = { 'package.json': '{"workspaces":["p/*"]}', 'p/ui/package.json': '{"name":"ui"}' };
+  const files = ['s/a.scss', 't/a.scss', 'p/ui/a.scss'];
+  it('is ambiguous where the other tool takes another file', () => {
+    expect(ask(files, 'ui/a', { manifests: { ...ui, ...vite(at('ui', 's')), ...webpack('') } })).toEqual(split('p/ui/a.scss', 's/a.scss'));
+    expect(ask(files, 'ui/a', { manifests: { ...ui, ...vite(''), ...webpack(at('ui', 's')) } })).toEqual(split('p/ui/a.scss', 's/a.scss'));
+    expect(ask(files, 'x/a', { manifests: { ...vite(at('x', 's')), ...webpack(at('x', 't')) } })).toEqual(split('s/a.scss', 't/a.scss'));
+    expect(ask(files, '/x/a', { manifests: { ...vite(at('/x', 's')), ...webpack(at('/x', 't')) } })).toEqual(split('s/a.scss', 't/a.scss'));
+    expect(ask(files, '~x/a', { manifests: { ...vite(at('~x', 's')), ...webpack(at('x', 't')) } })).toEqual(split('s/a.scss', 't/a.scss'));
+  });
+  it('is the file of the one tool that finds any', () => {
+    expect(ask(files, 'x/a', { manifests: { ...vite(at('x', 's')), ...webpack('') } })).toEqual(file('s/a.scss'));
+    expect(ask(files, 'x/a', { manifests: { ...vite(''), ...webpack(at('x', 's')) } })).toEqual(file('s/a.scss'));
+    expect(ask([], 'x/a', { manifests: { ...vite(at('x', 's')), ...webpack('') } })).toEqual(unfollowed);
+  });
+  it('is unfollowed where the other tool may take what is not seen', () => {
+    expect(ask(files, 'x/a', { manifests: { 'package.json': '{"dependencies":{"x":"1"}}', ...vite(at('x', 's')), ...webpack('') } })).toEqual(unfollowed);
+    expect(ask(files, 'x/a', { manifests: { ...vite(at('x', 's')), ...webpack('...more') } })).toEqual(unfollowed);
+  });
+  it('takes no relative address, not even with a key such as ./x', () => {
+    for (const tools of [vite(at('./x', 's')), webpack(at('./x', 's')), { ...vite(at('./x', 's')), ...webpack(at('./x', 's')) }]) expect(ask(files, './x/a', { manifests: tools })).toEqual(unfollowed);
+  });
+  it('does not matter beside the sheet, where Sass looks first', () => {
+    expect(ask(['d/x/a.scss', ...files], 'x/a', { manifests: { ...vite(at('x', 's')), ...webpack('') } })).toEqual(file('d/x/a.scss'));
   });
 });
 
