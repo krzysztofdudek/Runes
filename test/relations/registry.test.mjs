@@ -47,6 +47,15 @@ describe('the extractors of stylesheets', () => {
   });
 });
 
+describe('the extractor of Less', () => {
+  it('is registered for less, and declares no key', () => {
+    const extractor = extractorForLanguage('less');
+    expect([...extractor.languages]).toEqual(['less']);
+    expect(extractor.rev).toBe(1);
+    expect(extractor.declarations({ path: 'a.less', content: '', tree: undefined, language: 'less' })).toEqual([]);
+  });
+});
+
 describe('the extractor of shell scripts', () => {
   it('is one for bash and zsh, and declares no key', () => {
     const extractor = extractorForLanguage('bash');

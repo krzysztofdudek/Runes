@@ -12,6 +12,7 @@ import { csharpExtractor } from './csharp.mjs';
 import { rubyExtractor } from './ruby.mjs';
 import { cssExtractor } from './css.mjs';
 import { scssExtractor } from './scss.mjs';
+import { lessExtractor } from './less.mjs';
 import { htmlExtractor } from './html.mjs';
 import { swiftExtractor } from './swift.mjs';
 import { shellExtractor } from './shell.mjs';
@@ -30,6 +31,7 @@ const EXTRACTORS: DependencyExtractor[] = [
   rubyExtractor, // Ruby (.rb) — require_relative PATH + constant SymbolTable; mostly silent (reopening → ambiguous)
   cssExtractor, // CSS (.css)
   scssExtractor, // SCSS (.scss)
+  lessExtractor, // Less (.less)
   htmlExtractor, // HTML (.html/.htm)
   swiftExtractor, // Swift (.swift) — names over the whole repository, resolved as a path
   shellExtractor, // shell scripts (bash, zsh)
