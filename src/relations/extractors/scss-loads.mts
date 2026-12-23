@@ -1,11 +1,10 @@
 import type { Node } from 'web-tree-sitter';
+import { sassImportItems } from './css-imports.mjs';
 import { cssAddress, type CssAddress } from './css-text.mjs';
 import { lineReader } from './lines.mjs';
 import { single, type DetectedDep, type ParsedFile, type StyleCallForm } from './types.mjs';
 
 const COMMENTS = new Set(['block_comment', 'inline_comment']);
-/** What may stand after an address of `@import` before the item ends. Anything else makes the item plain CSS, also what the grammar puts outside the statement. */
-const BEFORE_ITEM_END = /(?:\s+|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*/y;
 
 const code = (node: Node): Node[] => node.children.filter((child) => !COMMENTS.has(child.type));
 const childOf = (node: Node, type: string): Node | undefined => node.children.find((child) => child.type === type);
@@ -32,24 +31,11 @@ export function scssLoadUses(file: ParsedFile): DetectedDep[] {
     uses.push(single({ kind: 'path', specifier: address.specifier, callForm: address.computed ? 'computed' : callForm }, 'import', lineOf(address)));
   };
 
-  const endsItem = (node: Node): boolean => {
-    BEFORE_ITEM_END.lastIndex = node.endIndex;
-    BEFORE_ITEM_END.test(content);
-    const next = content[BEFORE_ITEM_END.lastIndex];
-    return next === undefined || next === ',' || next === ';' || next === '}';
-  };
-
   const importItems = (statement: Node): void => {
-    const [keyword, ...rest] = code(statement);
-    if (keyword?.text !== '@import') return;
-    for (const item of items(rest.filter((node) => node.type !== ';'))) {
-      const [string] = item;
-      if (item.length !== 1 || string!.type !== 'string' || !endsItem(string!)) continue;
-      const address = cssAddress(string!, 'scss');
-      if (address === undefined) continue;
-      const { specifier } = address;
-      if ((specifier.length > 4 && specifier.endsWith('.css')) || /^(?:https?:)?\/\//.test(specifier)) continue;
-      add({ ...address, computed: address.computed || specifier.includes('#{') }, 'sass-import');
+    if (statement.firstChild?.text !== '@import') return;
+    for (const { first, plain } of sassImportItems(statement, content)) {
+      const address = plain ? undefined : cssAddress(first, 'scss');
+      if (address !== undefined) add({ ...address, computed: address.computed || address.specifier.includes('#{') }, 'sass-import');
     }
   };
 

@@ -1,9 +1,8 @@
+import { sassImportItems } from './css-imports.mjs';
 import { cssAddress } from './css-text.mjs';
 import { lineReader } from './lines.mjs';
 import { single } from './types.mjs';
 const COMMENTS = new Set(['block_comment', 'inline_comment']);
-/** What may stand after an address of `@import` before the item ends. Anything else makes the item plain CSS, also what the grammar puts outside the statement. */
-const BEFORE_ITEM_END = /(?:\s+|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*/y;
 const code = (node) => node.children.filter((child) => !COMMENTS.has(child.type));
 const childOf = (node, type) => node.children.find((child) => child.type === type);
 /** Sass reads `_` and `-` in the name of a mixin or a function as one character. */
@@ -29,27 +28,13 @@ export function scssLoadUses(file) {
             return;
         uses.push(single({ kind: 'path', specifier: address.specifier, callForm: address.computed ? 'computed' : callForm }, 'import', lineOf(address)));
     };
-    const endsItem = (node) => {
-        BEFORE_ITEM_END.lastIndex = node.endIndex;
-        BEFORE_ITEM_END.test(content);
-        const next = content[BEFORE_ITEM_END.lastIndex];
-        return next === undefined || next === ',' || next === ';' || next === '}';
-    };
     const importItems = (statement) => {
-        const [keyword, ...rest] = code(statement);
-        if (keyword?.text !== '@import')
+        if (statement.firstChild?.text !== '@import')
             return;
-        for (const item of items(rest.filter((node) => node.type !== ';'))) {
-            const [string] = item;
-            if (item.length !== 1 || string.type !== 'string' || !endsItem(string))
-                continue;
-            const address = cssAddress(string, 'scss');
-            if (address === undefined)
-                continue;
-            const { specifier } = address;
-            if ((specifier.length > 4 && specifier.endsWith('.css')) || /^(?:https?:)?\/\//.test(specifier))
-                continue;
-            add({ ...address, computed: address.computed || specifier.includes('#{') }, 'sass-import');
+        for (const { first, plain } of sassImportItems(statement, content)) {
+            const address = plain ? undefined : cssAddress(first, 'scss');
+            if (address !== undefined)
+                add({ ...address, computed: address.computed || address.specifier.includes('#{') }, 'sass-import');
         }
     };
     // The names `sass:meta` has in this file (`''` after `as *`), and the mixins and functions the file declares itself.

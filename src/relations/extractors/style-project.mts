@@ -30,6 +30,9 @@ export interface StyleProject {
 }
 
 const PARTIAL = /(?:^|\/)_[^/]*\.scss$/;
+/** The configurations of the tools that read a `url()` of a partial from the partial. Next.js reads no `next.config.cjs`. */
+const REBASING_FILES = [...BUNDLER_CONFIG_FILES.filter(([, kind]) => kind === 'vite').map(([name]) => name), 'next.config.js', 'next.config.mjs', 'next.config.ts', 'next.config.mts', 'angular.json'];
+const WEBPACK_FILES = BUNDLER_CONFIG_FILES.filter(([, kind]) => kind === 'webpack').map(([name]) => name);
 const TOOL_FILES = BUNDLER_CONFIG_FILES.filter(([, kind]) => kind !== 'babel');
 const POSTCSS_FILES = ['postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs', 'postcss.config.ts', 'postcss.config.cts', 'postcss.config.mts', '.postcssrc', '.postcssrc.json', '.postcssrc.yml', '.postcssrc.yaml', '.postcssrc.js', '.postcssrc.cjs', '.postcssrc.mjs', '.postcssrc.ts'];
 // Loose on purpose: a configuration read as giving a path where it gives none only turns `outside` into `unfollowed`.
@@ -163,6 +166,13 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
     return { bundler: { dir, tools: [...lists.keys()], movesRoot }, table, byTool };
   });
 
+  /** Whether the tools of the nearest folder that configures any all read a `url()` from the file that writes it: webpack alone, among them, does not. */
+  const rebasedFor = nearest<boolean>((dir) => {
+    const has = (names: readonly string[]): boolean => names.some((name) => files.isFile(joinRel(dir, name)));
+    if (has(WEBPACK_FILES)) return false;
+    return has(REBASING_FILES) ? true : undefined;
+  });
+
   const postcssFor = nearest<boolean>((dir) => {
     const texts: string[] = [];
     for (const name of POSTCSS_FILES) {
@@ -192,6 +202,13 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
     return own && targets.length > 0 ? { kind: 'path', path: targets[0]! } : undefined;
   };
 
+  /** Vite moves back the addresses of the files its own importer resolves, and Sass alone reads a load path: a partial there may be read from the starting sheet. */
+  const viteLoadPathsFor = nearest<LoadPathSources['vite']>((dir) => {
+    const { vite } = sourcesAt(dir);
+    return vite.length > 0 ? vite : undefined;
+  });
+  const onViteLoadPath = (fromFile: string): boolean => (viteLoadPathsFor(fromFile) ?? []).some((list) => list === 'unknown' || list.some((folder) => folder === '' || fromFile.startsWith(`${folder}/`)));
+
   return {
     settingsFor: (fromFile) => {
       const tools = toolsFor(fromFile);
@@ -205,6 +222,7 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
         postcssPaths: postcssFor(fromFile) === true,
       };
     },
-    readFromOwnFolder: ({ fromFile, language }) => language !== 'scss' || !PARTIAL.test(fromFile),
+    // Sass moves no address. A sheet that can be compiled by itself is read from its own folder; of a partial only a `url()` in a value, and only where a tool moves it back.
+    readFromOwnFolder: ({ fromFile, language, callForm }) => language !== 'scss' || !PARTIAL.test(fromFile) || (callForm === 'url' && rebasedFor(fromFile) === true && !onViteLoadPath(fromFile)),
   };
 }

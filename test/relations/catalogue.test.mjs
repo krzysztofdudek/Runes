@@ -13,7 +13,7 @@ const cases = listCases();
 const PER_LANGUAGE = {
   c: 8,
   cpp: 32,
-  css: 169,
+  css: 170,
   csharp: 320,
   go: 25,
   html: 82,
@@ -24,7 +24,7 @@ const PER_LANGUAGE = {
   python: 114,
   ruby: 38,
   rust: 207,
-  scss: 104,
+  scss: 123,
   typescript: 193,
 };
 

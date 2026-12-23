@@ -42,8 +42,9 @@ describe('the addresses in values', () => {
     expect(await read('.a {\n x: url(\n  a.png\n ) }', (file) => cssUrlUses(file).map((dep) => dep.line))).toEqual([3]);
   });
 
-  it('is left to the reader of Sass in a .scss file', async () => {
-    expect(await read('.a { x: url(a.png) }', (file) => cssUrlUses(file), 'a/x.scss', 'scss')).toEqual([]);
+  it('reads a .scss file wherever the tree shows a value, and works nothing out', async () => {
+    const uses = await read('// n\n.a { b: { c: url(a.png) } d: url($p); e: url("#{$q}"); f: url("data:x,#{$r}"); }\n$v: url(v.png);\n@function f() { @return url(r.png); }\n@supports (x: url(s.png)) {}', (file) => cssUrlUses(file), 'a/x.scss', 'scss');
+    expect(uses.map((use) => `${use.line} ${use.candidates[0].callForm} ${use.candidates[0].specifier}`)).toEqual(['2 url a.png', '2 computed $p', '2 computed #{$q}']);
   });
 
   const TEXTS = {

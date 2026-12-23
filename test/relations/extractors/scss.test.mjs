@@ -6,6 +6,8 @@ import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sit
 import { assertLinear, cpu, withinTreeSteps } from '../../helpers/work.mjs';
 
 const loads = async (code) => (await runExtractor(scssExtractor, 'scss', '.scss', code)).uses
+  // The plain CSS `@import` and `url()` the extractor reads beside them are css.test.mjs's and css-urls.test.mjs's.
+  .filter((use) => /^(?:sass-|computed)/.test(use.candidates[0].callForm))
   .map((use) => `${use.line} ${use.candidates[0].callForm} ${use.candidates[0].specifier}`);
 const META = '@use "sass:meta";\n';
 const afterMeta = async (code) => (await loads(META + code)).slice(1);
@@ -63,7 +65,9 @@ const read = (code) => withParsedFile('x.scss', code, (tree) => {
 });
 
 const SHEETS = {
-  'one long list': [(n) => `@import ${'"a", /* c */ "b" screen, '.repeat(n)}"z";`, (n) => n + 1],
+  'one long list': [(n) => `@import ${'"a", /* c */ "b" screen, '.repeat(n)}"z";`, (n) => 2 * n + 1],
+  'many addresses and names of @value': [(n) => `${'@value v: w;\n.a { b: { c: url(a.png) } d: image-set("b.png" 1x) }\n@import url(c);\n'.repeat(n)}`, (n) => 3 * n],
+  'properties nested in each other': [(n) => `.a { ${'b: { c: url(a.png); '.repeat(n)}${'}'.repeat(n)} }`, (n) => n],
   'many statements': [(n) => `@use "sass:meta";\n${'@use "a";\n@include meta.load-css("b", $n...);\n'.repeat(n)}`, (n) => 2 * n + 1],
   'one call with many arguments': [(n) => `@use "sass:meta";\n@include meta.load-css(${'$a: 1, '.repeat(n)}$url: "a");`, () => 2],
   'comments before the end of an item': [(n) => `@import "a"${' /* c */'.repeat(n)};`, () => 1],

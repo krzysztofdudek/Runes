@@ -47,8 +47,10 @@ describe('@import as a browser takes it', () => {
   ];
   for (const [name, code, expected] of CASES) it(name, async () => expect(await uses(code)).toEqual(expected));
 
-  it('is left to the reader of Sass in a .scss file', async () => {
-    expect(await read('@import "a.css";', (file) => cssExtractor.uses(file), 'a/x.scss', 'scss')).toEqual([]);
+  it('takes from a .scss file what Sass leaves at the top of the sheet', async () => {
+    const code = '.x {}\n@import "a.css", "b", url(c), "d" screen;\n@Import "e.css";\n.a { @import url(f); }\n@media screen { @import "g.css"; }\n@import "#{$h}.css", url($i);';
+    const uses = await read(code, (file) => cssExtractor.uses(file), 'a/x.scss', 'scss');
+    expect(uses.map((use) => `${use.line} ${use.candidates[0].callForm} ${use.candidates[0].specifier}`)).toEqual(['2 style-import a.css', '2 style-import c', '2 style-import d', '6 computed #{$h}.css', '6 computed $i']);
   });
 });
 

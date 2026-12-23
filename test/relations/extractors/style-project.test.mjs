@@ -18,7 +18,27 @@ describe('the folder a relative address is read from', () => {
     expect(own('_a/b.scss', 'scss')).toBe(true);
     expect(own('a/_Card.vue', 'scss')).toBe(true);
   });
-  it('is not known for a Sass partial', () => {
+  it('is that of a partial only for a url() that every tool of the nearest configured folder moves back', () => {
+    const of = (configs, callForm = 'url', texts = {}, fromFile = 'p/s/_a.scss') => project([fromFile, ...configs], texts).readFromOwnFolder({ fromFile, language: 'scss', callForm });
+    expect(of(['vite.config.ts'])).toBe(true);
+    expect(of(['p/next.config.mjs'])).toBe(true);
+    expect(of(['angular.json'])).toBe(true);
+    expect(of(['vite.config.ts', 'angular.json'])).toBe(true);
+    expect(of(['webpack.config.js'])).toBe(false);
+    expect(of(['vite.config.ts', 'webpack.config.js'])).toBe(false);
+    expect(of(['vite.config.ts', 'p/webpack.config.js'])).toBe(false);
+    expect(of(['webpack.config.js', 'p/vite.config.ts'])).toBe(true);
+    expect(of(['next.config.cjs'])).toBe(false);
+    for (const form of ['url-string', 'style-import', 'style-from', 'style-tool']) expect(of(['vite.config.ts'], form)).toBe(false);
+  });
+  it('is not that of a partial on a load path of Vite', () => {
+    const on = (paths) => project(['p/s/_a.scss', 'vite.config.ts'], { 'vite.config.ts': vite(`css: { preprocessorOptions: { scss: { loadPaths: ${paths} } } }`) }).readFromOwnFolder({ fromFile: 'p/s/_a.scss', language: 'scss', callForm: 'url' });
+    expect(on('["./p"]')).toBe(false);
+    expect(on('["."]')).toBe(false);
+    expect(on('dirs')).toBe(false);
+    expect(on('["./p/s2"]')).toBe(true);
+  });
+  it('is not known for a Sass partial without such a tool', () => {
     for (const form of ['url', 'url-string', 'style-import', 'style-from']) {
       expect(own('a/_b.scss', 'scss', form)).toBe(false);
       expect(own('_b.scss', 'scss', form)).toBe(false);
