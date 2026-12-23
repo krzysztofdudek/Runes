@@ -365,7 +365,7 @@ async function resolveTrial(what, grammarDir, scale) {
 function driveResolve(dir) {
   const kinds = { 'shell-same': [50, 100], 'shell-distinct': [500, 1000], 'swift-alias': [2000, 4000], 'swift-aliasreverse': [2000, 4000], 'swift-classes': [2000, 4000], 'swift-protocols': [2000, 4000], 'swift-extensions': [2000, 4000], 'swift-extchain': [2000, 4000], 'swift-extalias': [1000, 2000], 'swift-sameext': [4000, 8000], 'swift-files': [2000, 4000] };
   for (const [what, scales] of Object.entries(kinds)) for (const k of scales) {
-    const r = spawnSync('timeout', ['-s', 'KILL', '120', 'node', '--max-old-space-size=1536', SELF, '--resolve-child', what, dir, String(k)], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 24 });
+    const r = spawnSync(process.execPath, ['--max-old-space-size=1536', SELF, '--resolve-child', what, dir, String(k)], { cwd: ROOT, timeout: 120_000, killSignal: 'SIGKILL', encoding: 'utf8', maxBuffer: 1 << 24 });
     const out = {};
     for (const line of (r.stdout ?? '').split('\n')) if (line.startsWith('{')) Object.assign(out, JSON.parse(line));
     const err = r.status === 0 ? '' : ` [${r.status ?? r.signal}: ${(r.stderr ?? '').split('\n').find((l) => /Error|memory/i.test(l))?.slice(0, 120) ?? ''}]`;
@@ -376,7 +376,7 @@ function driveResolve(dir) {
 // ---------- driver ----------
 let seconds = 60;
 const run = (args) => new Promise((resolve) => {
-  const p = spawn('timeout', args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'] });
+  const p = spawn(process.execPath, args, { cwd: ROOT, stdio: ['ignore', 'pipe', 'pipe'], timeout: seconds * 1000, killSignal: 'SIGKILL' });
   const r = { stdout: '', stderr: '' };
   p.stdout.on('data', (d) => { r.stdout += d; });
   p.stderr.on('data', (d) => { r.stderr += d; });
@@ -384,7 +384,7 @@ const run = (args) => new Promise((resolve) => {
 });
 async function runOne(reader, grammarDir, mode, name, n) {
   const t0 = performance.now();
-  const r = await run(['-s', 'KILL', String(seconds), 'node', '--max-old-space-size=512', SELF, '--child', reader, grammarDir, mode, name, String(n)]);
+  const r = await run(['--max-old-space-size=512', SELF, '--child', reader, grammarDir, mode, name, String(n)]);
   const endedAt = Date.now();
   const wallMs = Math.round(performance.now() - t0);
   const out = { wallMs };
@@ -395,7 +395,7 @@ async function runOne(reader, grammarDir, mode, name, n) {
     if (o.beat !== undefined) { beatAt = o.beat; out.beatGap = o.gap; } else Object.assign(out, o);
   }
   if (r.status !== 0) {
-    out.failed = r.status === 137 || r.status === 124 || r.signal === 'SIGKILL' ? `timeout ${seconds} s` : `exit ${r.status ?? r.signal}: ${(r.stderr ?? '').split('\n').find((l) => /Error|abort|memory/i.test(l))?.slice(0, 140) ?? ''}`;
+    out.failed = r.signal === 'SIGKILL' ? `timeout ${seconds} s` : `exit ${r.status ?? r.signal}: ${(r.stderr ?? '').split('\n').find((l) => /Error|abort|memory/i.test(l))?.slice(0, 140) ?? ''}`;
     if (mode === 'full' && out.parseMs === undefined) out.silentTailMs = Math.round(endedAt - (beatAt ?? endedAt - wallMs));
   }
   return out;

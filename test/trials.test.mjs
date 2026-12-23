@@ -9,14 +9,22 @@ import { fileURLToPath } from 'node:url';
 
 const dir = mkdtempSync(path.join(tmpdir(), 'runes-trials-'));
 after(() => rmSync(dir, { recursive: true, force: true }));
+// macOS has no program `timeout`, and the one of Windows is another. This one refuses everything, so a trial that needs it is red on Linux too.
+const bin = path.join(dir, 'bin');
+mkdirSync(bin);
+writeFileSync(path.join(bin, 'timeout'), '#!/bin/sh\nexit 1\n', { mode: 0o755 });
+const env = { ...process.env };
+const PATH = Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH';
+env[PATH] = `${bin}${path.delimiter}${env[PATH]}`;
 const run = (script, ...args) => new Promise((resolve) => {
-  execFile(process.execPath, [fileURLToPath(new URL(`../scripts/${script}`, import.meta.url)), ...args], { timeout: 120_000 }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : (error.code ?? error.signal), out: stdout + stderr }));
+  execFile(process.execPath, [fileURLToPath(new URL(`../scripts/${script}`, import.meta.url)), ...args], { timeout: 120_000, env }, (error, stdout, stderr) => resolve({ code: error === null ? 0 : (error.code ?? error.signal), out: stdout + stderr }));
 });
 
 test('the stall trial reads the inputs it is told to', async () => {
   const r = await run('stall-trial.mjs', 'json', '--only', '^nest array', '--sizes', '1024,2048');
   assert.equal(r.code, 0, r.out);
-  assert.doesNotMatch(r.out, /^0 inputs/m, r.out);
+  assert.match(r.out, /^inputs [1-9]/m, r.out);
+  assert.doesNotMatch(r.out, /FAILED/, r.out);
 });
 
 test('the cut trial reads one text again', async () => {

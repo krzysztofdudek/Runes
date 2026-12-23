@@ -283,7 +283,7 @@ async function drive(language, opts) {
   const alone = (i) => new Promise((resolve) => {
     const f = path.join(work, `one-${i}.txt`);
     writeFileSync(f, texts[i]);
-    const p = spawn('timeout', ['-s', 'KILL', String(ALONE), process.execPath, SELF, '--text', language, f], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'] });
+    const p = spawn(process.execPath, [SELF, '--text', language, f], { cwd: ROOT, stdio: ['ignore', 'pipe', 'ignore'], timeout: ALONE * 1000, killSignal: 'SIGKILL' });
     let out = '';
     p.stdout.on('data', (c) => { out += c; });
     p.on('close', (code) => resolve(code === 0 ? out.trim() : undefined));
@@ -324,7 +324,7 @@ const known = (language) => {
 if (mode === '--child') await child(rest[0], rest[1]);
 else if (mode === '--text') await one(rest[0], rest[1]);
 else if (mode === 'text') {
-  const r = spawnSync('timeout', ['-s', 'KILL', String(ALONE), process.execPath, SELF, '--text', known(rest[0]), path.resolve(rest[1])], { cwd: ROOT, stdio: 'inherit' });
-  if (r.status !== 0) console.log(`never ends in ${ALONE} s`);
+  const r = spawnSync(process.execPath, [SELF, '--text', known(rest[0]), path.resolve(rest[1])], { cwd: ROOT, stdio: 'inherit', timeout: ALONE * 1000, killSignal: 'SIGKILL' });
+  if (r.signal === 'SIGKILL') console.log(`never ends in ${ALONE} s`);
   process.exitCode = r.status === 0 ? 0 : 1;
 } else await drive(known(mode), { only: opt('--only'), workers: opt('--workers'), allHangs: rest.includes('--all-hangs') });
