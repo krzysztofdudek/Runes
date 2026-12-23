@@ -647,6 +647,7 @@ test('a module without a Swift file that is there may declare anything', () => {
   const l = lookup([[USE, importing('Core')], [A, record()]], { extra: ['Sources/Core/notes.txt'] });
   assert.deepEqual(type(l, 'Thing'), 'unfollowed');
   assert.deepEqual(type(l, 'Core.Thing'), 'unfollowed');
+  assert.deepEqual(type(l, 'Core::Thing'), 'unfollowed');
   assert.deepEqual(type(l, 'Thing', A), 'outside');
   assert.deepEqual(l.resolve('Core', 'swift-module', USE, ''), 'unfollowed');
 });
@@ -659,7 +660,7 @@ test('modules that pass each other on end the search', () => {
 });
 
 test('a module imported whole and by one name opens as a whole, one name alone opens no macro and names no other target', () => {
-  const computed = `${manifest(['App', 'Core', 'Kit'])}package.targets.append(.target(name: "Gen", path: root + "/Gen"))\n`;
+  const computed = `${manifest(['App', 'Core', 'Kit', 'Other'])}package.targets.append(.target(name: "Gen", path: root + "/Gen"))\n`;
   const l = lookup([
     [CORE, record([pub('Row'), pub('Mix', 'macro')])],
     [KIT, record([], [], exported('Core'))],
@@ -667,12 +668,15 @@ test('a module imported whole and by one name opens as a whole, one name alone o
     [A, record([], [], { imports: [scoped('Kit.Row'), scoped('Gen.Part')] })],
     [B, record([], [], { imports: [scoped('Foundation.Row'), scoped('Kit.Row', 'func')] })],
     ['Sources/Core/go.swift', record([pub('Part', 'func')])],
-    [C, record([], [], { imports: [scoped('Foundation.Part'), scoped('Core.Part', 'func')] })],
+    [C, record([], [], { imports: [scoped('Foundation.Part'), scoped('Core.Part', 'func'), ...imports('Other')] })],
+    [OTHER, record([pub('Part')], [], exported('Core.Row', 'struct'))],
+    [D, importing('Other')],
   ], { manifests: { 'Package.swift': computed } });
   const macro = (name, file) => l.resolve(name, 'swift-macro', file, '');
   assert.deepEqual(macro('Mix', USE), files(CORE));
   assert.deepEqual(macro('Gone', USE), 'outside');
   assert.deepEqual(macro('Mix', A), 'outside');
+  assert.deepEqual(macro('Mix', D), 'outside', 'nor does one name passed on');
   assert.deepEqual(type(l, 'Part', A), 'unfollowed');
   assert.deepEqual(type(l, 'Other', A), 'outside');
   assert.deepEqual(type(l, 'Part', C), 'outside', 'the function is no type');
