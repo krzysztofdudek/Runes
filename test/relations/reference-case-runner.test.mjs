@@ -38,8 +38,8 @@ test('a path with a space is written in quotes, in both forms of a fence', async
   assert.deepEqual(await caseEdges(doc), [{ fromFile: 'r/app/m.ts', line: 1, owner: 'img' }]);
 });
 
-test('a .css and a .scss file are sources, and any other unknown ending still throws', () => {
-  const doc = load('styles', fence('css path=r/app/a.css'), fence('scss path=r/app/b.scss'));
-  assert.deepEqual(doc.files.map((f) => f.language), ['css', 'scss']);
-  assert.throws(() => load('unknown', fence('ts path=r/app/m.ts'), fence('less path=r/app/a.less')), /no language for extension '\.less'/);
+test('a .css, a .scss and a .less file are sources, and any other unknown ending still throws', () => {
+  const doc = load('styles', fence('css path=r/app/a.css'), fence('scss path=r/app/b.scss'), fence('less path=r/app/c.less'));
+  assert.deepEqual(doc.files.map((f) => f.language), ['css', 'scss', 'less']);
+  assert.throws(() => load('unknown', fence('ts path=r/app/m.ts'), fence('sass path=r/app/a.sass')), /no language for extension '\.sass'/);
 });

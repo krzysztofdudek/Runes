@@ -43,9 +43,9 @@ describe('the shipped manifest', () => {
     assert.equal(manifest.runtime.wasmSha256, sha(readFileSync(require.resolve('web-tree-sitter/web-tree-sitter.wasm'))));
   });
 
-  test('pins the union of the two family grammar sets: 16 shared languages, 7 more, the two stylesheet ones, HTML and Swift', () => {
+  test('pins the union of the two family grammar sets: 16 shared languages, 7 more, the three stylesheet ones, HTML and Swift', () => {
     const shared = ['typescript', 'tsx', 'javascript', 'python', 'go', 'rust', 'java', 'csharp', 'c', 'cpp', 'php', 'ruby', 'json', 'kotlin', 'yaml', 'toml'];
-    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css', 'html', 'swift'];
+    const more = ['scala', 'bash', 'lua', 'zig', 'groovy', 'solidity', 'properties', 'scss', 'css', 'html', 'swift', 'less'];
     assert.deepEqual(manifest.grammars.map((g) => g.language), [...shared, ...more]);
   });
 
@@ -83,7 +83,7 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 12);
+    assert.equal(named.size, 14);
   });
 
   test('every pin has its licence text in grammars/licenses/, and no other file is there', () => {
@@ -100,6 +100,7 @@ describe('the shipped manifest', () => {
     assert.equal(text('css'), text('scss'));
     assert.match(text('groovy'), /hold no licence file[\s\S]*Copyright \(c\) Amaan Qureshi\n/);
     assert.ok(text('groovy').endsWith(text('java')), 'groovy: tree-sitter-java, whose grammar it extends');
+    assert.match(text('less'), /Copyright \(c\) 2024 Amaan Qureshi[^\n]*\nCopyright \(c\) 2024 Jim Liang[\s\S]*Copyright \(c\) 2026 braininteractive[\s\S]*Copyright \(c\) 2018 Max Brunsfeld/, 'less: the grammar, the changes of its patch and tree-sitter-css, which it is built on');
     assert.match(text('html'), /Copyright \(c\) 2014 Max Brunsfeld[\s\S]*Copyright © WHATWG[\s\S]*BSD 3-Clause License/, 'html: the table of character references its scanner carries');
   });
 
@@ -135,6 +136,23 @@ describe('the shipped manifest', () => {
     assert.deepEqual(css.source, { kind: 'source', dir: 'css', generate: true, optimizedLexer: true, patches: ['patches/tree-sitter-scss-css-entry.patch'] });
     assert.equal(css.sha256.nodeTypes, scss.sha256.nodeTypes, 'the two grammars have the same node names');
     assert.equal(typeof css.note, 'string');
+  });
+
+  test('Less is generated from one commit of its source on one commit of CSS, with two patches and an optimized lexer', () => {
+    const less = byLanguage.get('less');
+    assert.equal(less.repo, 'https://github.com/jimliang/tree-sitter-less');
+    assert.equal(less.commit, 'e5ae6245f841b5778c79ac93b28fa4f56b679c5d');
+    assert.equal(less.cli, '0.27.2');
+    assert.equal(less.abi, 15);
+    assert.equal(less.wasmFile, 'tree-sitter-less.wasm');
+    assert.deepEqual(less.source, {
+      kind: 'source', dir: '.', generate: true, optimizedLexer: true,
+      patches: ['patches/tree-sitter-less-1.patch', 'patches/tree-sitter-less-2.patch'],
+      deps: [{ path: 'node_modules/tree-sitter-css', repo: 'https://github.com/tree-sitter/tree-sitter-css', commit: '98c7b3dceb24f1ee17f1322f3947e55638251c37' }],
+    });
+    assert.deepEqual(less.sha256, { wasm: '699540e1199d3e854d10fd6d597db9279c05636cacccf22f5097f605680ba125', nodeTypes: '110b755f63d340518a1ec21493873b92bd4f6c1b6a63350d827c24826b3f6791' });
+    assert.match(less.note, /braininteractive/);
+    assert.deepEqual(less.license, { spdx: 'MIT', file: 'licenses/less.txt' });
   });
 
   test('HTML is built from one commit of its source with two patches, and its note carries the old-tree warning', () => {
@@ -742,12 +760,19 @@ describe('the language table', () => {
     assert.equal(getLanguageForExtension('.lock'), null);
   });
 
-  test('.css is CSS and .scss is SCSS; .sass, .less and .pcss have no language', () => {
+  test('.css is CSS, .scss is SCSS and .less is Less; .sass and .pcss have no language', () => {
     assert.equal(getLanguageForExtension('.css'), 'css');
     assert.equal(getLanguageForExtension('.scss'), 'scss');
     assert.equal(getLanguageForExtension('.SCSS'), 'scss');
     assert.equal(languageOfPath('a/b.module.css'), 'css');
-    for (const name of ['a.sass', 'a.less', 'a.pcss', 'a.postcss']) assert.equal(languageOfPath(name), null, name);
+    for (const name of ['a.sass', 'a.pcss', 'a.postcss']) assert.equal(languageOfPath(name), null, name);
+    assert.equal(getLanguageForExtension('.less'), 'less');
+    assert.equal(getLanguageForExtension('.LESS'), 'less');
+    assert.equal(languageOfPath('a/b.module.less'), 'less');
+    assert.equal(getLanguageDisplayName('less'), 'Less');
+    assert.deepEqual(LANGUAGES.less.commentTypes, ['comment', 'js_comment']);
+    assert.deepEqual(LANGUAGES.less.commentDelimiters, ['/*', '//']);
+    assert.equal(LANGUAGES.less.externalScanner, true);
     assert.equal(getLanguageDisplayName('css'), 'CSS');
     assert.equal(getLanguageDisplayName('scss'), 'SCSS');
     assert.deepEqual(LANGUAGES.css.commentTypes, ['block_comment']);

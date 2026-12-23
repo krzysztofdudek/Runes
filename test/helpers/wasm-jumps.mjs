@@ -2,9 +2,9 @@
 //
 // How many jumps lead to one place: V8 (Turboshaft, in Node 24) keeps at such a place one slot per jump for every value the jumps bring, and a lexer brings a few with each, so the memory grows with the square of the jumps, whatever the size of the function: at 47 KB of code, 12 MiB with 400 jumps to one place and 58 MiB with 1,600.
 //
-// The share of its instructions that read or write memory: tree-sitter turns the compiler's optimizer off for a lexer of more than 300 states, and such a lexer keeps its variables in memory. Of the instructions of a lexer built so, 20 to 25 in 100 touch memory, and of any other at most 5. The jumps alone do not tell the two apart: C# had 740 without the optimizer, C++ has 991 with it.
+// The share of its instructions that read or write memory: tree-sitter turns the compiler's optimizer off for a lexer of more than 300 states, and such a lexer keeps its variables in memory. Of the instructions of a lexer built so, 20 to 25 in 100 touch memory, and of any other at most 5. The jumps alone do not tell the two apart: C# had 740 without the optimizer, Less has 996 and C++ 991 with it.
 
-/** The most jumps one place of a function may take. C++ has the most of the optimized lexers, 991; before, CSS had 2,510 and cost V8 670 MiB, Kotlin 2,192 and 579, C++ 1,823 and 488. */
+/** The most jumps one place of a function may take. Less has the most of the optimized lexers, 996, and C++ 991; before, CSS had 2,510 and cost V8 670 MiB, Kotlin 2,192 and 579, C++ 1,823 and 488. */
 const MOST_JUMPS = 1100;
 
 /** A function with this many jumps to one place is taken for a lexer; a small function may touch memory often and cost nothing. */

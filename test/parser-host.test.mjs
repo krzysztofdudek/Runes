@@ -32,6 +32,8 @@ describe('every grammar of the language table', () => {
     { ext: '.scss', lang: 'scss', src: '// line\n/* block */\n@use "a";\na { b: c; }\n', comments: 2 },
     // A `//` in a .css file is no comment: the browser reads the start of a rule.
     { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
+    // `//` opens a comment in Less, in the middle of a value too; in an unquoted url() it is part of the address.
+    { ext: '.less', lang: 'less', src: '// line\n/* block */\n@import "a";\na { b: 1px //"q"\n; c: url(//cdn/a.png); d: "//e"; }\n', comments: 3 },
     { ext: '.html', lang: 'html', src: '<!DOCTYPE html>\n<!-- c -->\n<p>x</p>\n', comments: 1 },
     { ext: '.swift', lang: 'swift', src: '// line\n/* block /* nested */ */\nfunc main() {}\n', comments: 2 },
     { ext: '.sh', lang: 'bash', src: '#!/bin/sh\n# a comment\n. ./lib.sh  # trailing\necho "# no comment" $#\n', comments: 3 },
@@ -443,6 +445,101 @@ describe('what the stylesheet grammars read (docs/languages/stylesheets.md)', ()
   for (const [ext, rule] of [['.css', '/* c */\n@import "a.css";\n.a { b: url(a.png); .c& { d: e; } }\n'], ['.scss', '// c\n@use "a";\n.a { b: url(a.png); .c-#{$d} { e: f; } }\n']]) {
     it(`${ext}: a long repeated text parses without an error`, async () => {
       await read(ext, rule.repeat(5000), (root) => assert.equal(root.hasError, false));
+    });
+  }
+});
+
+describe('what the Less grammar reads (docs/languages/less.md)', () => {
+  const parse = (src, read) => host.withParsedFile('a.less', src, (tree) => read(tree.rootNode));
+  const hasError = (src) => parse(src, (root) => root.hasError);
+  const texts = (root, type) => root.descendantsOfType(type).map((n) => n.text);
+
+  it('reads // inside a value as the comment it is, and // in a url() without quotes as part of the address', async () => {
+    await parse('a: 1px, //"q"; @import "b";\n', (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.deepEqual(texts(root, 'js_comment'), ['//"q"; @import "b";']);
+      assert.deepEqual(root.descendantsOfType('import_statement'), []);
+    });
+    await parse('a { b: 1px //x\n; }\n', (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.deepEqual(texts(root, 'js_comment'), ['//x']);
+    });
+    await parse('a { b: url(//cdn/a.png); }\n', (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.deepEqual(root.descendantsOfType(['js_comment', 'comment']), []);
+      assert.deepEqual(texts(root, 'plain_value'), ['//cdn/a.png']);
+    });
+  });
+
+  for (const [src, type] of [['a { &:extend(.a all); }\n', 'extend_all'], ['.b:extend(.a all) {}\n', 'extend_all'], ['a { x: @m[k]; }\n', 'lookup_expression'], ['a { x: @m[@k][j]; }\n', 'lookup_expression']]) {
+    it(`reads ${JSON.stringify(src)} without an error, with its ${type}`, async () => {
+      await parse(src, (root) => {
+        assert.equal(root.hasError, false, root.toString());
+        assert.equal(root.descendantsOfType(type).length, 1, root.toString());
+      });
+    });
+  }
+
+  for (const [src, address] of [['a { b: url(\n  "a.png"\n  ); }\n', 'string_value'], ['a { b: url(\n  a.png\n); }\n', 'plain_value'], ['@import url(\n"a"\n);\n', 'string_value']]) {
+    it(`reads a url() over several lines: ${JSON.stringify(src)}`, async () => {
+      await parse(src, (root) => {
+        assert.equal(root.hasError, false, root.toString());
+        const [call] = root.descendantsOfType('call_expression');
+        assert.equal(call.descendantsOfType('function_name')[0].text, 'url');
+        assert.equal(call.descendantsOfType(address).length, 1, root.toString());
+      });
+    });
+  }
+
+  it('reads an address with a space in a url() over several lines as one value', async () => {
+    await parse('a { b: url(\n a b.png\n); }\n', (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.equal(root.descendantsOfType('plain_value').length, 1, root.toString());
+    });
+  });
+
+  it('names its nodes as the table of the page says, not as CSS and SCSS do', async () => {
+    const src = '@import "a";\n@a: ~"b";\n.r { color: url(c.png); }\n/* d */\n// e\n';
+    await parse(src, (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.deepEqual(root.namedChildren.map((n) => n.type), ['import_statement', 'declaration', 'rule_set', 'comment', 'js_comment']);
+      assert.deepEqual(texts(root, 'string_value'), ['"a"', '~"b"']);
+      assert.deepEqual(texts(root, 'function_name'), ['url']);
+      assert.deepEqual(texts(root, 'property_name'), ['@a', 'color']);
+      assert.equal(root.descendantsOfType('block').length, 1);
+    });
+  });
+
+  // The page "What the grammar does not read": each form gives an error.
+  const REFUSED = [
+    'a: "x\ny";\n', '(~".x") { a: b; }\n', 'a { b: c !ie; }\n', '@scope (.a) { b { c: d } }\n', 'a { border-${a}-b: 1; }\n', '.1mixin() {}\n', 'a { .1mixin(); }\n',
+    '@container @a (min-width: 1px) { b { c: d } }\n', '@media #ns.m()[@a] { b { c: d } }\n', 'a:not ([tabindex]) { c: d; }\n',
+  ];
+  for (const src of REFUSED) {
+    it(`reports an error for ${JSON.stringify(src)}`, async () => {
+      assert.equal(await hasError(src), true);
+    });
+  }
+
+  it('splits a default value at its comma when ; stands between the parameters, without an error', async () => {
+    await parse('.m(@a: 1, 2; @b: 3) {}\n', (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.equal(root.descendantsOfType('parameter').length, 3);
+    });
+  });
+
+  // Without the second patch this text takes gigabytes, and no progressCallback stops the reader inside it, so it is read in a process of its own.
+  for (const head of ['f(* ', 'a: f(* ']) {
+    it(`reads 32 KB of ${head.trim()} within 512 MiB`, () => {
+      const child = `
+        const { host } = await import(${JSON.stringify(new URL('./helpers/tree-sitter.mjs', import.meta.url).href)});
+        await host.withParsedFile('a.less', ${JSON.stringify(head)}.repeat(Math.ceil(32768 / ${head.length})), ({ rootNode }) => rootNode.hasError);
+        console.log(process.resourceUsage().maxRSS);
+      `;
+      const run = spawnSync(process.execPath, ['--max-old-space-size=512', '--input-type=module', '-e', child], { encoding: 'utf8', timeout: 60000, killSignal: 'SIGKILL' });
+      assert.equal(run.signal, null, 'the reader hangs');
+      assert.equal(run.status, 0, run.stderr);
+      assert.ok(Number(run.stdout) < 512 * 1024, `${run.stdout.trim()} KiB`);
     });
   }
 });
