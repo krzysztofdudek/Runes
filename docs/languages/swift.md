@@ -151,11 +151,11 @@ For a name `N` in a file `F` of the module `M`. The first step that answers ends
 
 1. **The enclosing types, from the inside.** For each: a type parameter called `N`, of the type or of the extended type; then `N` in the type, in any of its extensions, in its superclasses and, inside a protocol or in an expression, in the protocols it adopts, each through its aliases and through every part of `A & B`. An `extension A.B` opens `B` and not `A`. The list after the colon does not see the type's own members, and does see those of an extension around it. The type parameters and the `where` of a type that is no protocol are read the same way.
    - In `extension P where Self: Q` the names of `Q` count too, in that extension alone: those of each part of `Q & R`, of an alias, of a class, and of what they inherit. They come with those of `P` and before the module. An associated type of either comes before an alias, and a class before both; two aliases are `ambiguous`. For `Self.N` a class comes after an associated type. `Q` itself is looked up in `P` first. `Self == S`, `Element: Q` and a `where` on a method open nothing.
-   - A supertype from outside may hold an `N` nobody can see. The search goes on outward and binds what it finds.
+   - A supertype from outside may hold an `N` nobody can see. The search goes on outward and binds what it finds, but for the names below that the supertype may hide.
    - An extension of a type inside another type also sees the type parameters of the outer one: in `extension Box.Inner` those of `Box`.
    - `extension [Order]`, `[K: V]` and `Order?` extend `Swift.Array`, `Swift.Dictionary` and `Swift.Optional`. For a type of a library the name with the module and the name alone are one type, unless the repository declares a type of that name the file sees.
-   - An extended type from outside: the types the repository itself added to it; then the names of its parameters and associated types, `outside`.
-   - A supertype from outside: the types the repository itself added to it. A name of its parameters and associated types (`Element` in `struct S: Sequence`) is `outside`. Where the repository declares a type of that name the file sees, it is `unfollowed`, because the compiler may take either: in one and the same `S` it takes the repository's `Element` in one file and the `Element` it worked out for `Sequence` in another, by what it had looked at before.
+   - An extended type from outside: the types the repository itself added to it; then a name it may hide ([below](#what-a-type-from-outside-may-hide)), `outside`.
+   - A supertype from outside: the types the repository itself added to it. A name it may hide (`Element` in `struct S: Sequence`) is `outside`. Where the repository declares a type of that name the file sees, it is `unfollowed`, because the compiler may take either: in one and the same `S` it takes the repository's `Element` in one file and the `Element` it worked out for `Sequence` in another, by what it had looked at before.
    - In an expression, a member called `N` that is no type ends the search: no edge.
 2. **The module `M`:** a type called `N`. In an expression, a function or variable of the module called `N` ends the search.
 3. **An import of `N` alone,** in `F`, or marked `@_exported` anywhere in `M` or in a module `F` sees. It leads to `N` in the module it names or in one that module passes on. Its module is outside, or no file of the repository declares `N` there: `outside`.
@@ -166,6 +166,22 @@ For a name `N` in a file `F` of the module `M`. The first step that answers ends
 An alias leads to its own file, and what follows it is read in the type it stands for. An alias called like its target does not find itself.
 
 Extensions are bound to their types first, again and again until nothing changes, because `extension API.V2` may wait for a `V2` another extension declares. When an extension bound later brings a nearer type of the name, the binding starts again.
+
+### What a type from outside may hide
+
+A type from outside brings its parameters, its associated types and its nested types into what inherits or extends it. Runes cannot read them, so it keeps a list of names that such a type often has (`Element`, `Key`, `Value`, `Wrapped`, `Output`, `Body` and others), and a table of the protocols a project names most, each with the names it brings, those of the protocols it inherits included.
+
+A protocol of the table that has no `N` hides nothing: in `struct Speaker: Equatable` an `Output` is the repository's. One that has `N` hides it. A type that is not on the table may hide every name of the list: a class of a library, a protocol of a package, a struct that is extended (`extension Int`). The same holds for the three places that ask: a supertype, an extended type and what `Self` must be. A composition such as `Codable & Sendable`, and an alias of the repository to one, count part by part, and a protocol the repository declares itself, its own `Equatable`, is read like any other of its types. After the colon of an `enum` a raw value type (`String`, `Int`) brings `RawValue` alone.
+
+| Protocols of | Read from | Counts in a file that imports |
+|---|---|---|
+| the standard library and Concurrency | `swift symbolgraph-extract`, Swift 6.4.4 on Linux | anything or nothing |
+| Foundation | the same | `Foundation`, `FoundationEssentials`, `FoundationNetworking`, `SwiftUI`, `UIKit` or `AppKit` |
+| Combine | developer.apple.com | `Combine` or `SwiftUI` |
+| SwiftUI | developer.apple.com | `SwiftUI` |
+| Observation | the same as Foundation | `Observation` or `SwiftUI` |
+
+Without that import the name is taken for one nobody knows, and so is a name written with another module (`Kit.Sendable`).
 
 ### When a name leads nowhere
 
@@ -198,7 +214,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 - **How the types of a library inherit from each other.** An alias the repository adds in `extension Sequence` is found in `Sequence` and in the types that name it as a supertype, and not in `extension Collection`. Nor does the source say whether a supertype from outside is a class or a protocol. An alias added to it is taken for a member of a protocol, so in the place of a type a `Mark` at the top of the module comes before it.
 - **An alias beside its type, imported in an `#if`.** A file imports two modules, one with `Lang` and one with `typealias Lang = M.Lang`, and the compiler takes the one imported first. Runes counts the imports of every branch of an `#if`, so where the first stands in a branch the compiler turns down, the edge leads to the other of the two files.
 - **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.
-- **The parameters of a library's type** come from a list: those of the standard library and of SwiftUI (`Element`, `Key`, `Value`, `Wrapped`, `Content`, `Body` and others). In an extension of another library's type, a parameter called like a type of the repository gives a wrong edge. And a name of the list is `outside` in an extension of any type of a library: in `extension Int` a bare `Body` is the repository's, and gives no edge.
+- **The names a library's type may hide** come from a list and a table ([above](#what-a-type-from-outside-may-hide)). A name of another library's type that is not on the list, a parameter or an associated type, called like a type of the repository gives a wrong edge. A name of the list is `outside` in an extension of any type that is not on the table: in `extension Int` a bare `Body` is the repository's, and gives no edge. And a package may declare a protocol under a name of the table: a file that imports it takes the table's word.
 - **No edge does not mean unused.** A file whose functions or members alone are used by others has no edge to it. A rule "nobody uses this" cannot stand on these edges.
 
 ## Left out
