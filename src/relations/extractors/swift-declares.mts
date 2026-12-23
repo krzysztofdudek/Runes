@@ -106,7 +106,7 @@ function withoutProse(node: Node, count: SwiftCount): string {
     count();
     const prose = inner.type === 'line_comment' || inner.type === 'block_comment' || (inner.type === 'string_literal' && !inner.hasError && inner.startPosition.row === inner.endPosition.row);
     if (!prose) return true;
-    out += `${text.slice(from, inner.startIndex - node.startIndex)}"`;
+    out += text.slice(from, inner.startIndex - node.startIndex);
     from = inner.endIndex - node.startIndex;
     return false;
   });

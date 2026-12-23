@@ -376,6 +376,7 @@ test('a word before a name in a comment or in a string closed on its line is no 
   const unseen = async (text) => (await facts(text + error)).unseen;
   assert.ok(!(await unseen('// it is not Sendable: wrap it\n/* nor Codable: a\n nor Hashable: b */\nlet a = "is not Equatable: b"\n')).some((name) => /able$/.test(name)));
   assert.ok((await unseen('let a = """\n  stru Order: Base {\n  """\n')).includes('Order'), 'a string over several lines may be one nobody closed');
+  assert.ok((await unseen('let a = "abc; stru Order: Base { }\n')).includes('Order'), 'in a string left open on its line');
   assert.ok((await unseen('/* a */ stru Order: Base { } // b\n')).includes('Order'), 'beside a comment');
   assert.ok((await unseen('// struct Hidden: Base {}\nlet a = "enum Told"\n')).includes('Hidden'), 'a whole keyword counts everywhere');
 });
