@@ -21,11 +21,12 @@ const MOST_NAMES = 32;
 const CONDITIONAL: ReadonlySet<string> = new Set(['if_directive', 'elseif_directive', 'conditional_switch_cases', 'conditional_postfix_block']);
 
 /** The nodes of the branches `#if false` turns down among the cases of a `switch` or after a value (swiftDeadBranch knows the other places). The tree keeps all branches in one node, apart by the words `#elseif` and `#else`. */
-function deadCases(node: Node): Set<number> {
+function deadCases(node: Node, count: () => void): Set<number> {
   const out = new Set<number>();
   let word = false;
   let dead = false;
   for (const child of node.children) {
+    count();
     if (child === null) continue;
     if (!child.isNamed) {
       word = child.type === '#if' || child.type === '#elseif';
@@ -85,7 +86,7 @@ export function swiftUses(root: Node, lineOf: LineOf, count: () => void = () => 
   const inDeadCases = (node: Node, parent: Node): boolean => {
     if (parent.type !== 'conditional_switch_cases' && parent.type !== 'conditional_postfix_block') return false;
     let dead = turnedDown.get(parent.id);
-    if (dead === undefined) turnedDown.set(parent.id, (dead = deadCases(parent)));
+    if (dead === undefined) turnedDown.set(parent.id, (dead = deadCases(parent, count)));
     return dead.has(node.id);
   };
 
@@ -229,7 +230,7 @@ export function swiftUses(root: Node, lineOf: LineOf, count: () => void = () => 
       if (!naming && !binding) expression(node, place, field === 'function');
     } else if (kind === 'key_path_expression') {
       const start = node.namedChild(0);
-      if (start?.type === 'type_identifier' || start?.type === 'qualified_type') {
+      if (start?.type === 'type_identifier') {
         const further: Node[] = [];
         for (const component of node.namedChildren.slice(1)) {
           const name = component?.namedChild(0);

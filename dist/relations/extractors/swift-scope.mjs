@@ -83,8 +83,8 @@ class Spans {
     }
     settle() {
         for (const [name, list] of this.spans) {
-            // A span lies in another or apart from it, so one that starts in the last one adds nothing.
-            list.sort((a, b) => a[0] - b[0] || b[1] - a[1]);
+            // A span lies in another or apart from it, and two that start at one place are one, so a span that starts in the last one adds nothing.
+            list.sort((a, b) => a[0] - b[0]);
             const out = [];
             for (const span of list)
                 if (out.length === 0 || span[0] >= out[out.length - 1][1])

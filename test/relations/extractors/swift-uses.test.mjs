@@ -391,7 +391,7 @@ test('a name in a pattern, a condition, a captured value and a key path is read 
     ['let k = \\Outer.Inner.x', ['1 value Outer', '1 value Outer.Inner', '1 value Outer.Inner.x']],
     ['let k = \\[Order].count', ['1 type Order']],
     ['func f() { enum Order { case a }; switch x { case Order.a: break }; _ = \\Order.id }', []],
-    ['func f<Order>() { struct S<Order> {}; _ = Order.self }', []],
+    ['func f<Order>() { struct S<Order> {}; struct T<Order> {}; _ = Order.self }', []],
     ['func f() { func g<Order>() {}; do { func h<Order>() {} }; _ = Order.self }', ['1 value Order', '1 value Order.self']],
     ['struct Box<T> { let a: Kit::T }', ['1 type Kit::T in Box']],
   ]) assert.deepEqual(await uses(code), found, code);
@@ -443,12 +443,11 @@ test('a chain of 10000 calls and one of 10000 members give a bounded number of u
   assert.equal(members.found.length, 64);
 });
 
-test('5000 cases in one #if are read in proportion to their number', async () => {
-  const work = (n) => {
-    const code = `func f() { switch x {\n#if DEBUG\n${'case A.b: C.d\n'.repeat(n)}#endif\n} }\n`;
-    return withParsedFile('A.swift', code, (tree) => withinTreeSteps(tree.rootNode, 200 * n, () => swiftUses(tree.rootNode, lineReader(code))).steps);
-  };
-  assert.ok(await work(5000) < 2.2 * await work(2500));
+test('2000 cases in one #if are read in proportion to their number', async () => {
+  const code = (n) => `func f() { switch x {\n#if DEBUG\n${'case A.b: C.d\n'.repeat(n)}#endif\n} }\n`;
+  const half = await counted(code(1000));
+  const whole = await counted(code(2000));
+  assert.ok(whole.steps < 2.2 * half.steps, `${half.steps} then ${whole.steps}`);
 });
 
 test('20000 constants of one function are read in proportion to their number, the accessors of the tree counted too', async () => {

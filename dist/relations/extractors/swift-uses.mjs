@@ -10,11 +10,12 @@ const MOST_NAMES = 32;
 /** The nodes of `#if` whose `condition` is that of the compiler, not code: among declarations and statements, among the cases of a `switch` and after a value. */
 const CONDITIONAL = new Set(['if_directive', 'elseif_directive', 'conditional_switch_cases', 'conditional_postfix_block']);
 /** The nodes of the branches `#if false` turns down among the cases of a `switch` or after a value (swiftDeadBranch knows the other places). The tree keeps all branches in one node, apart by the words `#elseif` and `#else`. */
-function deadCases(node) {
+function deadCases(node, count) {
     const out = new Set();
     let word = false;
     let dead = false;
     for (const child of node.children) {
+        count();
         if (child === null)
             continue;
         if (!child.isNamed) {
@@ -60,7 +61,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
             return false;
         let dead = turnedDown.get(parent.id);
         if (dead === undefined)
-            turnedDown.set(parent.id, (dead = deadCases(parent)));
+            turnedDown.set(parent.id, (dead = deadCases(parent, count)));
         return dead.has(node.id);
     };
     const add = (form, written, node, place, kind = 'type-ref') => {
@@ -232,7 +233,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
         }
         else if (kind === 'key_path_expression') {
             const start = node.namedChild(0);
-            if (start?.type === 'type_identifier' || start?.type === 'qualified_type') {
+            if (start?.type === 'type_identifier') {
                 const further = [];
                 for (const component of node.namedChildren.slice(1)) {
                     const name = component?.namedChild(0);
