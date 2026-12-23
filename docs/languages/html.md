@@ -33,7 +33,7 @@ The line of a use is the line its address starts on, so each address of a `srcse
 | Element | Attribute | Counts when |
 |---|---|---|
 | `script` | `src` | the script runs: no `type`, an empty one, a JavaScript type or `module`, the last without white space at its ends. A `type` of white space alone is a type and no JavaScript one. Without a `type`, an old `language` decides, taken as written: `JavaScript1.5` runs, `vbscript` does not |
-| `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count; what follows a `;` in the type does not matter. `imagesrcset` counts with `preload` alone |
+| `link` | `href`, `imagesrcset` | `rel` holds `stylesheet`, `icon`, `apple-touch-icon`, `apple-touch-icon-precomposed`, `apple-touch-startup-image`, `mask-icon`, `manifest`, `modulepreload`, `preload` or `prefetch`. A stylesheet with a `type` other than `text/css` does not count; what follows a `;` in the type does not matter. `rel="stylesheet/less"` with any `type`, and `stylesheet` with the `type` `text/less` or `text/x-less`, count too (not built yet). `imagesrcset` counts with `preload` alone |
 | `img` | `src`, `srcset` | always |
 | `source` | `srcset`; `src` | always; `src` not inside `picture` |
 | `video`, `audio`, `track`, `embed`, `iframe`, `frame` | `src`; `poster` of `video` | always, but `src` of an `iframe` that has a `srcdoc`: the browser does not load it |

@@ -259,4 +259,6 @@ describe('MATRIX — a stylesheet TypeScript code imports is a dependency', () =
   it('typescript-css-side-effect-import-edge', () => runCase('typescript-css-side-effect-import-edge'));
   it('typescript-css-module-import-edge', () => runCase('typescript-css-module-import-edge'));
   it('typescript-css-inline-query-edge', () => runCase('typescript-css-inline-query-edge'));
+  it('typescript-import-less-edge', () => runCase('typescript-import-less-edge'));
+  it('typescript-import-less-module-edge', () => runCase('typescript-import-less-module-edge'));
 });

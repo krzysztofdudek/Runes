@@ -1,0 +1,593 @@
+What Runes adds on top of the first patch: comments inside values, `all` of :extend, lookups in maps, negation in a condition, addresses of url() with spaces, an operator with nothing before it in the arguments of a function, and the constructs the reader failed on.
+
+diff --git a/grammar.js b/grammar.js
+index 0778451..e289af1 100644
+--- a/grammar.js
++++ b/grammar.js
+@@ -40,6 +40,11 @@ module.exports = grammar(CSS, {
+     $._binary_plus,
+     $._binary_minus,
+     $._unary_minus,
++    // `:extend` before a parenthesis; `a:extend` alone is a declaration.
++    $._extend_keyword,
++    // Stands before the `all` that closes a target of `:extend()`, `.a:extend(.b all)`,
++    // where the space would otherwise be a descendant combinator.
++    $._before_extend_all,
+   ]),
+ 
+   conflicts: $ => [
+@@ -68,6 +73,9 @@ module.exports = grammar(CSS, {
+       $.mixin_definition,
+       $.mixin_statement,
+       $.each_statement,
++      $.call_statement,
++      // `@value a from "b.css";` of CSS Modules.
++      $.postcss_statement,
+       // A stray semicolon: `a { b: c; };`.
+       ';',
+     ),
+@@ -90,6 +98,7 @@ module.exports = grammar(CSS, {
+       $.mixin_definition,
+       $.extend_statement,
+       $.each_statement,
++      $.call_statement,
+       // Inside mixins: `.keyframes(x) { 0% { … } }`.
+       $.keyframe_block,
+       ';',
+@@ -110,13 +119,29 @@ module.exports = grammar(CSS, {
+ 
+     import_statement: $ => seq(
+       '@import',
+-      optional($._value),
+-      $._value,
+-      repeat(seq(',', $._value)),
++      // `(reference)`, `(optional, reference)`.
++      optional(choice($.parenthesized_value, $.list_value)),
++      choice($.string_value, alias($._escaped_string, $.string_value), $.call_expression),
++      repeat($._import_condition),
+       sep(',', $._query),
+       ';',
+     ),
+ 
++    // What may stand between the address and the media: `layer`, `layer(x)`, `supports(display: grid)`.
++    _import_condition: $ => choice(
++      alias('layer', $.keyword_query),
++      alias($._import_condition_call, $.call_expression),
++    ),
++
++    _import_condition_call: $ => seq(alias(choice('layer', 'supports'), $.function_name), $.arguments),
++
++    // Also with commas: `@value a, b as c from "d.css";`.
++    postcss_statement: $ => prec(-1, seq(
++      $.at_keyword,
++      repeat(seq($._value, optional(','))),
++      ';',
++    )),
++
+     // `@container [name] <query>, … { … }`, as in tree-sitter-css.
+     container_statement: $ => seq(
+       '@container',
+@@ -199,16 +224,39 @@ module.exports = grammar(CSS, {
+ 
+     _selector: ($, original) => choice(
+       original,
++      $.extend_selector,
++      $.interpolated_selector,
+       prec(-2, alias($._concatenated_identifier, $.tag_name)),
+     ),
+ 
+     // The parent selector, also after a compound selector it belongs to: `a&`, `tr&.in`.
+     nesting_selector: $ => prec(1, seq(optional($._selector), '&')),
+ 
++    // `.a:extend(.b all)` in the selector of a rule set.
++    extend_selector: $ => prec(1, seq(
++      $._selector,
++      alias($._extend_keyword, ':extend'),
++      alias($._extend_arguments, $.arguments),
++    )),
++
++    // An interpolation glued to a selector that does not end in a name: `.a:not(.b)@{c}`, `[d]@{c}`, `*@{c}`.
++    interpolated_selector: $ => prec(1, seq(
++      choice($.pseudo_class_selector, $.pseudo_element_selector, $.attribute_selector, $.universal_selector),
++      $._concat,
++      $._concatenated_identifier,
++    )),
++
++    descendant_selector: $ => prec.left(seq($._selector, choice($._descendant_operator, '/deep/'), $._selector)),
++
+     // A suffix after a parent selector: `&-item`, `&__title`, `a&-x`.
+     class_selector: $ => prec(1, seq(
+-      choice(seq(optional($._selector), '.'), $.nesting_selector),
+-      alias(choice($.identifier, $._concatenated_identifier, $._dash_concatenated_identifier), $.class_name),
++      choice(
++        seq(
++          choice(seq(optional($._selector), '.'), $.nesting_selector),
++          alias(choice($.identifier, $._concatenated_identifier, $._dash_concatenated_identifier), $.class_name),
++        ),
++        seq($.nesting_selector, alias($._digit_suffix, $.class_name)),
++      ),
+     )),
+ 
+     // `-@{x}`, `-1`, as in `&-@{name}`, `&-1`.
+@@ -217,6 +265,9 @@ module.exports = grammar(CSS, {
+       repeat1(seq($._concat, $._concat_part)),
+     ),
+ 
++    // `&1`.
++    _digit_suffix: _ => token.immediate(/[0-9][a-zA-Z0-9_-]*/),
++
+     id_selector: $ => prec(1, seq(
+       optional($._selector),
+       '#',
+@@ -275,20 +326,35 @@ module.exports = grammar(CSS, {
+     // start of a complex selector (a combinator in every selector position makes
+     // error recovery quadratic).
+     _relative_selector: $ => choice(
++      alias($._leading_deep_selector, $.descendant_selector),
+       alias($._leading_child_selector, $.child_selector),
+       alias($._leading_sibling_selector, $.sibling_selector),
+       alias($._leading_adjacent_sibling_selector, $.adjacent_sibling_selector),
+     ),
+ 
+-    _leading_child_selector: $ => seq(alias($._leading_child_combinator, '>'), $._selector),
++    // Also with a combinator at the end: `> .a >, .b { … }`.
++    _after_combinator: $ => choice(
++      $._selector,
++      alias($._trailing_child_selector, $.child_selector),
++      alias($._trailing_sibling_selector, $.sibling_selector),
++      alias($._trailing_adjacent_sibling_selector, $.adjacent_sibling_selector),
++    ),
++
++    _leading_child_selector: $ => seq(alias($._leading_child_combinator, '>'), $._after_combinator),
+ 
+-    _leading_sibling_selector: $ => seq(alias($._leading_sibling_combinator, '~'), $._selector),
++    _leading_deep_selector: $ => seq('/deep/', $._selector),
+ 
+-    _leading_adjacent_sibling_selector: $ => seq(alias($._leading_adjacent_sibling_combinator, '+'), $._selector),
++    _leading_sibling_selector: $ => seq(alias($._leading_sibling_combinator, '~'), $._after_combinator),
++
++    _leading_adjacent_sibling_selector: $ => seq(alias($._leading_adjacent_sibling_combinator, '+'), $._after_combinator),
+ 
+     pseudo_class_arguments: $ => seq(
+       token.immediate('('),
+-      sep(',', choice($._selector, $._relative_selector, repeat1($._pseudo_class_value))),
++      choice(
++        sep(',', choice($._selector, $._relative_selector, repeat1($._pseudo_class_value))),
++        // `:nth-child(2n + 1 of .a, .b)`.
++        seq(repeat1($._pseudo_class_value), 'of', sep1(',', $._selector)),
++      ),
+       ')',
+     ),
+ 
+@@ -307,8 +373,11 @@ module.exports = grammar(CSS, {
+     // Declarations
+ 
+     declaration: $ => prec(1, seq(
+-      $._property_name,
+-      optional($.merge_identifier),
++      choice(
++        seq($._property_name, optional($.merge_identifier)),
++        // A variable may carry the name of an at-rule: `@media: 1;`.
++        alias(choice('@media', '@import', '@plugin', '@supports', '@keyframes', '@container', '@charset', '@namespace'), $.property_name),
++      ),
+       ':',
+       choice(
+         seq(optional($._declaration_value), ';'),
+@@ -338,6 +407,8 @@ module.exports = grammar(CSS, {
+         // A map key starting with a digit: `@sizes: { 2xs: 0.625em; 0: x; 42-group: y; }`.
+         $.integer_value,
+         /\d+-[a-zA-Z0-9_-]+/,
++        // The value of a property as a name: `${prop}: red`.
++        $._property_interpolation,
+         // Legacy IE hack: `*zoom: 1`.
+         /\*[a-zA-Z_-][a-zA-Z0-9_-]*/,
+       ),
+@@ -361,9 +432,10 @@ module.exports = grammar(CSS, {
+     unit: _ => token.immediate(prec(1, /[a-zA-Z%]+/)),
+ 
+     // `\\` ends inside a string: `"\\"`.
++    // The content comes before a comment: `"//cdn/a.png"`, `"/* a */"`.
+     string_value: _ => choice(
+-      seq('\'', /([^'\\\n]|\\(.|\n))*/, '\''),
+-      seq('"', /([^"\\\n]|\\(.|\n))*/, '"'),
++      seq('\'', optional(token.immediate(prec(2, /([^'\\\n]|\\(.|\n))+/))), '\''),
++      seq('"', optional(token.immediate(prec(2, /([^"\\\n]|\\(.|\n))+/))), '"'),
+     ),
+ 
+     mixin_definition: $ => seq(
+@@ -428,6 +500,14 @@ module.exports = grammar(CSS, {
+         $.list_value,
+       )),
+       $.variable,
++      $.lookup_expression,
++      alias($._spaced_lookup_expression, $.lookup_expression),
++      // A mixin whose result is the value: `@r: .m();`, `each(.m(), …)`.
++      alias($._mixin_value_call, $.call_expression),
++      // `%` alone: `unit(@a, %)`.
++      alias('%', $.plain_value),
++      // `not` with no parenthesis after it is a word.
++      alias('not', $.plain_value),
+       $.unary_expression,
+       // An escaped string: `~"calc(100% - 10px)"`, `~'…'`.
+       alias($._escaped_string, $.string_value),
+@@ -435,14 +515,49 @@ module.exports = grammar(CSS, {
+       alias(/~?`[^`]*`/, $.plain_value),
+     ),
+ 
++    // Less allows a space after the sign: `~ "a"`.
+     _escaped_string: _ => token(seq(
+       '~',
++      /[ \t]*/,
+       choice(
+         seq('\'', /([^'\\\n]|\\(.|\n))*/, '\''),
+         seq('"', /([^"\\\n]|\\(.|\n))*/, '"'),
+       ),
+     )),
+ 
++    // `@map[key]`, `@map[@name][key]`, `.m()[@result]`, `#ns.m[key]`, `@map[]` (the last value).
++    // Less allows no space before the first bracket, which is what tells a lookup from the
++    // line names of a grid (`@a [name]`).
++    lookup_expression: $ => prec(1, seq(
++      choice(
++        $.variable,
++        alias($._mixin_value_call, $.call_expression),
++        alias($._mixin_name, $.function_name),
++      ),
++      repeat1($.lookup),
++    )),
++
++    // After a mixin call a space may stand before the bracket: `.m(1) [@result]`.
++    _spaced_lookup_expression: $ => prec.right(1, seq(
++      alias($._mixin_value_call, $.call_expression),
++      alias($._spaced_lookup, $.lookup),
++      repeat($.lookup),
++    )),
++
++    _spaced_lookup: $ => seq('[', optional(alias(/[@$]?[a-zA-Z0-9_-]+/, $.lookup_key)), ']'),
++
++    lookup: $ => seq(
++      token.immediate(prec(1, '[')),
++      // `[@name]` and `[$name]` name a variable or a property inside the map; `[@@name]` and
++      // `[$@name]` read the variable `@name` for the key.
++      optional(choice(
++        alias(/[@$]?[a-zA-Z0-9_-]+/, $.lookup_key),
++        $.value_value,
++        seq('$', $.variable),
++      )),
++      ']',
++    ),
++
+     parenthesized_value: $ => seq(
+       '(',
+       repeat1($._value),
+@@ -468,6 +583,8 @@ module.exports = grammar(CSS, {
+     unary_expression: $ => choice(
+       prec(PREC.unary, seq(alias($._unary_minus, '-'), $._value)),
+       seq(choice('-', '+'), $._value),
++      // A negation inside a condition: `when (not (@a = b) and (@c))`, `if(not (@a), 1, 2)`.
++      prec(PREC.unary, seq('not', $.parenthesized_value)),
+     ),
+ 
+     parameters: $ => seq(
+@@ -483,8 +600,7 @@ module.exports = grammar(CSS, {
+       seq(
+         $.variable,
+         ':',
+-        field('default', $._value),
+-        repeat($._value),
++        choice(seq(field('default', $._value), repeat($._value)), $.block),
+       ),
+       $._value,
+     ),
+@@ -497,16 +613,18 @@ module.exports = grammar(CSS, {
+       'each',
+       '(',
+       // A list, or a mixin call returning one: `each(.icons(), { … })`.
+-      choice(
+-        seq(repeat1($._value), repeat(seq(',', repeat1($._value)))),
+-        alias($._mixin_value_call, $.call_expression),
+-      ),
++      seq(repeat1($._value), repeat(seq(',', repeat1($._value)))),
+       choice(',', ';'),
+       choice($.block, $.anonymous_mixin),
+       ')',
+       optional(';'),
+     )),
+ 
++    // A function of a plugin called as a statement: `register(@a);`.
++    call_statement: $ => seq(alias($._statement_call, $.call_expression), ';'),
++
++    _statement_call: $ => seq(alias($.identifier, $.function_name), $.arguments),
++
+     // A mixin with no name, the second argument of `each()`: `.(@value, @key, @index) { … }`.
+     anonymous_mixin: $ => seq(choice('.', '#'), $.parameters, $.block),
+ 
+@@ -534,18 +652,24 @@ module.exports = grammar(CSS, {
+ 
+     _extend: $ => seq(
+       $._selector,
+-      ':extend',
++      alias($._extend_keyword, ':extend'),
+       alias(
+         $._extend_arguments,
+         $.arguments,
+       ),
+     ),
+ 
+-    plugin_statement: $ => seq('@plugin', $._value, ';'),
++    // `@plugin "a";`, `@plugin (any text) "a";`.
++    plugin_statement: $ => seq(
++      '@plugin',
++      optional(alias(token(prec(1, /\([^);]+\)/)), $.plugin_options)),
++      choice($.string_value, alias($._escaped_string, $.string_value), $.call_expression),
++      ';',
++    ),
+ 
+     call_expression: $ => choice(
+       seq(
+-        alias(choice($.identifier, $.plain_value, '%'), $.function_name),
++        alias(choice($.identifier, $.plain_value, '%', '~'), $.function_name),
+         $.arguments,
+       ),
+       // `url(...)`: an unquoted URL is one `plain_value` (`url(../img/a.png)`).
+@@ -592,9 +716,13 @@ module.exports = grammar(CSS, {
+     ),
+ 
+     _call_argument: $ => choice(
+-      seq(repeat1(choice($._value, '=')), optional('...')),
++      // An operator with nothing before it, as in the broken `f(* a)`. Refused, it leaves the parser two
++      // ways to go on in each such call, and a long run of them takes gigabytes at the end of the file.
++      seq(optional(alias(choice('*', '/', '<', '>'), $.plain_value)), repeat1(choice($._value, '=')), optional('...')),
++      // A lone sign: `if(@a = 1, -, b)`.
++      alias('-', $.plain_value),
+       // A named argument: `.mixin(@color: red)`.
+-      seq($.variable, ':', repeat1($._value)),
++      seq($.variable, ':', choice(seq(repeat1($._value), optional('...')), $.block)),
+       // A detached ruleset: `.mixin({ color: red; })`.
+       $.block,
+     ),
+@@ -615,18 +743,23 @@ module.exports = grammar(CSS, {
+     // `when (@a > 0)`, `when (iscolor(@c)) and (@d)`, `when not (@a), (@b)`.
+     when_condition: $ => seq(
+       'when',
+-      sep1(choice(',', 'and', 'or'), seq(
+-        optional('not'),
+-        '(',
+-        $._value,
+-        repeat($._value),
+-        ')',
++      sep1(choice(',', 'and', 'or'), choice(
++        seq(
++          optional('not'),
++          '(',
++          $._value,
++          repeat($._value),
++          ')',
++        ),
++        // `when not @a`, without parentheses.
++        seq('not', choice($.variable, $.lookup_expression)),
+       )),
+     ),
+ 
+-    interpolation: $ => seq('@{', $._value, '}'),
++    // `@{name}`, `@{map[key]}`.
++    interpolation: $ => seq('@{', alias(/[a-zA-Z0-9_-]+/, $.plain_value), repeat($.lookup), '}'),
+ 
+-    _concatenated_identifier: $ => choice(
++    _concatenated_identifier: $ => prec.right(choice(
+       seq(
+         $.identifier,
+         repeat1(seq($._concat, $._concat_part)),
+@@ -635,7 +768,7 @@ module.exports = grammar(CSS, {
+         $.interpolation,
+         repeat(seq($._concat, $._concat_part)),
+       ),
+-    ),
++    )),
+ 
+     _concat_part: $ => choice(
+       $.interpolation,
+@@ -647,10 +780,12 @@ module.exports = grammar(CSS, {
+ 
+     _extend_arguments: $ => seq(
+       '(',
+-      sep1(',', seq($._selector, optional('all'))),
++      sep1(',', seq($._selector, optional(seq($._before_extend_all, $.extend_all)))),
+       ')',
+     ),
+ 
++    extend_all: _ => /!?all/,
++
+     _mixin_name: $ => seq(
+       // namespace: `#ns > .mixin`, `#ns.mixin`, `#ns .mixin`, `.ns.mixin`
+       repeat(prec(1, seq(
+@@ -671,6 +806,8 @@ module.exports = grammar(CSS, {
+       seq('${', alias($.identifier, $.property_name), '}'),
+     ),
+ 
++    _property_interpolation: $ => seq('${', alias($.identifier, $.property_name), '}'),
++
+     value_value: $ => seq('@@', alias($.identifier, $.property_name)),
+ 
+     // Escapes: `\:`, `\9`, and hexadecimal ones with their optional trailing space (`\31 0`).
+@@ -681,17 +818,21 @@ module.exports = grammar(CSS, {
+         /[-_]/,
+         // A slash not followed by a '*' (a comment), nor by a variable, a property
+         // reference or a number (a division: `12px/@line-height`, `2em/1em`).
+-        /\/[^\*\s,;!{}()\[\]@$0-9.+-]/,
++        /\/[^\*\/\s,;!{}()\[\]@$0-9.+-]/,
+       )),
+       /[a-zA-Z]/,
+       repeat(choice(
+         /[^/@\s,;!{}()\[\]'"]/, // Not a slash, an at sign, a quote or a delimiter character
+         /@[^{\s,;!{}()\[\]'"]/, // An at sign that does not start an interpolation
+-        /\/[^\*\s,;!{}()\[\]'"]/, // Slash not followed by a '*' (which would be a comment)
++        /\/[^\*\/\s,;!{}()\[\]'"]/, // Slash not followed by a '*' or a '/' (which would be a comment)
+       )),
+     )),
+ 
+-    variable: _ => /([a-zA-Z_]+\.)?@[a-zA-Z-_][a-zA-Z0-9-_]*/,
++    variable: _ => /([a-zA-Z_]+\.)?@[a-zA-Z0-9_-]+/,
++
++    // `//` opens a comment wherever it stands outside a string and `url()`, also inside a value:
++    // `a, //b, c`. Its precedence puts it before the division sign.
++    js_comment: _ => token(prec(1, seq('//', /.*/))),
+ 
+     merge_identifier: _ => choice('+', '+_'),
+   },
+diff --git a/src/scanner.c b/src/scanner.c
+index f1ce462..9028882 100644
+--- a/src/scanner.c
++++ b/src/scanner.c
+@@ -15,6 +15,8 @@ enum TokenType {
+     BINARY_PLUS,
+     BINARY_MINUS,
+     UNARY_MINUS,
++    EXTEND_KEYWORD,
++    BEFORE_EXTEND_ALL,
+ };
+ 
+ static inline void advance(TSLexer *lexer) { lexer->advance(lexer, false); }
+@@ -147,24 +149,41 @@ static bool scan_url_name(TSLexer *lexer) {
+     return true;
+ }
+ 
+-// The unquoted URL of `url(...)`: everything up to whitespace or `)`, in parts
+-// split by interpolations (`url(@{path}/bg.png)`). Anything starting with a
+-// variable, or with a quote or a nested call, is left to the ordinary argument
+-// rules.
++// The unquoted URL of `url(...)`: everything up to `)`, in parts split by
++// interpolations (`url(@{path}/bg.png)`). As in Less, it may hold spaces, line
++// breaks (long `data:` addresses) and `/*`. Anything starting with a variable or
++// a property, or with a quote or a nested call, is left to the ordinary argument
++// rules. After a space, `;`, `{` and `}` mean a missing `)`, not an address.
+ static bool scan_unquoted_url(TSLexer *lexer) {
+     while (iswspace(lexer->lookahead)) {
+         skip(lexer);
+     }
+     int32_t c = lexer->lookahead;
+-    if (c == '"' || c == '\'' || c == ')' || c == '@' || c == '~' || lexer->eof(lexer)) {
++    if (c == '"' || c == '\'' || c == ')' || c == '@' || c == '$' || c == '~' || lexer->eof(lexer)) {
+         return false;
+     }
+     unsigned length = 0;
+-    while (!lexer->eof(lexer) && !iswspace(lexer->lookahead) && lexer->lookahead != ')') {
++    bool spaced = false;
++    while (!lexer->eof(lexer) && lexer->lookahead != ')') {
+         c = lexer->lookahead;
+         if (c == '(' || c == '"' || c == '\'') {
+             return false;
+         }
++        if (iswspace(c)) {
++            lexer->mark_end(lexer);
++            while (iswspace(lexer->lookahead)) {
++                advance(lexer);
++            }
++            spaced = true;
++            if (lexer->lookahead == ')') {
++                lexer->result_symbol = UNQUOTED_URL;
++                return length > 0;
++            }
++            continue;
++        }
++        if (spaced && (c == ';' || c == '{' || c == '}')) {
++            return false;
++        }
+         if (c == '@') {
+             lexer->mark_end(lexer);
+             advance(lexer);
+@@ -185,13 +204,45 @@ static bool scan_unquoted_url(TSLexer *lexer) {
+         length++;
+     }
+     lexer->mark_end(lexer);
++    if (lexer->lookahead != ')' || length == 0) {
++        return false;
++    }
++    lexer->result_symbol = UNQUOTED_URL;
++    return true;
++}
++
++// Whether `all` or `!all` follows and closes a target of `:extend()`: only before `)` or `,`.
++static bool at_extend_all(TSLexer *lexer) {
++    if (lexer->lookahead == '!') {
++        advance(lexer);
++    }
++    static const char ALL[] = "all";
++    for (unsigned i = 0; i < 3; i++) {
++        if (lexer->lookahead != ALL[i]) {
++            return false;
++        }
++        advance(lexer);
++    }
+     while (iswspace(lexer->lookahead)) {
+         advance(lexer);
+     }
+-    if (lexer->lookahead != ')' || length == 0) {
++    return lexer->lookahead == ')' || lexer->lookahead == ',';
++}
++
++// `extend` right before a parenthesis, after a `:`. Moves the end of the token only when it matches.
++static bool scan_extend_keyword(TSLexer *lexer) {
++    static const char EXTEND[] = "extend";
++    for (unsigned i = 0; i < 6; i++) {
++        if (lexer->lookahead != EXTEND[i]) {
++            return false;
++        }
++        advance(lexer);
++    }
++    if (lexer->lookahead != '(') {
+         return false;
+     }
+-    lexer->result_symbol = UNQUOTED_URL;
++    lexer->mark_end(lexer);
++    lexer->result_symbol = EXTEND_KEYWORD;
+     return true;
+ }
+ 
+@@ -200,8 +251,8 @@ static bool scan_unquoted_url(TSLexer *lexer) {
+ static bool scan_leading_combinator(TSLexer *lexer) {
+     advance(lexer);
+     lexer->mark_end(lexer);
+-    // `~"…"` is an escaped string; `+_` and `+:` belong to a property merge.
+-    return lexer->lookahead != '"' && lexer->lookahead != '\'' && lexer->lookahead != '_' && lexer->lookahead != ':';
++    // `~"…"` is an escaped string; `+_` belongs to a property merge.
++    return lexer->lookahead != '"' && lexer->lookahead != '\'' && lexer->lookahead != '_';
+ }
+ 
+ bool tree_sitter_less_external_scanner_scan(void *payload, TSLexer *lexer, const bool *valid_symbols) {
+@@ -257,6 +308,15 @@ bool tree_sitter_less_external_scanner_scan(void *payload, TSLexer *lexer, const
+         }
+         lexer->mark_end(lexer);
+ 
++        if (valid_symbols[BEFORE_EXTEND_ALL] && (lexer->lookahead == 'a' || lexer->lookahead == '!')) {
++            bool element = lexer->lookahead == 'a';
++            if (at_extend_all(lexer)) {
++                lexer->result_symbol = BEFORE_EXTEND_ALL;
++                return true;
++            }
++            return element;
++        }
++
+         if (lexer->lookahead == 'w') {
+             // `a when (@x) { ... }`: a guard, not a descendant `when` element.
+             static const char WHEN[] = "when";
+@@ -283,6 +343,9 @@ bool tree_sitter_less_external_scanner_scan(void *payload, TSLexer *lexer, const
+             if (iswspace(lexer->lookahead) || lexer->lookahead == '{') {
+                 return false;
+             }
++            if (valid_symbols[EXTEND_KEYWORD] && scan_extend_keyword(lexer)) {
++                return true;
++            }
+             return colon_starts_selector(lexer);
+         }
+         return false;
+@@ -343,6 +406,9 @@ bool tree_sitter_less_external_scanner_scan(void *payload, TSLexer *lexer, const
+             if (iswspace(lexer->lookahead) || lexer->lookahead == '{') {
+                 return false;
+             }
++            if (valid_symbols[EXTEND_KEYWORD] && scan_extend_keyword(lexer)) {
++                return true;
++            }
+             // We need a { to be a pseudo class selector, a ; indicates a property
+             if (colon_starts_selector(lexer)) {
+                 lexer->result_symbol = PSEUDO_CLASS_SELECTOR_COLON;

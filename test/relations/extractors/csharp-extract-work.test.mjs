@@ -5,6 +5,7 @@ import * as TreeSitter from 'web-tree-sitter';
 import { assembleCsharpCandidates, csharpExtractor, extractCsharpRefs } from '@chrisdudek/runes/relations';
 import { outermostOfType } from '../../helpers/internal/relations.mjs';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
+import { assertLinear, counted } from '../../helpers/work.mjs';
 
 const range = (n) => Array.from({ length: n }, (_, i) => i);
 
@@ -172,4 +173,21 @@ it('a file may keep more types to itself than a call takes arguments', async () 
   const extract = await withParsedFile('a.cs', code, (tree) => extractCsharpRefs(parsedFile('a.cs', code, tree, 'csharp')));
   const many = { ...extract, fileLocalTypes: [...extract.fileLocalTypes, ...range(200_000).map((i) => `N.C${i}`)] };
   assert.deepEqual(assembleCsharpCandidates(many), assembleCsharpCandidates(extract));
+});
+
+describe('csharp extractor — a long name in a file that keeps a type to itself', () => {
+  const name = (n) => range(n).map((i) => `a${i}`).join('.');
+  const shapes = {
+    'a type written through it': (n) => `file class C { }\nclass A { C.${name(n)} f; }`,
+    'the type of a receiver inside it': (n) => `file class C { class D { } void M() { D.${name(n)} x = null; x.Run(); } }`,
+  };
+  for (const [title, shape] of Object.entries(shapes)) {
+    it(`reads ${title} in proportion to the name`, async () => {
+      const read = (n) => () => {
+        const code = shape(n);
+        return withParsedFile('a.cs', code, (tree) => counted(() => csharpExtractor.uses(parsedFile('a.cs', code, tree, 'csharp'))), 'csharp');
+      };
+      await assertLinear(read(250), read(2000));
+    });
+  }
 });
