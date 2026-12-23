@@ -25,10 +25,10 @@ function options(node: Node | undefined): { css: boolean; less: boolean; inline:
   return out;
 }
 
-/** The address and the options of one `@import`. A broken place among them stands in an `ERROR` node, which is read through. */
+/** The address and the options of one `@import`. */
 function parts(statement: Node): { address: Node | undefined; options: Node | undefined } {
   let found: Node | undefined;
-  for (const child of statement.children.slice(1).flatMap((node) => (node.isError ? node.children : [node]))) {
+  for (const child of statement.children.slice(1)) {
     if (OPTION_NODES.has(child.type)) found ??= child;
     else if (child.type === 'string_value' || isUrl(child)) return { address: child, options: found };
   }

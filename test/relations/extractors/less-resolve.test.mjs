@@ -44,6 +44,8 @@ const TABLE = [
   ['c~a', ['a.less'], '-', 'a.less', '-'],
   ['~./a', ['a.less'], '-', 'a.less', '-'],
   ['~.', ['index.less'], '-', 'index.less', '-'],
+  ['~', ['index.less'], '-', 'index.less', '-'],
+  ['~#/a', ['a.less', '#/a.less'], '-', '-', '-'],
   ['.', ['index.less'], '-', 'index.less', '-'],
   ['a/..', ['index.less'], '-', 'index.less', '-'],
   ['a.', ['a.', 'a..less'], 'a.', 'a.', 'a.'],
@@ -67,6 +69,9 @@ describe('which file each tool finds beside the file', () => {
 });
 
 describe('`inline` adds nothing to the name', () => {
+  it('is the exact name for webpack in the place behind a `~` too', () => {
+    expect(lessImportOf(use('~a/b', 'less-inline'), ['webpack'], deps(['d/a/b', 'd/a/b.less']))).toEqual(file('d/a/b'));
+  });
   const inline = (files) => ['less', 'webpack', 'vite'].map((tool) => lessImportOf(use('a', 'less-inline'), [tool], deps(files)));
   it('takes the exact file', () => expect(inline(['d/a', 'd/a.less'])).toEqual([file('d/a'), file('d/a'), file('d/a')]));
   it('still adds `.less` in the look of a build tool', () => expect(inline(['d/a.less'])).toEqual([unfollowed, file('d/a.less'), file('d/a.less')]));
@@ -75,6 +80,13 @@ describe('`inline` adds nothing to the name', () => {
 describe('an address that names the folder of the file', () => {
   it('is the file named as that folder first, as Less adds its ending to the whole place', () => {
     for (const tool of ['less', 'webpack', 'vite']) expect(lessImportOf(use('.'), [tool], deps(['d.less', 'd/index.less']))).toEqual(file('d.less'));
+  });
+  it('is the folder alone for webpack, behind a `~` at the start', () => {
+    expect(lessImportOf(use('~.'), ['webpack'], deps(['d.less', 'd/index.less']))).toEqual(file('d/index.less'));
+    for (const address of ['~', 'c~.']) expect(lessImportOf(use(address), ['webpack'], deps(['d.less', 'd/index.less']))).toEqual(file('d.less'));
+  });
+  it('is outside where it is the folder above the repository', () => {
+    for (const address of ['..', '../..']) expect(resolveLessImport(use(address, 'm.less'), deps(['index.less']))).toEqual({ miss: 'outside' });
   });
   it('is the index alone at the root of the repository', () => {
     expect(lessImportOf(use('..'), ['webpack'], deps(['.less', 'index.less']))).toEqual(file('index.less'));
@@ -135,6 +147,12 @@ describe('a folder with a package.json', () => {
     const named = (tool) => lessImportOf(use('a/'), [tool], deps(['d/a.less', 'd/a/t.css', 'd/a/index.less'], { 'd/a/package.json': '{"less":"./","style":"t.css"}' }));
     expect(['webpack', 'vite'].map(named)).toEqual([file('d/a/t.css'), file('d/a.less')]);
   });
+  it('passes over a field that names the folder itself, for webpack', () => {
+    for (const own of ['.', './']) expect(lessImportOf(use('a/'), ['webpack'], deps(['d/a.less', 'd/a/index.less'], { 'd/a/package.json': `{"less":"${own}"}` }))).toEqual(file('d/a/index.less'));
+  });
+  it('is unfollowed where `main` names a folder whose own `main` names a script', () => {
+    expect(ask('webpack', { main: 's' }, ['s/x.js', 'index.less'], { 'd/a/s/package.json': '{"main":"x.js"}' })).toEqual(unfollowed);
+  });
   it('ends where fields name each other round', () => {
     expect(ask('webpack', { less: 's' }, ['index.css', 's/index.less'], { 'd/a/s/package.json': '{"less":".."}' })).toEqual(file('d/a/index.css'));
     expect(ask('webpack', { less: '../b' }, ['index.less'], { 'd/b/package.json': '{"less":"../a"}' })).toEqual(file('d/a/index.less'));
@@ -163,6 +181,9 @@ describe('what is said without a search, and when nothing is found', () => {
     expect(ask('bootstrap/less/a', { bootstrap: 'outside' })).toEqual(outside);
     expect(ask('npm://ui/a', { ui: 'repository' })).toEqual(unfollowed);
     expect(ask('~ui/a', { ui: 'repository' })).toEqual(unfollowed);
+  });
+  it('is unfollowed for a name of Magento, a pattern and nothing at all, whatever stands beside the file', () => {
+    for (const [specifier, beside] of [['M::a', 'd/M::a.less'], ['b*', 'd/b*.less'], ['?x', 'd/index.less']]) expect(resolveLessImport(use(specifier), deps([beside]))).toEqual(unfollowed);
   });
   it('names every file the tools take, sorted', () => {
     expect(resolveLessImport(use('a'), deps(['d/a', 'd/a.less']))).toEqual(split('d/a', 'd/a.less'));

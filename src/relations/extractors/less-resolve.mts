@@ -76,13 +76,13 @@ function webpackFile(deps: LessResolveDeps, place: string, inline: boolean): Fou
   const exact = inline || HAS_ENDING.test(place);
   const found = (exact ? file(deps, place) : undefined) ?? file(deps, `${place}.less`);
   if (found !== undefined) return found;
-  return !exact && deps.files.isFile(place) ? 'stop' : file(deps, `${place}.css`);
+  return deps.files.isFile(place) ? 'stop' : file(deps, `${place}.css`);
 }
 
 /** What webpack finds at a place: the file, then the folder with its fields and its index. `asked`: the fields already followed, as one may name another folder, and two folders each other. */
 function webpackAt(deps: LessResolveDeps, place: string, folderOnly: boolean, inline: boolean, asked = new Set<string>()): Found {
   const found = folderOnly ? undefined : webpackFile(deps, place, inline);
-  if (found !== undefined || !deps.files.isDirectory(place)) return found;
+  if (found !== undefined) return found;
   const manifest = manifestOf(deps, place);
   if (manifest === 'stop') return 'stop';
   const at = (target: string, folder: boolean, name: string): Found => {
@@ -103,7 +103,7 @@ const viteFile = (deps: LessResolveDeps, place: string): StyleAnswer => file(dep
 const viteBeside: Step = ({ place, folderOnly }, deps) => {
   if (place === undefined) return undefined;
   const found = folderOnly ? undefined : viteFile(deps, place);
-  if (found !== undefined || !deps.files.isDirectory(place)) return found;
+  if (found !== undefined) return found;
   const manifest = manifestOf(deps, place);
   if (manifest === 'stop') return 'stop';
   // After the fields Vite reads `exports`, whose conditions are read where packages are.
@@ -136,11 +136,12 @@ function nameOf(address: string, inline: boolean, fromFile: string): string | un
 function readingOf(tool: LessTool, address: string, inline: boolean, fromFile: string): Reading | undefined {
   const tilde = tool === 'webpack' ? address.lastIndexOf('~') : -1;
   const own = address.slice(tilde + 1);
+  // Behind a `~` webpack looks for `.` and `..` as folders alone too.
   const alone = tilde !== -1 && ALONE.test(address);
   // `~a` alone is written for a package, so neither a file nor a folder of that name beside the sheet is asked.
   if (alone && !/^\.\.?\/?$/.test(own)) return undefined;
-  const place = tilde !== -1 && own === '' ? undefined : joined(own, fromFile);
-  return { named: alone ? undefined : nameOf(address, inline, fromFile), place, inline, folderOnly: alone || own.endsWith('/') || place === '' };
+  const place = joined(own, fromFile);
+  return { named: nameOf(address, inline, fromFile), place, inline, folderOnly: alone || own.endsWith('/') || place === '' };
 }
 
 /** What a tool finds for an address already cut of its `?` and `#`. */
@@ -160,10 +161,10 @@ function look(tool: LessTool, address: string, query: boolean, inline: boolean, 
 /** What is said of an address no tool finds. */
 function nothing(address: string, fromFile: string, deps: LessResolveDeps): StyleAnswer {
   const tilde = address.lastIndexOf('~');
-  const name = tilde === -1 ? address : address.slice(tilde + 1);
+  const name = address.slice(tilde + 1);
   if (name.startsWith('/')) return OUTSIDE;
   if (tilde !== -1 && !name.startsWith('.')) return deps.packageOf(name, fromFile) === 'repository' ? UNFOLLOWED : OUTSIDE;
-  if (tilde === -1 && !name.startsWith('.') && deps.packageOf(name, fromFile) === 'outside') return OUTSIDE;
+  if (deps.packageOf(name, fromFile) === 'outside') return OUTSIDE;
   const at = path.posix.join(path.posix.dirname(fromFile), name);
   return at === '..' || at.startsWith('../') || /(?:^|\/)node_modules\//.test(at) ? OUTSIDE : UNFOLLOWED;
 }
