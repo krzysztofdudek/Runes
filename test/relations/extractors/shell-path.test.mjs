@@ -55,7 +55,10 @@ table('the folder of the script', [
   ['D="$(dirname "$0")/a b"', '"$D/x.sh"', F, 'a b/x.sh'],
 ]);
 
-table('bats knows the folder of the test', [['', '"$BATS_TEST_DIRNAME/../x.sh"', F, '../x.sh']], 'app/a.bats');
+table('bats knows the folder of the test', [
+  ['', '"$BATS_TEST_DIRNAME/../x.sh"', F, '../x.sh'],
+  ['', '"$X/lib/x.sh"', U, 'lib/x.sh'],
+], 'app/a.bats');
 // bats runs a preprocessed copy of the test from its own folders, so `$0` and `BASH_SOURCE` name those.
 table('in a .bats file $0 and BASH_SOURCE are files of bats', [
   ['', '"$(dirname "$0")/lib/x.sh"', U, 'lib/x.sh'],
@@ -302,6 +305,12 @@ table('commands that print a path, and what sends it away', [
   ['', '"$(x || pwd)/a/x.sh"', C],
   ['', '"$(cd a || cd b && pwd)/x.sh"', C],
   ['', '"$(cd a && cd b || cd c && pwd)/x.sh"', C],
+  ['', '"$(cd a || pwd)/s/x.sh"', C],
+  ['', '"$(cd a || cd b && pwd)/s/x.sh"', C],
+  ['', '"$(cd a && cd b || cd c && pwd)/s/x.sh"', C],
+  ['', '"$(dirname "$0"; echo x)/x.sh"', C],
+  ['', '"$( (dirname "$0") 2>/dev/null)/x.sh"', C],
+  ['', '"$(echo -n)/x.sh"', C],
 ]);
 table('expansions and quotes', [
   ['cd "$0"', './x.sh', C],
@@ -315,6 +324,10 @@ table('expansions and quotes', [
   ['P=$(brew --prefix)\nfor i in 1 2; do', '"$P/lib/x.sh"; P=a; done', C, '"$P/lib/x.sh"'],
   ['', "${D:-'}'}/lib/x.sh", U, 'lib/x.sh'],
   ['', '${D:-\\}}/lib/x.sh', U, 'lib/x.sh'],
+  ['', "${D:-'}/a'}/lib/x.sh", U, 'lib/x.sh'],
+  ['', '${D:-\\}/a}/lib/x.sh', U, 'lib/x.sh'],
+  ['D=ab', '"${D%/}/x.sh"', P, 'ab/x.sh'],
+  ['x && P=$(brew --prefix)', '"$P/lib/x.sh"', C],
   ['', '"$((a + 1))/lib/x.sh"', U, 'lib/x.sh'],
   ['', '"$((a[(1)] + 1))/lib/x.sh"', U, 'lib/x.sh'],
   ['', '"$[a + 1]/lib/x.sh"', U, 'lib/x.sh'],
@@ -357,6 +370,9 @@ table('what the shell does to a name', [
   ['if x; then if y; then D=b; fi; fi', LOST],
   ...[': x', '. ./z', 'eval x', 'exec 3>f', 'export E=1', 'readonly E=1', 'set x', 'shift', 'times', 'trap x', 'unset x'].map((c) => [`D=b ${c}`, LOST]),
   ['D=b command x', KNOWN],
+  ['f() { :; }\nD=b f', KNOWN],
+  ['export -n D', KNOWN],
+  ['for ((i=0; i<2; i++)); do y --D=b; done', KNOWN],
   ['printf %s D', KNOWN],
   ['export D', KNOWN],
   ['readonly D', KNOWN],
@@ -373,4 +389,29 @@ table('names the shell itself fills', [
   ['REPLY=lib\nread', '"$REPLY/s/x.sh"', U, 's/x.sh'],
   ['MAPFILE=lib\nmapfile <f', '"$MAPFILE/s/x.sh"', U, 's/x.sh'],
   ['OPTARG=lib\ngetopts ab o', '"$OPTARG/s/x.sh"', U, 's/x.sh'],
+]);
+
+const follows = (condition, name = 'S', body = `S="$(readlink "$S")"`) => `${name}="$0"\nwhile ${condition}; do ${body}; done`;
+table('a loop that follows the links to the script ends at the script', [
+  ...['[ -h "$S" ]', '[ -L "$S" ]', '[ -h $S ]', '[ -L "${S}" ]', '[[ -h "$S" ]]', '[[ -L $S ]]', '[[ -h ${S} ]]', 'test -h "$S"', 'test -L $S'].map((c) => [follows(c), '"$(dirname "$S")/lib/x.sh"', F, 'lib/x.sh']),
+  ['S="${BASH_SOURCE[0]}"\nwhile [ -h "$S" ]; do\n  D="$(cd -P "$(dirname "$S")" && pwd)"\n  S="$(readlink "$S")"\n  [[ $S != /* ]] && S="$D/$S"\ndone\nD="$(cd -P "$(dirname "$S")" && pwd)"', '"$D/lib/x.sh"', F, 'lib/x.sh'],
+  ['S="$0"\nwhile [[ -L "$S" ]]\ndo\n  # one link\n  S="$(readlink "$S")"\ndone', '"$(dirname "$S")/lib/x.sh"', F, 'lib/x.sh'],
+  ['S="$0"\nwhile [ -h "$S" ]; do\n  l=`ls -ld "$S"`\n  S=`expr "$l" : \'.*-> \\(.*\\)$\'`\ndone', '"$(dirname "$S")/lib/x.sh"', F, 'lib/x.sh'],
+  [`${follows('[ -h "$S" ]')}\nfor i in 1 2; do`, '"$(dirname "$S")/lib/x.sh"; done', F, 'lib/x.sh'],
+  [`for i in 1 2; do ${follows('[ -h "$S" ]').replaceAll('\n', '; ')}`, '"$(dirname "$S")/lib/x.sh"; done', F, 'lib/x.sh'],
+  [follows('[ -h "$S" ]', 'S', 'D="$(dirname "$S")"; S="$(readlink "$S")"'), '"$D/lib/x.sh"', U, 'lib/x.sh'],
+  [follows('[ -h "$S" ]', 'S', 'cd "$(dirname "$S")"; S="$(readlink "$S")"'), './x.sh', C],
+  ['S="$0"\nwhile [ -h "$S" ]; do', '"$(dirname "$S")/lib/x.sh"; S="$(readlink "$S")"; done', U, 'lib/x.sh'],
+  [follows('[ -h "$S" ]').replace('"$0"', '"$1"'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('[ -h "$S" ]').replace('"$0"', '"$(dirname "$0")"'), '"$S/lib/x.sh"', C],
+  [follows('[ -h "$T" ]'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('[ -e "$S" ]'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('[ -h "$S/a" ]'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('[ ! -h "$S" ]'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('[ -h "$S" -a -n "$S" ]'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('[ -h "$S" ] && x'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('x; [ -h "$S" ]'), '"$(dirname "$S")/lib/x.sh"', C],
+  [follows('[ -h "$S" ]').replace('while', 'until'), '"$(dirname "$S")/lib/x.sh"', C],
+  ['S="$0"\nif [ -h "$S" ]; then S="$(readlink "$S")"; fi', '"$(dirname "$S")/lib/x.sh"', C],
+  ['S="$(readlink "$0")"', '"$(dirname "$S")/lib/x.sh"', C],
 ]);

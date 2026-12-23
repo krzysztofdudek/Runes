@@ -104,6 +104,9 @@ const moves = [
   ['CDPATH emptied for one cd', ['CDPATH=/x', 'CDPATH= cd a'], 'script-process a/y.sh'],
   ['CDPATH unknown for one cd', ['CDPATH=/x', 'CDPATH=$X cd a'], UNKNOWN],
   ['CDPATH set and another name emptied', ['CDPATH=/x', 'D= cd a'], UNKNOWN],
+  ['CDPATH emptied for one cd by another folder', ['CDPATH=/x', 'CDPATH=/z cd a'], UNKNOWN],
+  ['CDPATH of an unknown value', ['CDPATH=$X', 'cd a'], UNKNOWN],
+  ['echo || a test && cd', ['echo || x && cd a'], UNKNOWN],
   ['cd +1', ['cd +1'], UNKNOWN],
   ['pushd alone', ['pushd'], HERE],
   ['pushd with two folders', ['pushd a b'], UNKNOWN],
@@ -178,6 +181,8 @@ describe('what each side of a condition sees', () => {
     ['f() { :; } >"$(. ./x.sh)"', ['1 script-process x.sh']],
     ['D=lib\nfor i in 1 2; do . "$D/x.sh"; done\nD=b', ['2 script-process lib/x.sh']],
     ['D=lib\nfor i in 1 2; do . "$D/s/x.sh"; eval "D=b"; done', ['2 script-part s/x.sh']],
+    ['D=lib\nfor i in 1 2; do . "$D/s/x.sh"; D=b :; done', ['2 script-part s/x.sh']],
+    ['D=lib\nfor i in 1 2; do . "$D/s/x.sh"; D=b export E; done', ['2 script-part s/x.sh']],
     ['pushd a\nfor i in 1 2; do popd; . ./x.sh; pushd b; done', ['2 computed ./x.sh']],
   ];
   for (const [code, expected] of rows) it(code, async () => assert.deepEqual(await dots(code), expected));
@@ -235,6 +240,9 @@ describe('functions and tests of bats', () => {
       ['g() { while x; do while x; do f; done; cd a; done; }', unknown],
       ['g() { pushd a; f; popd; }', unknown],
       ['g() { eval "cd a"; f; }', unknown],
+      ['g() { popd; f; }', unknown],
+      ['(x)\ncd a', unknown],
+      ['if x; then :; fi\ncd a', unknown],
       ['g() { while x; do f; while x; do cd a; done; done; }', unknown],
       ['f() { :; }\n(cd a; f)', unknown],
       ['cd a', unknown],
@@ -264,6 +272,7 @@ describe('functions and tests of bats', () => {
   });
   it('a function of the file defined below ends another function too', async () => {
     assert.deepEqual(await dots('f() { cd a || die; . ./y.sh; }\ndie() { exit 1; }'), ['1 script-process a/y.sh']);
+    assert.deepEqual(await dots('f() { cd a || gone; . ./y.sh; }'), ['1 computed ./y.sh']);
   });
   it('several values of the top level, or one in a text or in front of a command', async () => {
     const f = 'f() { . "$D/s/x.sh"; }\n';
@@ -327,6 +336,7 @@ describe('functions and tests of bats', () => {
     assert.deepEqual(await dots('D=a\nf() { typeset D=b; }\n. "$D/s/x"', 'app/a.ksh'), ['3 script-part s/x']);
     assert.deepEqual(await dots('D=a\nfunction f { typeset D=b; }\n. "$D/s/x"', 'app/a.ksh'), ['3 script-process a/s/x']);
     assert.deepEqual(await dots('D=a\nf() { :; }\nD=b f\n. "$D/s/x"', 'app/a.ksh'), ['4 script-part s/x']);
+    assert.deepEqual(await dots('D=a\nD=b cmd\n. "$D/s/x"', 'app/a.ksh'), ['3 script-process a/s/x']);
   });
   it('a function in zsh does not know $0', async () => {
     assert.deepEqual(await dots('f() { . "${0:h}/x.zsh"; }', 'app/a.zsh'), ['1 computed "${0:h}/x.zsh"']);
@@ -477,6 +487,11 @@ describe('what the reader of the grammar leaves to the walk', () => {
     assert.deepEqual(await dots('D=lib\ncase x { (x) D=b;; }\n. "$D/s/x"', 'app/a.zsh'), ['3 script-part s/x']);
     assert.deepEqual(await dots('for i in 1 2; { . ./x; cd a }\n. ./y', 'app/a.zsh').then((d) => d[0]), '1 computed ./x');
     assert.deepEqual(await dots('D=lib\ncase x { (x) E=b;; }\ncase x { (x) D=b;; }\n. "$D/s/x"', 'app/a.zsh'), ['4 script-part s/x']);
+  });
+  it('and then nothing a function sets is known either, nor the folder above a cd', async () => {
+    assert.deepEqual(await dots('f() { D=b; . "$D/s/x"; }\nfi', 'app/a.zsh'), ['1 script-part s/x']);
+    assert.deepEqual(await dots('f() { cd a; . ./y; }\nfi', 'app/a.zsh'), ['1 computed ./y']);
+    assert.deepEqual(await dots('. ./y\nfi\ncd a', 'app/a.zsh'), ['1 computed ./y']);
   });
   it('every keyword that stands as a command says so', async () => {
     for (const word of ['then', 'else', 'elif', 'fi', 'do', 'done', 'esac']) assert.deepEqual(await dots(`cd ..\n${word}\n. ./y.sh`, 'app/a.zsh'), ['3 computed ./y.sh'], word);

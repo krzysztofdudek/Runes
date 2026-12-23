@@ -113,6 +113,8 @@ const ASSIGNS_IN_CODE = /(?:^|[^\w$])([A-Za-z_]\w*)\+?=/g;
 /** `eval "$v=…"`, quotes taken off: a name put together from an expansion. */
 const COMPUTED_IN_CODE = /(?:^|[\s;&|(])\w*(?:\$\{[^{}]*\}|\$\w)[\w${}]*\+?=/;
 const COMPUTED = /[$`]/;
+/** `[ -h "$X" ]`, `[ -L "$X" ]`, the same in `[[ … ]]` and with `test`. */
+const ASKS_FOR_LINK = /^(?:\[\[?|test)\s+-[hL]\s+("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1(?:\s+\]\]?)?$/;
 
 const nameOf = (command: Node): Node | null => command.childForFieldName('name');
 
@@ -1132,6 +1134,28 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
     next(within('branch', how), () => void loops.pop());
   };
 
+  /** The name a `while` follows through links, `while [ -h "$X" ]`, when it holds the script itself. */
+  const linkOfScript = (node: Node): string | undefined => {
+    const parts = children(node);
+    const conditions = parts.filter((p) => p.node.isNamed && p.node.type !== 'do_group' && p.node.type !== 'comment');
+    if (parts[0]?.node.type !== 'while' || conditions.length !== 1) return undefined;
+    const match = ASKS_FOR_LINK.exec(conditions[0]!.node.text);
+    const key = match?.[2] ?? match?.[3];
+    return key !== undefined && variable(key).base === 'file' ? key : undefined;
+  };
+
+  /** A loop that follows the links to the script ends at the script, whether it runs or not. Every other name it sets is unknown after it. */
+  const whileLoop = (node: Node): Task => () => {
+    const key = linkOfScript(node);
+    const itself = key === undefined ? undefined : variable(key);
+    next(
+      loop(node, () => sequence(children(node))),
+      () => {
+        if (key !== undefined && itself !== undefined) set(key, itself, node.endIndex);
+      },
+    );
+  };
+
   const conditional = (node: Node): void => {
     const parts = children(node);
     const condition = parts.filter((p) => p.field === 'condition');
@@ -1170,11 +1194,6 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
     let at = statements[0]!.node;
     const before: Node[] = [];
     for (;;) {
-      if (at.type === 'redirected_statement') {
-        if (silenced(children(at).filter((c) => c.field === 'redirect').map((c) => c.node))) return NOTHING;
-        at = at.childForFieldName('body') ?? at;
-        if (at.type === 'redirected_statement') continue;
-      }
       if (at.type !== 'list') break;
       const parts = children(at);
       const named = parts.filter((p) => p.node.isNamed);
@@ -1244,7 +1263,8 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
         return;
       }
       default:
-        if (LOOPS.has(node.type)) next(loop(node, () => sequence(children(node))));
+        if (node.type === 'while_statement') next(whileLoop(node));
+        else if (LOOPS.has(node.type)) next(loop(node, () => sequence(children(node))));
         else if (node.namedChildCount > 0) sequence(children(node));
     }
   };
