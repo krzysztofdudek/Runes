@@ -97,8 +97,10 @@ describe('the file an asset address names', () => {
     expect(exported({ webpack: './x.png' }, vite)).toEqual({ miss: 'unfollowed' });
   });
 
-  it('asks a folder before an alias under webpack alone', () => {
+  it('asks an alias before a folder under webpack alone, unlike for an @import', () => {
     const files = { 'webpack.config.js': "const path = require('path'); module.exports = { resolve: { alias: { part: path.resolve(__dirname, 'other') } } };", 'src/part/i.png': '', 'other/i.png': '' };
-    expect(answer(files, 'part/i.png')).toEqual({ file: 'src/part/i.png' });
+    expect(answer(files, 'part/i.png')).toEqual({ file: 'other/i.png' });
+    delete files['other/i.png'];
+    expect(answer(files, 'part/i.png')).toEqual({ miss: 'unfollowed' });
   });
 });

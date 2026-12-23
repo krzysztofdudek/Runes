@@ -59,7 +59,7 @@ describe('an address with ~', () => {
 
 describe('an address an alias takes', () => {
   it('names no other file when nothing is at the target', () => {
-    expect(repository(['a/p/b.css', 'src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(file('a/p/b.css'));
+    expect(repository(['a/p/b.css', 'src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(UNFOLLOWED);
     expect(repository(['src/c.css'], vite({ p: 'src' })).sheet('p/b.css')).toEqual(UNFOLLOWED);
   });
   it('may be a relative one', () => {

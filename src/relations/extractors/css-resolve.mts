@@ -158,9 +158,10 @@ function besideOrNamed(name: string, asked: Asked): StyleAnswer {
   const beside = mayBePackage === 'tailwindcss' ? undefined : under(folderOf(asked), name, false, asked);
   if (beside !== undefined) {
     if (!('file' in beside)) return beside;
-    // Vite asks an alias before the folder of the sheet and webpack after it. The design settles this for a bare `@import` and `url()`.
+    // For a bare `@import` Vite asks an alias before the folder of the sheet and webpack after it. For a `url()` both ask the alias first, and two tools are left `ambiguous` all the same.
     const byBundler = bare && alias.taken && settings.bundler !== undefined && !isComposed(asked);
-    const readings = byBundler ? [byTool(asked, { vite: () => alias.answer, webpack: () => beside, neither: () => undefined })] : [beside, alias.answer];
+    const webpackAsksFolder = use.callForm === 'style-import' || (settings.bundler?.tools.length ?? 0) > 1;
+    const readings = byBundler ? [byTool(asked, { vite: () => alias.answer, webpack: () => (webpackAsksFolder ? beside : alias.answer), neither: () => undefined })] : [beside, alias.answer];
     if (mayBePackage !== undefined) {
       const found = packaged(name, asked);
       if (!isOutside(found)) readings.push(found);
