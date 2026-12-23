@@ -10,7 +10,7 @@ An entry is a list item of exactly one of these forms, the first for an edge cha
 ```
 
 - The repository, `<repository>`, is an id of `corpus/manifest.json`.
-- The kind, `<kind>`, is `+` for a reference the golden lacks, `-` for a reference of the golden that is gone, or `<oracle>:<disagreement>` for an oracle (`typescript:false-edge`, `typescript:recall-loss`, `typescript:mismatch`, `python:false-edge`, `cargo:mismatch`, `cargo:crlf`, `go:false-edge`, `go:recall-loss`, `go:mismatch`, `csharp:recall-loss`, `csharp:false-reach`, `c:false-edge`, `c:unreadable`, `sass:false-edge`, `sass:recall-loss`, `sass:mismatch`, `css:missed-address`, `css:extra-address`). Any other kind is refused.
+- The kind, `<kind>`, is `+` for a reference the golden lacks, `-` for a reference of the golden that is gone, or `<oracle>:<disagreement>` for an oracle (`typescript:false-edge`, `typescript:recall-loss`, `typescript:mismatch`, `python:false-edge`, `cargo:mismatch`, `cargo:crlf`, `go:false-edge`, `go:recall-loss`, `go:mismatch`, `csharp:recall-loss`, `csharp:false-reach`, `c:false-edge`, `c:unreadable`, `sass:false-edge`, `sass:recall-loss`, `sass:mismatch`, `css:missed-address`, `css:extra-address`, `page:missed-file`, `page:extra-file`). Any other kind is refused.
 - The site, `<from>:<line>`, is the referencing file and line; `*` for the line explains every line of that file with that kind, target and answers. Use it only where every such line has the same cause.
 - The target, `<target>`, is the file the reference resolves to; for an oracle, the subject, `<subject>`, is the specifier, the field, or the project the disagreement is about.
 - An oracle entry then names both answers it explains: what Runes answered and what the oracle answered, as the oracle run prints them (`silent` where Runes binds nothing, `unresolved in the repository` where TypeScript finds no tracked file; for `cargo:crlf`, the LF reading and the CRLF reading). The entry stops matching the moment either answer changes, so an explanation cannot go on covering a site after Runes, or the oracle, moves to another answer. The run prints every unexplained disagreement in this form, without the reason, and names the entries of an oracle that ran and matched nothing.
@@ -29130,6 +29130,164 @@ Added: edges of `.css` and `.scss` files, and of the `<style>` elements of Vue a
 - `carbon` `sass:recall-loss` `packages/react/examples/react-router-vite/src/App.scss:1` `@carbon/react` `nothing` `packages/react/index.scss`: the example is no member of the workspace and declares `latest`, so an install takes the published package; the oracle links the package of the workspace for every sheet (a limit of the oracle)
 - `carbon` `sass:recall-loss` `packages/react/examples/react-router-vite/src/index.scss:1` `@carbon/react` `nothing` `packages/react/index.scss`: the example is no member of the workspace and declares `latest`, so an install takes the published package; the oracle links the package of the workspace for every sheet (a limit of the oracle)
 - `carbon` `sass:recall-loss` `packages/styles/scss/_carbon-utilities.scss:8` `@carbon/utilities` `nothing` `packages/utilities/index.scss`: the `exports` of the package lead `.` to a script, so Vite and webpack find the sheet only through a load path `node_modules`, which no configuration of Carbon that Runes reads names; the oracle has that load path (a limit of the oracle)
+
+### Pages are read by the corpus
+
+`html` left the list of languages the corpus passes over, so every page is read as HTML and, beside it, as the views of its scripts and styles. Every entry below is a line the golden did not hold, in the order of the repositories, with the reason of its kind.
+
+- `CleanArchitecture` `+` `src/Web/ClientApp-React/index.html:25` `src/Web/ClientApp-React/src/main.jsx`: the src of a script of a page
+- `CleanArchitecture` `+` `src/Web/ClientApp-React/index.html:8` `src/Web/ClientApp-React/public/manifest.webmanifest`: an icon or manifest link of a page
+- `CleanArchitecture` `+` `src/Web/ClientApp-React/index.html:9` `src/Web/ClientApp-React/public/favicon.png`: an icon or manifest link of a page
+- `bootstrap` `+` `js/tests/integration/index.html:9` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/accordion.html:122` `js/tests/visual/accordion.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/accordion.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/alert.html:55` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/alert.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/button.html:47` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/button.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/carousel.html:51` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/carousel.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/collapse.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/collapse.html:88` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/datepicker.html:133` `dist/js/bootstrap.bundle.js`: an import in a script of a page
+- `bootstrap` `+` `js/tests/visual/datepicker.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/dialog.html:178` `dist/js/bootstrap.bundle.js`: an import in a script of a page
+- `bootstrap` `+` `js/tests/visual/dialog.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/floating-label.html:411` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/floating-label.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/input.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/input.html:87` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/menu-submenu.html:482` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/menu-submenu.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/menu.html:208` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/menu.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/popover.html:35` `dist/js/bootstrap.bundle.js`: an import in a script of a page
+- `bootstrap` `+` `js/tests/visual/popover.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/scrollspy.html:104` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/scrollspy.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/tab.html:221` `dist/js/bootstrap.bundle.js`: the src of a script of a page
+- `bootstrap` `+` `js/tests/visual/tab.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/toast.html:54` `dist/js/bootstrap.bundle.js`: an import in a script of a page
+- `bootstrap` `+` `js/tests/visual/toast.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `bootstrap` `+` `js/tests/visual/tooltip.html:112` `dist/js/bootstrap.bundle.js`: an import in a script of a page
+- `bootstrap` `+` `js/tests/visual/tooltip.html:6` `dist/css/bootstrap.min.css`: a stylesheet link of a page
+- `carbon` `+` `examples/codesandbox-styles/index.html:21` `examples/codesandbox-styles/main.js`: the src of a script of a page
+- `carbon` `+` `examples/codesandbox-styles/index.html:9` `examples/codesandbox-styles/favicon.svg`: an icon or manifest link of a page
+- `carbon` `+` `examples/vite/index.html:11` `examples/vite/src/main.jsx`: the src of a script of a page
+- `carbon` `+` `examples/vite/index.html:5` `examples/vite/src/favicon.svg`: an icon or manifest link of a page
+- `carbon` `+` `packages/grid/examples/preview/index.html:7` `packages/grid/examples/preview/styles.scss`: a stylesheet link of a page
+- `carbon` `+` `packages/react/examples/custom-data-table-state-manager-vite/index.html:11` `packages/react/examples/custom-data-table-state-manager-vite/src/main.jsx`: the src of a script of a page
+- `carbon` `+` `packages/react/examples/drag-and-drop-file-uploader-vite/index.html:11` `packages/react/examples/drag-and-drop-file-uploader-vite/src/main.jsx`: the src of a script of a page
+- `carbon` `+` `packages/react/examples/react-router-vite/index.html:11` `packages/react/examples/react-router-vite/src/main.jsx`: the src of a script of a page
+- `carbon` `+` `packages/react/examples/react-router-vite/index.html:5` `packages/react/examples/react-router-vite/public/vite.svg`: an icon or manifest link of a page
+- `carbon` `+` `packages/themes/examples/preview-v10/index.html:11` `packages/themes/examples/preview-v10/styles.scss`: a stylesheet link of a page
+- `carbon` `+` `packages/themes/examples/preview-v10/index.html:9` `packages/themes/examples/preview-v10/styles.scss`: a stylesheet link of a page
+- `next-intl` `+` `examples/example-use-intl/index.html:11` `examples/example-use-intl/src/main.tsx`: the src of a script of a page
+- `next-intl` `+` `examples/example-use-intl/index.html:5` `examples/example-use-intl/public/vite.svg`: an icon or manifest link of a page
+- `react` `+` `fixtures/devtools/regression/14.9.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/15.0.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/15.1.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/15.2.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/15.3.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/15.4.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/15.5.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/15.6.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.0.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.1.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.2.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.3.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.4.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.5.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.6.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/16.7.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/canary.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/index.html:10` `fixtures/devtools/regression/next.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:11` `fixtures/devtools/regression/16.7.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:12` `fixtures/devtools/regression/16.6.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:13` `fixtures/devtools/regression/16.5.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:14` `fixtures/devtools/regression/16.4.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:15` `fixtures/devtools/regression/16.3.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:16` `fixtures/devtools/regression/16.2.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:17` `fixtures/devtools/regression/16.1.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:18` `fixtures/devtools/regression/16.0.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:19` `fixtures/devtools/regression/15.6.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:20` `fixtures/devtools/regression/15.5.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:21` `fixtures/devtools/regression/15.4.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:22` `fixtures/devtools/regression/15.3.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:23` `fixtures/devtools/regression/15.2.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:24` `fixtures/devtools/regression/15.1.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:25` `fixtures/devtools/regression/15.0.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:26` `fixtures/devtools/regression/14.9.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/index.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/devtools/regression/index.html:9` `fixtures/devtools/regression/canary.html`: the src of a frame of a page
+- `react` `+` `fixtures/devtools/regression/next.html:6` `fixtures/devtools/regression/styles.css`: a stylesheet link of a page
+- `react` `+` `fixtures/dom/public/renderer.html:84` `fixtures/dom/public/renderer.js`: the src of a script of a page
+- `react` `+` `fixtures/stacks/index.html:35` `fixtures/stacks/Example.js`: an import in a script of a page
+- `react` `+` `packages/react-devtools-extensions/popups/deadcode.html:1` `packages/react-devtools-extensions/popups/shared.js`: the src of a script of a page
+- `react` `+` `packages/react-devtools-extensions/popups/deadcode.html:2` `packages/react-devtools-extensions/popups/shared.css`: a stylesheet link of a page
+- `react` `+` `packages/react-devtools-extensions/popups/development.html:1` `packages/react-devtools-extensions/popups/shared.js`: the src of a script of a page
+- `react` `+` `packages/react-devtools-extensions/popups/development.html:2` `packages/react-devtools-extensions/popups/shared.css`: a stylesheet link of a page
+- `react` `+` `packages/react-devtools-extensions/popups/disabled.html:1` `packages/react-devtools-extensions/popups/shared.js`: the src of a script of a page
+- `react` `+` `packages/react-devtools-extensions/popups/disabled.html:2` `packages/react-devtools-extensions/popups/shared.css`: a stylesheet link of a page
+- `react` `+` `packages/react-devtools-extensions/popups/outdated.html:1` `packages/react-devtools-extensions/popups/shared.js`: the src of a script of a page
+- `react` `+` `packages/react-devtools-extensions/popups/outdated.html:2` `packages/react-devtools-extensions/popups/shared.css`: a stylesheet link of a page
+- `react` `+` `packages/react-devtools-extensions/popups/production.html:1` `packages/react-devtools-extensions/popups/shared.js`: the src of a script of a page
+- `react` `+` `packages/react-devtools-extensions/popups/production.html:2` `packages/react-devtools-extensions/popups/shared.css`: a stylesheet link of a page
+- `react` `+` `packages/react-devtools-extensions/popups/restricted.html:1` `packages/react-devtools-extensions/popups/shared.js`: the src of a script of a page
+- `react` `+` `packages/react-devtools-extensions/popups/restricted.html:2` `packages/react-devtools-extensions/popups/shared.css`: a stylesheet link of a page
+- `react` `+` `packages/react-devtools-extensions/popups/unminified.html:1` `packages/react-devtools-extensions/popups/shared.js`: the src of a script of a page
+- `react` `+` `scripts/bench/benchmarks/hacker-news/index.html:24` `scripts/bench/benchmarks/hacker-news/top-stories.js`: the src of a script of a page
+- `react` `+` `scripts/bench/benchmarks/hacker-news/index.html:25` `scripts/bench/benchmarks/hacker-news/benchmark.js`: the src of a script of a page
+- `react` `+` `scripts/bench/benchmarks/hacker-news/index.html:4` `scripts/bench/benchmarks/hacker-news/style.css`: a stylesheet link of a page
+- `react` `+` `scripts/bench/benchmarks/pe-class-components/index.html:20` `scripts/bench/benchmarks/pe-class-components/benchmark.js`: the src of a script of a page
+- `react` `+` `scripts/bench/benchmarks/pe-functional-components/index.html:20` `scripts/bench/benchmarks/pe-functional-components/benchmark.js`: the src of a script of a page
+- `react` `+` `scripts/bench/benchmarks/pe-no-components/index.html:20` `scripts/bench/benchmarks/pe-no-components/benchmark.js`: the src of a script of a page
+- `roboto-fontface` `+` `test.html:6` `css/roboto/roboto-fontface.css`: a stylesheet link of a page
+- `roboto-fontface` `+` `test.html:7` `css/roboto-condensed/roboto-condensed-fontface.css`: a stylesheet link of a page
+- `roboto-fontface` `+` `test.html:8` `css/roboto-slab/roboto-slab-fontface.css`: a stylesheet link of a page
+- `shaka-player` `+` `demo/cast_receiver/index.html:27` `demo/cast_receiver/receiver_app.css`: a stylesheet link of a page
+- `shaka-player` `+` `demo/cast_receiver/index.html:66` `demo/load.js`: the src of a script of a page
+- `shaka-player` `+` `demo/index.html:30` `demo/app_manifest.json`: an icon or manifest link of a page
+- `shaka-player` `+` `demo/index.html:31` `demo/favicon.ico`: an icon or manifest link of a page
+- `shaka-player` `+` `demo/index.html:88` `demo/load.js`: the src of a script of a page
+- `shaka-player` `+` `demo/index.html:94` `demo/shaka_logo_trans.png`: the src of an image of a page
+- `skywalking-booster-ui` `+` `index.html:19` `public/favicon.ico`: an icon or manifest link of a page
+- `skywalking-booster-ui` `+` `index.html:25` `src/main.ts`: the src of a script of a page
+- `spring-petclinic` `+` `src/main/resources/templates/error.html:6` `src/main/resources/static/resources/images/pets.png`: the src of an image of a page
+- `spring-petclinic` `+` `src/main/resources/templates/welcome.html:10` `src/main/resources/static/resources/images/pets.png`: the src of an image of a page
+- `zod` `+` `packages/docs-v3/index.html:143` `packages/docs-v3/static/moon.svg`: a url() or @import in a style of a page
+- `zod` `+` `packages/docs-v3/index.html:223` `packages/docs-v3/static/sun.svg`: a url() or @import in a style of a page
+
+Disagreements of the TypeScript oracle in the two new routine repositories, all in files of code:
+
+- `Leaflet` `typescript:false-edge` `build/rolldown-config.js:12` `../src/leaflet.css` `src/leaflet.css` `unresolved in the repository`: `new URL(…, import.meta.url)` names a file and no module, so TypeScript has no answer. The file is the one written
+- `Leaflet` `typescript:false-edge` `eslint.config.js:12` `.gitignore` `.gitignore` `unresolved in the repository`: `new URL(…, import.meta.url)` names a file and no module, so TypeScript has no answer. The file is the one written
+- `Leaflet` `typescript:false-edge` `spec/setup.js:3` `../src/leaflet.css` `src/leaflet.css` `unresolved in the repository`: an import of a stylesheet, which a bundler loads; under `module: nodenext` TypeScript finds no module in it. The file is the one written
+- `Leaflet` `typescript:mismatch` `spec/types/groups.ts:2` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `Leaflet` `typescript:mismatch` `spec/types/groups.ts:3` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `Leaflet` `typescript:mismatch` `spec/types/options.ts:3` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `Leaflet` `typescript:mismatch` `spec/types/options.ts:5` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `Leaflet` `typescript:mismatch` `spec/types/options.ts:7` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `Leaflet` `typescript:mismatch` `spec/types/plugin.ts:2` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `Leaflet` `typescript:mismatch` `spec/types/plugin.ts:3` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `Leaflet` `typescript:mismatch` `spec/types/plugin.ts:5` `leaflet` `src/index.ts` `src/Leaflet.js`: the types entry of the package, `dist/types/index.d.ts`, is built and not tracked. Runes reads the source it is compiled from, `src/index.ts`; TypeScript, under `spec/types/tsconfig.json`, which sets no `outDir`, passes on to the default entry `src/Leaflet.js`
+- `reveal.js` `typescript:mismatch` `dist/plugin/highlight.d.ts:2` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `dist/plugin/markdown.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `dist/plugin/math.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `dist/plugin/notes.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `dist/plugin/search.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `dist/plugin/zoom.d.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:false-edge` `react/demo/src/demo-app.tsx:4` `reveal.js/reveal.css` `dist/reveal.css` `unresolved in the repository`: the `exports` of the package name the stylesheet, which the repository holds; TypeScript finds no module in a stylesheet
+- `reveal.js` `typescript:false-edge` `react/demo/src/demo-app.tsx:5` `reveal.js/theme/black.css` `dist/theme/black.css` `unresolved in the repository`: the `exports` of the package name the stylesheet, which the repository holds; TypeScript finds no module in a stylesheet
+- `reveal.js` `typescript:false-edge` `react/demo/src/demo-app.tsx:6` `reveal.js/plugin/highlight/monokai.css` `dist/plugin/highlight/monokai.css` `unresolved in the repository`: the `exports` of the package name the stylesheet, which the repository holds; TypeScript finds no module in a stylesheet
+- `reveal.js` `typescript:mismatch` `test/types/plugin-imports.ts:1` `reveal.js` `js/index.ts` `dist/reveal.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `test/types/plugin-imports.ts:9` `reveal.js/plugin/highlight` `plugin/highlight/index.ts` `dist/plugin/highlight.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `test/types/plugin-imports.ts:10` `reveal.js/plugin/markdown` `plugin/markdown/index.ts` `dist/plugin/markdown.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `test/types/plugin-imports.ts:11` `reveal.js/plugin/math` `plugin/math/index.ts` `dist/plugin/math.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `test/types/plugin-imports.ts:12` `reveal.js/plugin/notes` `plugin/notes/index.ts` `dist/plugin/notes.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `test/types/plugin-imports.ts:13` `reveal.js/plugin/search` `plugin/search/index.ts` `dist/plugin/search.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+- `reveal.js` `typescript:mismatch` `test/types/plugin-imports.ts:14` `reveal.js/plugin/zoom` `plugin/zoom/index.ts` `dist/plugin/zoom.d.ts`: the `vite.config.ts` of the repository aliases `reveal.js` to `/js` and `reveal.js/plugin` to `/plugin`, which Runes follows for every file of the project and TypeScript does not read, so it takes the built types in `dist/`
+
 
 ## Release 1.3.0: the corpus reads shell scripts
 

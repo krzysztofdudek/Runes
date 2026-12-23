@@ -170,6 +170,9 @@ src/Infrastructure/Identity/IdentityService.cs:75	src/Application/Common/Models/
 src/Infrastructure/Identity/IdentityService.cs:75	src/Infrastructure/Identity/ApplicationUser.cs
 src/Infrastructure/Identity/IdentityService.cs:79	src/Infrastructure/Identity/IdentityResultExtensions.cs
 src/Infrastructure/Identity/IdentityService.cs:9	src/Application/Common/Interfaces/IIdentityService.cs
+src/Web/ClientApp-React/index.html:25	src/Web/ClientApp-React/src/main.jsx
+src/Web/ClientApp-React/index.html:8	src/Web/ClientApp-React/public/manifest.webmanifest
+src/Web/ClientApp-React/index.html:9	src/Web/ClientApp-React/public/favicon.png
 src/Web/ClientApp-React/src/App.jsx:3	src/Web/ClientApp-React/src/AppRoutes.jsx
 src/Web/ClientApp-React/src/App.jsx:4	src/Web/ClientApp-React/src/components/Layout.jsx
 src/Web/ClientApp-React/src/App.jsx:5	src/Web/ClientApp-React/src/components/api-authorization/AuthContext.jsx

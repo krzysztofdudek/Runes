@@ -1,8 +1,8 @@
 # Shell scripts
 
-**(not built yet: every part of this page but [The languages](#the-languages) and [What a rule meets in the tree](#what-a-rule-meets-in-the-tree).)** Runes parses shell scripts. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
+Runes reads in shell scripts what they load and what they run: `source` and `.`, `load` of bats, ShellCheck's `source=`, `install=` of a `PKGBUILD`, and scripts and programs of the project named as a command. Runes 1.2.0 had no language for `.sh`. Its code readers already gave an edge to a script that a JavaScript `import` or a C `#include` names.
 
-What Runes reads in a shell script, which file each path leads to, and what a consumer does to get it.
+This page says what a consumer does to get the edges, what counts, which file each path leads to, and where the answer can be wrong.
 
 A shell counts a path from the folder somebody stands in when they start the script. The script does not say which folder that is. So Runes asks another question: **how many files of the whole project can this path mean?** One file gives an edge. Several files, or none, and Runes says that it does not know.
 
@@ -17,6 +17,23 @@ The counts on this page come from a trial of these rules on 34 public projects, 
 The trial ran with two rules that have changed since. A path with a folder that several files fit got one of them when that one lay beside the script or at the root. Such a use answers `ambiguous` now: 3 uses, counted over these 34 projects and 14 more. Runs of `ruby`, `perl` and `php` were uses then: one use in those 48 projects, a Perl one. The rows have not been counted again. The row of `load` holds.
 
 Most of what is not known does not lie in the project: `./configure`, a program the script has just built, a file in a temporary folder. 105 of the answers the rules guess at were read by eye, 59 of `source` and 46 of runs. One was wrong, and four named the script itself, which steps 3 and 4 now refuse.
+
+## What a consumer does
+
+| To get | Do |
+|---|---|
+| any tree of a script | ship the grammar `bash`; `zsh` uses the same file. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first script until it does** |
+| edges | parse the script as any language; nothing else to call |
+| scripts without a telling name | let your user name the language and pass the id on: `parseFile(path, text, 'bash')`, then `extractorForLanguage('bash')` and the same id to the resolver. Do not ask `getLanguageForExtension`, `grammarExtensionForPath` or `relationLanguageForPath` about such a file: they know the path alone |
+| an error for a misspelt language | nothing: `parseFile` and `withParsedFile` reject an id that is not in the language table, with the `code` `EUNKNOWNLANGUAGE` |
+
+A script declares no keys, so nothing has to be read before it. A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` on: without it Runes cannot tell where a path starts, and answers `unfollowed`.
+
+`specifier` is the path from its start and not always what the script wrote: `./x.sh` after `cd ..` is `../x.sh`, and `"$ROOT/lib/x.sh"` is `lib/x.sh`. A message that shows it names the line too.
+
+**A misspelt language.** Runes 1.2.0 reads `deploy.json` as JSON when it is asked for `'bahs'`, and for a file without an ending it complains about the ending. Now a given id is taken at its word: the grammar of that language, or the error. `undefined` and `null` still mean "go by the path".
+
+**Cost,** measured on one core. The 299 scripts of Kubernetes take 3.6 s, the start of the program included; `acme.sh`, the longest script at 337 KB, takes 0.3 to 0.8 s. The list of files by name is made once for a pass, when the first path asks for it: 0.26 s for the 142 675 files of Kibana in a listed view, 0.09 s for the 98 111 of Linux. From a disk it costs a read of every folder, 4 s for 4259 folders on a busy machine.
 
 ## The languages
 
@@ -112,7 +129,7 @@ A use stands wherever the shell runs it: in a condition, a loop, a function, bra
 - **Data:** `cat x`, `cp x y`, `[ -f x ]`, `awk -f x`, `docker build -f x`, `make -C x`, `source <(x)`.
 - **Text:** a comment, a string, a here-document whose mark has quotes.
 - **A function of the file:** a file that defines a function named `source`, `.` or `load`, or like a word that runs another command, a shell or an interpreter (`sudo`, `run`, `env`, `bash`, `python`), calls that function. `command sudo ./x.sh`, `/usr/bin/sudo ./x.sh` and `env bash x.sh` pass it by, and so they are uses.
-- **A list in zsh,** `for f (a/x.zsh b/y.zsh)` or `files=(a/x.zsh(N))`, and `0="…"`, which gives `$0` a value. The grammar reads a command there, so Runes looks for them. In a file with errors it can still take a word for a command; in five zsh projects no such word led to a file.
+- **A list in zsh,** `for f (a/x.zsh b/y.zsh)` or `files=(a/x.zsh(N))`, and `0="…"`, which gives `$0` a value. The grammar reads a command there, so Runes looks for them.
 - **Names:** a function, a variable, an alias, `autoload` of zsh. The script does not say which file they come from.
 
 ## Where a path starts
@@ -176,6 +193,8 @@ The first step that answers ends the search. A file is found only under the exac
 5. **Several files** end in a path with a folder, or have the name of a name alone for `'script-process'` that neither of the two places holds: `ambiguous`, with all of them. A path with a folder does not prefer the file beside the script.
 6. **Nothing found:** `unfollowed`. A name alone after an unknown start ends here, however many files have it.
 
+**A use with two candidates,** a ShellCheck line beside a command or `load x` of bats, asks the first one first. An `ambiguous` first candidate ends the use. The second is asked only when the first names nothing.
+
 | In `app/a.sh` | The project holds | Answer |
 |---|---|---|
 | `. "$(dirname "$0")/../lib/x.sh"` | `lib/x.sh`, `two/lib/x.sh` | `lib/x.sh`, step 2 |
@@ -191,40 +210,25 @@ The first step that answers ends the search. A file is found only under the exac
 
 **Which files count.** Every file the `FileView` lists counts, vendored and generated ones too, whatever the language: a second file of the same ending can make the answer `ambiguous`. Files the consumer excludes (`isExcluded`) do not count, as in every other language, and neither does anything under `.git` or `node_modules`. Without a `FileView` Runes reads the disk, and build output on it counts as well. So a consumer that wants the same answer on every machine passes a view.
 
-**Known limits.** Steps 3 and 4 judge by what lies in the project. The edge is wrong when the script reads something from outside the project, or a file made while it runs, and the project holds a file that ends the same way. The one wrong answer of the trial is of this kind: a test of Bazel runs `../../bin/bazel`, a stand-in it has just made, and the project holds a `bin/bazel`. The research found the same in its 122 projects: of 122 variables read by eye, none of the 63 with a folder and a name was wrong, and 5 of the 59 with a name alone were.
+## Known limits
 
-The edge is wrong in two more cases. The shell reads a file that does not count, one the consumer excludes or one under `node_modules`, and another file of the project ends the same way. Or the path goes through a symbolic link to a folder, which Runes does not follow: `. ./link/x.sh` leads to `other/link/x.sh` when that is the only file that ends so, and `link/../x.sh` is read as `x.sh`.
+A wrong edge or a missing one can come from these. None is reported by itself, so each says what to do.
 
-Three more places where the text of one script is not enough:
-
-- `$0` is the script somebody started. In a file that another script reads with `source`, it names the folder of that other script. Runes takes the folder of the file itself.
-- `$0` can be a relative path, and then `$(dirname "$0")` after a `cd` names another folder. Runes takes the folder of the script, the one it names when the script is started by its full path.
-- A file read with `source` may set the same variable or move the folder. Runes does not follow what it does.
-- A function of the script may move the folder for its caller, and `setup` and `setup_file` of bats do it for every test. Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did.
-
-And a few forms that change a name or the folder out of sight:
-
-- code in a string that runs later, `trap 'D=b' DEBUG`, and a function called through a variable, `"$@"` after `cd "$dir"`;
-- `IFS` with a character of the path in it, which cuts an expansion without quotes there;
-- a number the shell writes into a name: `exec {D}>f`, `wait -p D`, and an assignment inside a subscript, inside `${x:…}` or before `-gt` in `[[ … ]]`;
-- `${(P)v::=…}` of zsh. A loop of zsh without `do` can hide its first command in the arguments of another one.
-
-## What a consumer does
-
-| To get | Do |
+| Limit | What you can do |
 |---|---|
-| any tree of a script | ship the grammar `bash`; `zsh` uses the same file. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first script until it does** |
-| edges | parse the script as any language; nothing else to call |
-| scripts without a telling name | let your user name the language and pass the id on: `parseFile(path, text, 'bash')`, then `extractorForLanguage('bash')` and the same id to the resolver. Do not ask `getLanguageForExtension`, `grammarExtensionForPath` or `relationLanguageForPath` about such a file: they know the path alone |
-| an error for a misspelt language | nothing: `parseFile` and `withParsedFile` reject an id that is not in the language table, with the `code` `EUNKNOWNLANGUAGE` |
-
-A script declares no keys, so nothing has to be read before it. A consumer that wraps the function of `makeResolvePathToFile` passes `callForm` on: without it Runes cannot tell where a path starts, and answers `unfollowed`.
-
-`specifier` is the path from its start and not always what the script wrote: `./x.sh` after `cd ..` is `../x.sh`, and `"$ROOT/lib/x.sh"` is `lib/x.sh`. A message that shows it names the line too.
-
-**A misspelt language.** Runes 1.2.0 reads `deploy.json` as JSON when it is asked for `'bahs'`, and for a file without an ending it complains about the ending. Now a given id is taken at its word: the grammar of that language, or the error. `undefined` and `null` still mean "go by the path".
-
-**Cost,** measured on one core. The 299 scripts of Kubernetes take 3.6 s, the start of the program included; `acme.sh`, the longest script at 337 KB, takes 0.3 to 0.8 s. The list of files by name is made once for a pass, when the first path asks for it: 0.26 s for the 142 675 files of Kibana in a listed view, 0.09 s for the 98 111 of Linux. From a disk it costs a read of every folder, 4 s for 4259 folders on a busy machine.
+| The script reads something from outside the project, or a file made while it runs, and the project holds a file that ends the same way: steps 3 and 4 judge by what lies in the project. The one wrong answer of the trial is of this kind: a test of Bazel runs `../../bin/bazel`, a stand-in it has just made, and the project holds a `bin/bazel`. The research found the same in its 122 projects: of 122 variables read by eye, none of the 63 with a folder and a name was wrong, and 5 of the 59 with a name alone were. | Check an edge to a file that the script makes or downloads. |
+| The shell reads a file that does not count, one the consumer excludes or one under `node_modules`, and another file of the project ends the same way. | Do not exclude a file that scripts read, or check the edge. |
+| A symbolic link to a folder is not followed. `. ./link/x.sh` leads to `other/link/x.sh` when that is the only file that ends so, and `link/../x.sh` is read as `x.sh`. | Write the real path. |
+| `. x.sh` with a bare name is looked up in `PATH` by `sh`, `dash`, `ksh` and `zsh`. Runes takes the file beside the script or at the root. | Write `. ./x.sh`, or check the edge. |
+| `$0` is the script somebody started. In a file that another script reads with `source`, it names the folder of that other script, and Runes takes the folder of the file itself. | Check an edge from a file that is only read with `source`. |
+| `. "$(dirname "$0")/x"` after a `cd` holds only when the script was started by a full path, because `$0` can be relative. Runes takes the folder of the script. | Work the folder out before the `cd`, with `$(cd "$(dirname "$0")" && pwd)`. |
+| A file read with `source` may set the same variable or move the folder, and Runes does not follow what it does. A function of the script may move the folder for its caller, and `setup` and `setup_file` of bats do it for every test; Runes does not follow that either. Over 7345 uses of the trial no answer changed when it did. | Name the file in a ShellCheck line. |
+| Code in a string that runs later, `trap 'D=b' DEBUG`, and a function called through a variable, `"$@"` after `cd "$dir"`, change a name or the folder out of sight. | Name the file in a ShellCheck line. |
+| `IFS` with a character of the path in it cuts an expansion without quotes there. | Put the expansion in quotes. |
+| A number the shell writes into a name is not seen: `exec {D}>f`, `wait -p D`, and an assignment inside a subscript, inside `${x:…}` or before `-gt` in `[[ … ]]`. | Do not use one name for a number and a path. |
+| `${(P)v::=…}` of zsh is not followed, and a loop of zsh without `do` can hide its first command in the arguments of another one. | Write the loop with `do`, and check an edge whose path goes through `v`. |
+| In a file with a parse error a use can come from a word that is no command. In five zsh projects no such word led to a file. | Ask `rootNode.hasError`, and look at the line of an edge you doubt. |
+| A base glued to an expansion, `$((0x${a}))` or `$((8#$(b)))`, gives a parse error, and the command in the second is lost. | Put the output in a variable first, `n=$(b)`, and write `$((8#$n))`. |
 
 ## Left out
 

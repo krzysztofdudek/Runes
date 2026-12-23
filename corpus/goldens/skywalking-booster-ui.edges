@@ -1,5 +1,7 @@
 # runes corpus golden: skywalking-booster-ui at 2d2eeb4da79a96d356bd4bd0e7c44d61a850b5a5
 cypress/support/e2e.ts:34	cypress/support/commands.ts
+index.html:19	public/favicon.ico
+index.html:25	src/main.ts
 src/__tests__/App.spec.ts:21	src/App.vue
 src/__tests__/main.spec.ts:101	src/main.ts
 src/__tests__/main.spec.ts:132	src/store/modules/app.ts

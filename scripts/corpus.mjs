@@ -1,6 +1,6 @@
-// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild`, the C preprocessor, Dart Sass and a CSS tokenizer. `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. Nothing here ships and nothing here runs inside npm test.
+// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild`, the C preprocessor, Dart Sass, a CSS tokenizer and, for the elements of pages, parse5 with Node's URL (scripts/page-oracle.mjs). `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. Nothing here ships and nothing here runs inside npm test.
 //
-// Each repository is fetched by its commit alone into `${RUNES_CORPUS_DIR:-~/.cache/runes/corpus}/<id>@<commit>`, never into a checkout. The files resolution sees are the files git tracks at that commit, through a listed file view, so a stray file on disk cannot move an edge. A golden line is `<from>:<line>\t<resolved file>`, one per resolved reference (a reference that resolves to its own file is no edge), sorted by code unit. A Vue or Svelte component is read as the views `embeddedViews` gives, each in its own language, so one path can hold several. Every file is its directory's: the owner the resolver counts ambiguity by is the file's directory, as a consumer that maps one component per directory sees it.
+// Each repository is fetched by its commit alone into `${RUNES_CORPUS_DIR:-~/.cache/runes/corpus}/<id>@<commit>`, never into a checkout. The files resolution sees are the files git tracks at that commit, through a listed file view, so a stray file on disk cannot move an edge. A golden line is `<from>:<line>\t<resolved file>`, one per resolved reference (a reference that resolves to its own file is no edge), sorted by code unit. A Vue or Svelte component is read as the views `embeddedViews` gives, each in its own language, so one path can hold several; a page is read as HTML and, beside it, as the views of its scripts and styles. Every file is its directory's: the owner the resolver counts ambiguity by is the file's directory, as a consumer that maps one component per directory sees it.
 //
 // Usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]
 import { spawnSync } from 'node:child_process';
@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
+import { pageOracle } from './page-oracle.mjs';
 import { pythonOracleRoots } from './python-oracle-roots.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
@@ -103,6 +104,7 @@ const ORACLE_KINDS = new Set([
   'c:false-edge', 'c:unreadable',
   'sass:false-edge', 'sass:recall-loss', 'sass:mismatch',
   'css:missed-address', 'css:extra-address',
+  'page:missed-file', 'page:extra-file',
 ]);
 
 const EDGE_FORM = '- `<repository>` `<+|->` `<from>:<line>` `<target>`: <reason>';
@@ -249,7 +251,7 @@ const dirOf = (file) => {
 
 const EMBEDS = /\.(?:vue|svelte|html?)$/i;
 // Languages whose files are not read yet: each has its own piece of work, with its own pins and goldens.
-const PASSED_OVER = new Set(['html', 'swift']);
+const PASSED_OVER = new Set(['swift']);
 
 /** What of one file is parsed: the file itself where its language has an extractor, and the views of what it embeds (a component, a page), each in its own language. */
 function piecesOf(relations, file, language, read) {
@@ -433,6 +435,9 @@ function reportUnexplained(run, repo, label, items) {
 // Oracles
 
 const TS_LANGUAGES = new Set(['typescript', 'tsx', 'javascript']);
+const PAGE_FILE = /\.html?$/i;
+// A script of a page follows the browser or Vite, not TypeScript: no ending is added, a name is what the import map or an alias says, and `/` is the start of the site. All three read one thing alike, a relative path that writes the whole name of a file of code, so TypeScript judges those and no other.
+const PAGE_IMPORT_TS_JUDGES = /^\.{1,2}\/[^?#]*\.(?:[cm]?[jt]s|[jt]sx|json)$/i;
 const TS_SOURCE_EXT = /\.(?:d\.)?(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 
 /**
@@ -505,8 +510,10 @@ async function typescriptOracle(repoDir, result, findings) {
   } catch (err) {
     return { skipped: `the typescript6 package is not installed (${err.message})` };
   }
-  const deps = result.references.filter((r) => TS_LANGUAGES.has(r.language)).filter((r) => r.candidates.length > 0 && r.candidates.every((c) => c.kind === 'path'));
-  if (deps.length === 0) return { checked: 0 };
+  const paths = result.references.filter((r) => TS_LANGUAGES.has(r.language)).filter((r) => r.candidates.length > 0 && r.candidates.every((c) => c.kind === 'path'));
+  const deps = paths.filter((r) => !PAGE_FILE.test(r.from) || PAGE_IMPORT_TS_JUDGES.test(r.candidates[0].specifier));
+  const left = paths.length === deps.length ? [] : [`of the scripts of pages ${paths.length - deps.length}`];
+  if (deps.length === 0) return { checked: 0, left };
   const listed = new Set(result.tracked.map((f) => f.path));
   const { packages, linked } = workspaceLinks(result.tracked, result.read);
   const rel = (abs) => path.relative(repoDir, abs).split(path.sep).join('/');
@@ -645,7 +652,7 @@ async function typescriptOracle(repoDir, result, findings) {
     const kind = runesTarget === undefined ? 'recall-loss' : tsTarget === undefined ? 'false-edge' : 'mismatch';
     findings.push({ oracle: 'typescript', kind, from: r.from, line: r.line, subject: specifier, runes: runesTarget ?? 'silent', answer: tsTarget ?? 'unresolved in the repository' });
   }
-  return { checked };
+  return { checked, left };
 }
 
 const PYTHON_FINDER = `
@@ -1223,13 +1230,14 @@ async function compareOracles(opts, repo, dir, result, runes, head, explained, s
     c: cOracle(dir, repo, result, findings),
     sass: await sassOracle(dir, repo, result, findings),
     css: await cssOracle(result, findings),
+    page: await pageOracle(result, findings),
   };
   const parts = [];
   for (const [name, o] of Object.entries(outcomes)) {
     if (o.skipped !== undefined) {
       skips.push(`${repo.id} ${name}: ${o.skipped}`);
       parts.push(`${name} SKIPPED`);
-    } else if (o.checked > 0) parts.push(`${name} ${o.checked}`);
+    } else if (o.checked > 0 || o.left?.length > 0) parts.push(`${name} ${o.checked}${o.left?.length > 0 ? ` (left out: ${o.left.join(', ')})` : ''}`);
   }
   const used = new Set();
   const unexplained = [];
