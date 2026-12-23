@@ -3,7 +3,7 @@ id: swift-same-module-type-position-edge
 language: swift
 category: usage-site
 expectation: edge
-cites: "The Swift Programming Language, Declarations, Top-Level Code"
+cites: "The Swift Programming Language, Declarations, Top-Level Code; try 01 of the note"
 ---
 
 ## Rule
@@ -13,7 +13,7 @@ A type declared at the top of another file of the same module is seen without an
 ## Files
 
 ```swift path=Package.swift
-// swift-tools-version:6.0
+// swift-tools-version:5.10
 import PackageDescription
 let package = Package(name: "p", targets: [.target(name: "App")])
 ```
