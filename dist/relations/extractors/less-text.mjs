@@ -16,7 +16,8 @@ function quoted(text) {
     const read = stringAtStart(string);
     if (read === undefined)
         return undefined;
-    const written = string.slice(1, read[1] - 1);
+    // Less turns every line end into LF before it reads, and opens the name of a string continued with `\` with that LF in it.
+    const written = string.slice(1, read[1] - 1).replace(/\r\n?/g, '\n');
     const computed = INTERPOLATION.test(written);
     return { written, specifier: computed ? written : read[0], computed, escaped, open, end: open + read[1] };
 }

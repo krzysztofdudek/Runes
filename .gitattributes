@@ -7,3 +7,4 @@ grammars/*.json text eol=lf
 *.wasm binary
 # This case is about CRLF line ends and a byte order mark, so git keeps its bytes.
 reference/relations/css/css-import-crlf-and-bom-edge.md -text
+reference/relations/less/less-import-crlf-bom-edge.md -text

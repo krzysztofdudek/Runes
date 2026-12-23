@@ -27,6 +27,9 @@ describe('the address of a string in Less', () => {
   it('is kept as written, and read with its escapes beside that', async () => {
     expect(await read('@import "\\61 %20";')).toEqual([['\\61 %20', 'a%20', false, false]]);
   });
+  it('keeps the line break of a string continued with `\\`, as LF, which Less reads for every line end', async () => {
+    for (const end of ['\n', '\r\n', '\r']) expect(await read(`@import "a\\${end}b";`)).toEqual([['a\\\nb', 'ab', false, false]]);
+  });
   it('may stand behind `~`', async () => {
     expect(await read('@import ~"a.css";')).toEqual([['a.css', 'a.css', false, true]]);
     expect(await read('@import ~ "a";')).toEqual([['a', 'a', false, true]]);
