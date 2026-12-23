@@ -6,7 +6,7 @@ What each kind of file is for, and where a new language goes. The stable names a
 
 | Path | Holds | May import |
 |---|---|---|
-| `grammars/` | the grammar pins, their schema and the patches; never grammar bytes | nothing |
+| `grammars/` | the grammar pins, their schema, the patches and the licence text of each grammar; never grammar bytes | nothing |
 | `src/grammars/` | the language table, the manifest reader, the build recipe | nothing but the version |
 | `src/ast/` | the parser host over an injected runtime, tree walks | `src/grammars/` but not its recipe `build.mts`, and the version |
 | `src/relations/` | the symbol table, the resolver, path resolution, the file view, diagnostics | `src/ast/`, `src/relations/extractors/` |
@@ -30,7 +30,7 @@ An extractor never decides whether a path exists, and a resolver never sees a tr
 
 ## Where a new language goes
 
-1. **Reading.** A pin in `grammars/manifest.json`, a patch in `grammars/patches/` when the grammar needs one, and a row in `src/grammars/languages.mts`. The recipe, the published package and the checks take the pin from there.
+1. **Reading.** A pin in `grammars/manifest.json`, a patch in `grammars/patches/` when the grammar needs one, its licence text in `grammars/licenses/`, and a row in `src/grammars/languages.mts`. The recipe, the published package and the checks take the pin from there.
 2. **Relations.** `<language>.mts` and `<language>-resolve.mts`, one line in `extractors/registry.mts`, one branch in each of the two functions of `resolve-path.mts`, the language in `reference/relations/_reference-schema.yaml`.
 3. **The proof.** Cases in `reference/relations/<language>/`, run by `test/relations/extractors/<group>-name-resolution-matrix.test.mjs`, and a repository in the corpus.
 4. **The document.** `docs/languages/<name>.md` when the language has rules a consumer must know. `api.md` names it and does not repeat it.
@@ -126,7 +126,7 @@ The list is not the walk that is there for `include` folders and `composer.json`
 
 `FileView` keeps its five methods. A sixth would ask every consumer that writes its own view for an index of its own.
 
-**Two languages on one grammar file.** The manifest pins a file once, under `bash`. `buildGrammars` and `verifyGrammarFiles` take `zsh` in `only`, and `checkRuntimePins` of the test kit takes it in `languages`: an id without a pin of its name stands for the pin of the file that its row in the language table names. Without this, a consumer that builds every language of the table, as Yggdrasil and the tests of Runes do, would stop at `zsh`.
+**Two languages on one grammar file.** The manifest pins a file once, under `bash`. `buildGrammars` and `verifyGrammarFiles` take `zsh` in `only`, and `checkRuntimePins` of the test kit takes it in `languages`: an id without a pin of its name stands for the pin of the file that its row in the language table names. An id with neither is an error in all three. Without this, a consumer that builds every language of the table, as Yggdrasil and the tests of Runes do, would stop at `zsh`.
 
 **The law needs nothing new.** `shell`, `shell-path`, `shell-command` and `shell-tools` are `reader`, `shell-resolve` is `path-resolver`, and `repo-layout` keeps its list. `resolver.mts` does not learn the name of the language. Tried in a copy of the repository: files of these names that use each other as this section says pass, and six mistakes are caught, such as a reader that uses the resolver or a resolver that takes a tree.
 
@@ -207,7 +207,7 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `script` | `scripts/` | commands of this repository. They use `dist/` and not `src/`, as the tests do |
 | `vendor-tool` | `tools/vendor.mjs` | a consumer copies this one file, so it uses no other. The tests that run a copy hold this too; the law says it while the file is being written |
 | `project-file` | `package.json`, `tsconfig*.json`, the workflows | tests read these files, and a list can allow only what has a type |
-| `grammar-pins` | `grammars/` | pins, their schema and patches. Lawcheck gives a binary file no type, so it does not see grammar bytes; `.gitignore` keeps them out |
+| `grammar-pins` | `grammars/` | pins, their schema, patches and licence texts. Lawcheck gives a binary file no type, so it does not see grammar bytes; `.gitignore` keeps them out |
 | `expected-edges` | `reference/relations/`, `corpus/` | what the readers and resolvers are measured by |
 | `document` | the pages at the top and in `docs/` | where the words for people go |
 | `architecture` | this page and `.lawcheck/law.yaml` | the two change together |

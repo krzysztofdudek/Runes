@@ -1,6 +1,6 @@
 # Shell scripts
 
-**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.sh` and reads no use from it. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
+**(not built yet: every part of this page but [The languages](#the-languages) and [What a rule meets in the tree](#what-a-rule-meets-in-the-tree).)** Runes parses shell scripts and reads no use from them. Its code readers already give an edge to a script that a JavaScript `import` or a C `#include` names.
 
 What Runes reads in a shell script, which file each path leads to, and what a consumer does to get it.
 
@@ -24,14 +24,16 @@ Most of what is not known does not lie in the project: `./configure`, a program 
 |---|---|---|
 | id | `bash` | `zsh` |
 | endings | `.sh`, `.bash`, `.bats`, `.ksh`, `.command`, `.ebuild`, `.eclass` | `.zsh`, `.zsh-theme` |
-| whole names, with or without the dot in front | `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.bash_aliases`, `.bash_functions`, `.profile`, `.kshrc`, `.xinitrc`, `.xsession` | `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout` |
-| whole names, as they stand | `.envrc`, `PKGBUILD`, `APKBUILD` | |
+| whole names, with or without the dot in front | `.bashrc`, `.bash_profile`, `.bash_login`, `.bash_logout`, `.bash_aliases`, `.bash_functions`, `.kshrc`, `.xinitrc`, `.xsession` | `.zshenv`, `.zprofile`, `.zshrc`, `.zlogin`, `.zlogout` |
+| whole names, as they stand | `.profile`, `.envrc`, `PKGBUILD`, `APKBUILD` | |
 | display name | Bash | Zsh |
 | grammar file | `tree-sitter-bash.wasm` | the same |
 | comment node | `comment` | `comment` |
 | comment mark | `#` | `#` |
 
 `bash` stands for the whole family of `sh`, `dash`, `ksh` and bats. The ending `.sh` does not say which shell runs the file, and all of them give the same tree. `zsh` has an id of its own because the grammar does not know much of its syntax: 247 of 601 zsh files give a tree with errors.
+
+`profile` without the dot has no language, because files that are no script have that name too, such as the board outlines of ODB++. `/etc/profile` in the files of a system image is one a consumer names itself.
 
 **Runes never reads the first line of a file to find its language.** One script in three has no ending. A consumer whose user names the language of such a file passes it on: see [What a consumer does](#what-a-consumer-does).
 
@@ -47,7 +49,7 @@ It takes the place of `tree-sitter-bash` 0.25.1, which loses commands and does n
 | errors in files that bash accepts | 110 | 8 |
 | 16 KB of `)` or `\|` | more than 1.5 s | 0.13 s |
 
-The known gap is a base glued to an expansion, `$((0x${a}))` and `$((8#$(b)))`. It gives an error.
+The known gap is a base glued to an expansion, `$((0x${a}))` and `$((8#$(b)))`. It gives an error. The command in `$((8#$(b)))` is lost with it; the old grammar read that one. `$((8#$a))` and `$((16#${a}))` are read.
 
 ### What a rule meets in the tree
 
@@ -64,9 +66,16 @@ A rule or a tool that read the old trees of `bash` meets other names:
 | `{1..3}` | `brace_expression` | a `word` |
 | `a <<E` | `heredoc_body` inside the `redirected_statement` | `heredoc_body` beside the command |
 | `a) b;;` | the pattern in the field `value` | the pattern in the field `pattern` |
+| `a >f` | a `redirected_statement` around the `command` | one `command`, with the redirection in its field `redirect`. `redirected_statement` stays for a loop, a condition or brackets |
+| inside `[[ … ]]` | `unary_expression`, `binary_expression` | `unary_test`, `binary_test`, `regex_test`, `logical_test` |
+| `1` as an argument or a value | `number` | `word` |
+| `{a,b}` | `concatenation` | a `word` |
+| `$1` | `simple_expansion` with a `variable_name` | `simple_expansion` with a `special_variable_name` |
+| `$"a"` | `string` | `translated_string` |
 
 - A `command` can have no name, so a rule asks for the name before it reads it.
-- `@test "x" {` of bats is a command named `@test`, and the closing `}` is another command. What stands between them is on the same level.
+- `@test "x" {` of bats is a command named `@test`, and the closing `}` is another command. What stands between them is on the same level. A test on one line, `@test "x" { load a; }`, is another matter: `{`, `load` and `a` are arguments of `@test`.
+- `\source x` is a command named `\source`, with the backslash.
 - `\r` shows as bash sees it. A script with Windows line ends gives an error where it has an `if` or a loop, and bash refuses it there too. The byte order mark leaves no trace in the tree.
 - A missing `fi` or `done` turns the whole file into one `ERROR`. The commands are still in it.
 

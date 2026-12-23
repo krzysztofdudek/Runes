@@ -33,6 +33,9 @@ describe('every grammar of the language table', () => {
     // A `//` in a .css file is no comment: the browser reads the start of a rule.
     { ext: '.css', lang: 'css', src: '/* block */\n@import "a.css";\n// not a comment\na { b: c; }\n', comments: 1 },
     { ext: '.html', lang: 'html', src: '<!DOCTYPE html>\n<!-- c -->\n<p>x</p>\n', comments: 1 },
+    { ext: '.swift', lang: 'swift', src: '// line\n/* block /* nested */ */\nfunc main() {}\n', comments: 2 },
+    { ext: '.sh', lang: 'bash', src: '#!/bin/sh\n# a comment\n. ./lib.sh  # trailing\necho "# no comment" $#\n', comments: 3 },
+    { ext: '.zsh', lang: 'zsh', src: '# a comment\nsource ./lib.zsh  # trailing\n', comments: 2 },
   ];
 
   it('the cases cover the whole table', () => {
@@ -50,13 +53,13 @@ describe('every grammar of the language table', () => {
     });
   }
 
-  const pins = new Map(loadGrammarManifest().grammars.map((g) => [g.language, g]));
+  const pins = new Map(loadGrammarManifest().grammars.map((g) => [g.wasmFile, g]));
   for (const def of Object.values(LANGUAGES)) {
     it(`${def.id}: loads on the pinned runtime with the ABI its pin records`, async () => {
       await TreeSitter.Parser.init();
       const lang = await TreeSitter.Language.load(path.join(GRAMMAR_DIR, def.wasmFile));
-      assert.equal(typeof pins.get(def.id)?.abi, 'number', `the ${def.id} pin records no abi`);
-      assert.equal(lang.abiVersion, pins.get(def.id).abi);
+      assert.equal(typeof pins.get(def.wasmFile)?.abi, 'number', `the pin of ${def.wasmFile} records no abi`);
+      assert.equal(lang.abiVersion, pins.get(def.wasmFile).abi);
     });
   }
 });
@@ -444,6 +447,186 @@ describe('what the stylesheet grammars read (docs/languages/stylesheets.md)', ()
   }
 });
 
+describe('what the Swift grammar reads', () => {
+  const parse = (src, read) => host.withParsedFile('a.swift', src, (tree) => read(tree.rootNode));
+  const words = (root) => {
+    const found = [];
+    const open = [root];
+    while (open.length > 0) {
+      const node = open.pop();
+      if (node.childCount === 0) found.push(node.text);
+      else open.push(...node.children);
+    }
+    return found;
+  };
+  const clean = (src) => parse(src, (root) => {
+    assert.equal(root.hasError, false, root.toString());
+    assert.deepEqual(root.descendantsOfType('inactive_code'), []);
+    return words(root);
+  });
+
+  const FORMS = [
+    ['@_documentation', '@_documentation(visibility: private)\nfunc f() {}\n'],
+    ['@_lifetime', '@_lifetime(borrow x)\nfunc f(x: Int) {}\n'],
+    ['@_specialize', '@_specialize(exported: true, where T == Int)\nfunc f<T>(t: T) {}\n'],
+    ['@specialized', '@specialized(where T == Int)\nfunc f<T>(t: T) {}\n'],
+    ['@abi', '@abi(func g())\nfunc f() {}\n'],
+    ['a name of one\'s own in @available', '@available(FoundationPreview, *)\nfunc f() {}\n'],
+    ['objectFormat in #if', '#if objectFormat(ELF)\nfunc f() {}\n#endif\n'],
+  ];
+  for (const [name, src] of FORMS) {
+    it(`reads ${name}`, async () => {
+      assert.ok((await clean(src)).includes('f'));
+    });
+  }
+
+  for (const head of ['if x < 1e-6 {\n  }', 'while x > 1e-6 {\n  }', 'guard x > 1e-6 else { return }', 'switch x * 1e-6 {\n  default: break\n  }', 'for y in stride(from: 0, to: x, by: 1e-6) {\n  }']) {
+    it(`reads 1e-6 in ${head.split(' ')[0]}`, async () => {
+      const src = `func f(x: Double) {\n  ${head}\n}\n`;
+      await clean(src);
+      await parse(src, (root) => assert.deepEqual(root.descendantsOfType('floating_point_literal').map((node) => node.text), ['1e-6']));
+    });
+  }
+
+  for (const condition of ['swift(>=6.0)', 'compiler(<5)']) {
+    it(`reads both branches of #if ${condition}`, async () => {
+      const found = await clean(`#if ${condition}\nstruct Newer {}\n#else\nstruct Older {}\n#endif\n`);
+      assert.ok(found.includes('Newer') && found.includes('Older'), found.join(' '));
+    });
+
+    it(`gives an error for broken text in a branch of #if ${condition}`, async () => {
+      await parse(`#if ${condition}\nstruct ) ] {\n#endif\n`, (root) => {
+        assert.equal(root.hasError, true);
+        assert.deepEqual(root.descendantsOfType('inactive_code'), []);
+      });
+    });
+  }
+
+  const SOURCE = '// a\nimport Foundation\n/* b */\nstruct Card {\n  var title: String\n}\n';
+  for (const [name, src] of [['CRLF', SOURCE.replaceAll('\n', '\r\n')], ['lone CR', SOURCE.replaceAll('\n', '\r')], ['a byte order mark', `\uFEFF${SOURCE}`]]) {
+    it(`reads ${name}`, async () => {
+      await parse(src, (root) => {
+        assert.equal(root.hasError, false, root.toString());
+        assert.equal(root.descendantsOfType('line_comment').length, 1);
+        assert.equal(root.descendantsOfType('block_comment').length, 1);
+        assert.ok(words(root).includes('Card'));
+      });
+    });
+  }
+
+  it('finds no comment in a string or a regular expression', async () => {
+    const src = 'let a = "// no /* no */"\nlet b = """\n  // no\n  /* no */\n  """\nlet c = #"// no"#\nlet d = /\\/\\/ no/\nlet e = 1 // yes\n';
+    await parse(src, (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.deepEqual(root.descendantsOfType(['line_comment', 'block_comment']).map((node) => node.text), ['// yes']);
+    });
+  });
+
+  for (const [name, src] of [['nested brackets', '('.repeat(8192)], ['blank lines after an error', `let = )\n${'\n'.repeat(8192)}`]]) {
+    it(`can be stopped while it reads ${name}`, async () => {
+      let calls = 0;
+      const stop = { progressCallback: () => ++calls === 5 };
+      await assert.rejects(host.withParsedFile('a.swift', src, () => {}, undefined, stop), { code: 'EPARSESTOPPED' });
+      assert.equal(calls, 5);
+    });
+  }
+
+  it('reads a chain of 10,000 calls', async () => {
+    const found = await clean(`let x = a${'.f()'.repeat(10000)}\n`);
+    assert.equal(found.filter((word) => word === 'f').length, 10000);
+  });
+});
+
+describe('what the grammar of shell scripts reads (docs/languages/shell.md)', () => {
+  const read = (src, fn, path = 'a.sh') => host.withParsedFile(path, src, (tree) => fn(tree.rootNode));
+  const commands = (root) => root.descendantsOfType('command').map((node) => node.childForFieldName('name')?.text ?? null);
+
+  it('bash and zsh have one grammar file, and one digest', () => {
+    assert.match(host.grammarDigestForLanguage('bash'), /^[0-9a-f]{64}$/);
+    assert.equal(host.grammarDigestForLanguage('zsh'), host.grammarDigestForLanguage('bash'));
+  });
+
+  // Each of these lost a command or gave an error with tree-sitter-bash 0.25.1. A command without a name (null) is an assignment or a redirection alone.
+  const KEPT = [
+    ['a=1 b=2\nsource ./lib.sh\n', [null, 'source']],
+    ['IFS=x s=(`a`)\nIFS="$O"\nfor s in "${a[@]}"; do source "$s"; done\n', [null, 'a', null, 'source']],
+    ['echo a\n\\source ./lib.sh\n', ['echo', '\\source']],
+    ['A=1\n\\. ./lib.sh\n', [null, '\\.']],
+    ['if ! { [ -f a ]; }; then b; fi\n', ['[', 'b']],
+    ['cat <<PY\nPY; not the end\nx\nPY\nb\n', ['cat', 'b']],
+    ['a | b | c\nd <<E\nx\nE\n', ['a', 'b', 'c', 'd']],
+    ['time a | b\n', ['a', 'b']],
+    ['coproc N { a; }\n', ['a']],
+    ['cat <<E; b\nx\nE\nc\n', ['cat', 'b', 'c']],
+    ['cat <<E >f | b\nx\nE\n', ['cat', 'b']],
+    ['cat >f <<<"x"\n', ['cat']],
+    ['for a do b; done\n', ['b']],
+    ['a <>f\n', ['a']],
+    ['echo $((10#$n))\n', ['echo']],
+    ['echo "${x:+ (${y})}"\n', ['echo']],
+    ['y="${x%%]*}"\n', [null]],
+    ['case $x in *"a b"*"c"*) d;; esac\n', ['d']],
+    ['[[ (a == b) && ! (c =~ d) ]]\n', []],
+    ['x=1 >f\n', [null]],
+    ['r() while a; do b; done\n', ['a', 'b']],
+    ['x=${ a; }\n', [null, 'a']],
+    ['echo ==; source lib.sh\n', ['echo', 'source']],
+  ];
+  for (const [src, names] of KEPT) {
+    it(`reads ${JSON.stringify(src)} without an error, with every command`, async () => {
+      await read(src, (root) => {
+        assert.equal(root.hasError, false, root.toString());
+        assert.deepEqual(commands(root), names);
+      });
+    });
+  }
+
+  it('gives an error for a base glued to an expansion, the known gap', async () => {
+    for (const src of ['echo $((0x${a}))\n', 'echo $((8#$(b)))\n']) assert.equal(await read(src, (root) => root.hasError), true, src);
+    for (const src of ['echo $((8#$a))\n', 'echo $((16#${a}))\n']) assert.equal(await read(src, (root) => root.hasError), false, src);
+  });
+
+  // The table "What a rule meets in the tree": what stands there, and what no longer does.
+  const NAMES = [
+    ['a=1\n', ['command', 'variable_assignment'], []],
+    ['[ -f x ]\n', ['command'], ['test_command']],
+    ['[[ -f x && a == b && c =~ d ]]\n', ['test_command', 'logical_test', 'unary_test', 'binary_test', 'regex_test'], ['unary_expression', 'binary_expression']],
+    ['((a++))\n', ['arithmetic_command'], ['compound_statement']],
+    ['time a\n', ['timed_command'], []],
+    ['coproc a\n', ['coproc_command'], []],
+    ['unset a\n', ['command'], ['unset_command']],
+    ['a {1..3} {b,c} 1\n', ['word'], ['brace_expression', 'concatenation', 'number']],
+    ['a >f\n', ['command', 'file_redirect'], ['redirected_statement']],
+    ['for i in a; do b; done >f\n', ['redirected_statement'], []],
+    ['a $1 $"b"\n', ['special_variable_name', 'translated_string'], ['variable_name']],
+  ];
+  for (const [src, there, gone] of NAMES) {
+    it(`gives ${JSON.stringify(src)} the names the page of shell scripts lists`, async () => {
+      await read(src, (root) => {
+        assert.equal(root.hasError, false);
+        for (const type of there) assert.ok(root.descendantsOfType(type).length > 0, `${type} in ${root}`);
+        for (const type of gone) assert.equal(root.descendantsOfType(type).length, 0, `${type} in ${root}`);
+      });
+    });
+  }
+
+  it('puts the text of a here-document beside its command, and a case pattern in the field pattern', async () => {
+    await read('a <<E\nx\nE\n', (root) => assert.deepEqual(root.namedChildren.map((node) => node.type), ['command', 'heredoc_body']));
+    await read('case $x in a) b;; esac\n', (root) => assert.equal(root.descendantsOfType('case_item')[0].childForFieldName('pattern').text, 'a'));
+  });
+
+  it('reads the commands of a bats test on the level of the file, and those of a test on one line as its arguments', async () => {
+    assert.deepEqual(await read('@test "x" {\n  load a\n}\n', commands, 'a.bats'), ['@test', 'load', '}']);
+    assert.deepEqual(await read('@test "x" { load a; }\n', commands, 'a.bats'), ['@test', '}']);
+  });
+
+  for (const run of [')', '|']) {
+    it(`reads 16 KB of ${run} to an error`, async () => {
+      assert.equal(await read(run.repeat(16384), (root) => root.hasError), true);
+    });
+  }
+});
+
 describe('failure isolation', () => {
   it('a parse that traps the grammar scanner fails only on that parser: the file is retried on a fresh one, the poisoned parser leaves the cache, the next file parses', async () => {
     // A grammar's external scanner can trap on one pathological input (tree-sitter-ruby on a 256+ character heredoc delimiter did), and the trap leaves that parser unusable: every later parse on it throws. The pinned Ruby grammar no longer traps, so the trap is simulated: the first parser the runtime makes throws on every parse.
@@ -500,8 +683,8 @@ describe('failure isolation', () => {
   });
 
   it('an extension no language owns is refused', async () => {
-    await assert.rejects(host.withParsedFile('foo.swift', 'let x = 1', () => {}), /no parser for extension/);
-    assert.throws(() => host.grammarWasmHash('.swift'), /no grammar for extension/);
+    await assert.rejects(host.withParsedFile('foo.swiftinterface', 'let x = 1', () => {}), /no parser for extension/);
+    assert.throws(() => host.grammarWasmHash('.swiftinterface'), /no grammar for extension/);
   });
 });
 

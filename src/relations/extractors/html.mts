@@ -2,7 +2,7 @@ import type { Node } from 'web-tree-sitter';
 import { single, type DependencyExtractor, type DetectedDep, type ParsedFile, type PathCallForm } from './types.mjs';
 import { lineReader } from './lines.mjs';
 import { htmlAddress, srcsetAddresses, type HtmlAddress } from './html-address.mjs';
-import { isTemplateAddress, templateTagUses } from './html-templates.mjs';
+import { insideParts, isTemplateAddress, templateParts, templateTagUses, type Part } from './html-templates.mjs';
 
 /** The nodes that hold the name and the attributes of an element. */
 const TAGS = new Set(['start_tag', 'self_closing_tag', 'void_element']);
@@ -62,18 +62,25 @@ function scriptType(attributes: Attributes): string {
   return empty('language') ? 'text/javascript' : `text/${keyword(attributes, 'language')}`;
 }
 
+/** What an attribute loads: an address, or a whole `srcset` that a template fills in. */
+type Loaded = HtmlAddress & { filled?: true };
+
 /** The addresses an element loads, and the form each is read in. */
-function loads(element: string, attributes: Attributes, context: Context): { addresses: HtmlAddress[]; callForm: PathCallForm } {
+function loads(element: string, attributes: Attributes, context: Context): { addresses: Loaded[]; callForm: PathCallForm } {
   const at = (name: string): HtmlAddress[] => {
     const attribute = attributes.get(name);
     const address = attribute === undefined ? undefined : htmlAddress(attribute);
     return address === undefined ? [] : [address];
   };
-  const all = (name: string): HtmlAddress[] => {
+  // Where a template fills in a part of the value, its commas and white space may not be those the browser cuts at.
+  const all = (name: string): Loaded[] => {
     const attribute = attributes.get(name);
-    return attribute === undefined ? [] : srcsetAddresses(attribute);
+    if (attribute === undefined) return [];
+    const [whole] = at(name);
+    const addresses = srcsetAddresses(attribute);
+    return whole !== undefined && [whole, ...addresses].some(({ specifier }) => isTemplateAddress(specifier)) ? [{ ...whole, filled: true }] : addresses;
   };
-  const page = (addresses: HtmlAddress[]) => ({ addresses, callForm: 'page' as const });
+  const page = (addresses: Loaded[]) => ({ addresses, callForm: 'page' as const });
   if (context.language !== 'html') {
     const drawn = context.language === 'svg' && (element === 'use' || element === 'image' || element === 'feimage');
     return page(drawn ? at(attributes.has('href') ? 'href' : 'xlink:href') : []);
@@ -166,7 +173,7 @@ function surroundings() {
 }
 
 /** The uses of the elements of a page. The tree is walked without recursion, and into its errors: elements stand under them too. */
-function elementUses(file: ParsedFile): DetectedDep[] {
+function elementUses(file: ParsedFile, parts: readonly Part[]): DetectedDep[] {
   const uses: DetectedDep[] = [];
   const lineOf = lineReader(file.content);
   const around = surroundings();
@@ -176,6 +183,7 @@ function elementUses(file: ParsedFile): DetectedDep[] {
   let textEnd = 0;
   // The reader takes `<` before white space and a name for a tag, a browser for text.
   const isText = (tag: Node, at: number): boolean => !/[A-Za-z]/.test(file.content.charAt(tag.startIndex + at));
+  const inside = (index: number): boolean => insideParts(parts, index);
   const read = (tag: Node): void => {
     if (tag.startIndex < textEnd || tag.startIndex > lastClosed || isText(tag, 1)) return;
     let element = '';
@@ -184,7 +192,10 @@ function elementUses(file: ParsedFile): DetectedDep[] {
       if (child.type === 'tag_name') element = child.text.toLowerCase();
       if (child.type !== 'attribute') continue;
       const name = child.firstNamedChild?.text.toLowerCase();
-      if (name !== undefined && !attributes.has(name)) attributes.set(name, child);
+      if (name === undefined) continue;
+      const first = attributes.get(name);
+      // Words between the marks of a template look like attributes to the reader, so one outside them goes before.
+      if (first === undefined || (inside(first.startIndex) && !inside(child.startIndex))) attributes.set(name, child);
     }
     const context = around.start(element, attributes, tag.type);
     // HTML closes no element with `/>`, so the text of `<iframe />` lasts to an end tag or the end of the page.
@@ -194,12 +205,13 @@ function elementUses(file: ParsedFile): DetectedDep[] {
       textEnd = end.exec(file.content)?.index ?? file.content.length;
     }
     const { addresses, callForm } = loads(element, attributes, context);
+    const hidden = inside(tag.startIndex);
     for (const address of addresses) {
       const written = address.specifier.replace(/[\t\n\r]/g, '');
-      if (NO_FILE.test(written)) continue;
-      const template = isTemplateAddress(address.specifier);
-      if (!template && (written.startsWith('#') || written.startsWith('?'))) continue;
-      uses.push(single({ kind: 'path', specifier: address.specifier, callForm: template || address.unread ? 'computed' : callForm }, 'import', lineOf(address)));
+      const template = address.filled === true || isTemplateAddress(address.specifier);
+      if (!address.filled && (NO_FILE.test(written) || (!template && /^[#?]/.test(written)))) continue;
+      const computed = template || address.unread === true || hidden || inside(address.startIndex);
+      uses.push(single({ kind: 'path', specifier: address.specifier, callForm: computed ? 'computed' : callForm }, 'import', lineOf(address)));
     }
   };
   const cursor = file.tree.walk();
@@ -224,5 +236,8 @@ export const htmlExtractor: DependencyExtractor = {
   languages: new Set(['html']),
   rev: 1,
   declarations: () => [],
-  uses: (file) => [...elementUses(file), ...templateTagUses(file)],
+  uses: (file) => {
+    const parts = templateParts(file.content);
+    return [...elementUses(file, parts), ...templateTagUses(file, parts)];
+  },
 };
