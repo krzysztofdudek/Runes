@@ -22,6 +22,8 @@ type Language = 'html' | 'svg' | 'math';
 interface Context {
   language: Language;
   picture: boolean;
+  /** Inside a `<template>` or a `<noscript>`. */
+  inert: boolean;
 }
 
 /** The words of `rel` that make a browser load the `href` of a link. A stylesheet is asked for its `type` besides. */
@@ -132,9 +134,13 @@ interface Open {
   /** The language of what it holds. */
   holds: Language;
   picture: boolean;
+  inert: boolean;
   /** How far down the open elements an end tag that meets this one first may close. */
   reach: number;
 }
+
+/** Whether nothing inside the element runs as the page stands. Its end tag closes it whatever stands open in it, and no end tag inside it closes what is around it. */
+const holdsInert = (name: string, language: Language): boolean => language === 'html' && (name === 'template' || name === 'noscript');
 
 /** Follows the open elements through the tags in the order of the text, because under an error of the tree no element holds another. */
 function surroundings() {
@@ -150,23 +156,25 @@ function surroundings() {
       const around = parent?.holds ?? 'html';
       const starts = name === 'svg' || name === 'math';
       const language = starts && (around === 'html' || (name === 'svg' && parent.name === 'annotation-xml')) ? name : around;
-      const context = { language, picture: parent?.picture ?? false };
+      const context = { language, picture: parent?.picture ?? false, inert: parent?.inert ?? false };
       if (tag === 'void_element' || (tag === 'self_closing_tag' && language !== 'html')) return context;
       const encoded = name === 'annotation-xml' && ['text/html', 'application/xhtml+xml'].includes(keyword(attributes, 'encoding'));
       const holds = language !== 'html' && (HOLDS_HTML[language].has(name) || (language === 'math' && encoded)) ? 'html' : language;
-      const walled = language === 'html' && parent !== undefined && parent.language !== 'html';
+      const hidden = holdsInert(name, language);
+      const walled = hidden || (language === 'html' && parent !== undefined && parent.language !== 'html');
       const picture = name === 'picture' || (context.picture && name !== 'video' && name !== 'audio');
       if (!places.has(name)) places.set(name, []);
       places.get(name)!.push(open.length);
-      open.push({ name, language, holds, picture, reach: walled ? open.length : (parent?.reach ?? 0) });
+      const inert = context.inert || hidden;
+      open.push({ name, language, holds, picture, inert, reach: walled ? open.length : (parent?.reach ?? 0) });
       return context;
     },
     end(name: string): void {
-      // What follows `</body>` is still read into the element that was open.
-      if (name === 'body' || name === 'html') return;
+      // What follows `</head>` or `</body>` is still read into the element that was open.
+      if (name === 'head' || name === 'body' || name === 'html') return;
       if (name === 'p' || name === 'br') while (open.length > 0 && open[open.length - 1].holds !== 'html') pop();
       const place = places.get(name)?.at(-1);
-      if (place === undefined || place < open[open.length - 1].reach) return;
+      if (place === undefined || (place < open[open.length - 1].reach && !holdsInert(name, open[place].language))) return;
       while (open.length > place) pop();
     },
   };
@@ -177,6 +185,8 @@ function elementUses(file: ParsedFile, parts: readonly Part[]): DetectedDep[] {
   const uses: DetectedDep[] = [];
   const lineOf = lineReader(file.content);
   const around = surroundings();
+  // Whether a `<base href>` of the page stands before what is read now.
+  let based = false;
   // A browser drops a tag that the file ends in.
   const lastClosed = file.content.lastIndexOf('>');
   // Up to here a browser reads text where the reader reads tags.
@@ -206,12 +216,13 @@ function elementUses(file: ParsedFile, parts: readonly Part[]): DetectedDep[] {
     }
     const { addresses, callForm } = loads(element, attributes, context);
     const hidden = inside(tag.startIndex);
+    if (element === 'base' && context.language === 'html' && !context.inert && !hidden && attributes.has('href')) based = true;
     for (const address of addresses) {
       const written = address.specifier.replace(/[\t\n\r]/g, '');
       const template = address.filled === true || isTemplateAddress(address.specifier);
       if (!address.filled && (NO_FILE.test(written) || (!template && /^[#?]/.test(written)))) continue;
       const computed = template || address.unread === true || hidden || inside(address.startIndex);
-      uses.push(single({ kind: 'path', specifier: address.specifier, callForm: computed ? 'computed' : callForm }, 'import', lineOf(address)));
+      uses.push(single({ kind: 'path', specifier: address.specifier, callForm: computed ? 'computed' : based ? 'page-base' : callForm }, 'import', lineOf(address)));
     }
   };
   const cursor = file.tree.walk();
