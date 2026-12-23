@@ -52,6 +52,8 @@ export interface SwiftMemberAnswer {
 export interface SwiftAsk {
     protocols: boolean;
     values: boolean;
+    /** The member is named on the type (`Order.total`): an instance property is not one that fits. A function is: `Order.save` without a call is the function itself. */
+    onType?: boolean;
 }
 /** The types a type stands for: itself, or what an alias leads to, several for `A & B` and for the branches of an `#if`. `library` names those from outside. */
 export interface SwiftRefs {
@@ -90,7 +92,7 @@ export interface SwiftTypes {
     /** The member `name` of `type`: its own, from any of its extensions, from its superclasses and, where asked, from its protocols. */
     member(type: SwiftType, name: string, file: string, ask: SwiftAsk): SwiftMemberAnswer;
     /** The member `name` the repository's extensions add to a type from outside that `file` writes as `written`. */
-    library(written: SwiftWritten, name: string, file: string): SwiftMemberAnswer;
+    library(written: SwiftWritten, name: string, file: string, onType?: boolean): SwiftMemberAnswer;
     deref(type: SwiftType): SwiftRefs;
     /** The types around `within` of `file`, innermost first. A segment `local <line>` is no type. */
     around(file: string, within: string): SwiftAround[];

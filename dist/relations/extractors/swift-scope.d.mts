@@ -8,7 +8,7 @@
 import type { Node } from 'web-tree-sitter';
 import type { LineOf } from './lines.mjs';
 /** The forms of a use, as `callForm` carries them. */
-export type SwiftForm = 'swift-type' | 'swift-value' | 'swift-extended' | 'swift-attribute' | 'swift-macro' | 'swift-declaration' | 'swift-module' | 'swift-environment';
+export type SwiftForm = 'swift-type' | 'swift-value' | 'swift-key-path' | 'swift-extended' | 'swift-attribute' | 'swift-macro' | 'swift-declaration' | 'swift-module' | 'swift-environment';
 /** A use as a reader finds it: the node is the one whose line it has. */
 export interface SwiftFound {
     form: SwiftForm;

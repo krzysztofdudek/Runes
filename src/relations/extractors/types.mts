@@ -36,7 +36,7 @@ export type CsharpArgType = string | { type: TargetHint[] } | { member: TargetHi
 export type StyleCallForm = 'style-import' | 'style-import-css' | 'style-from' | 'url' | 'url-nested' | 'url-value' | 'url-value-nested' | 'url-string' | 'style-tool' | 'sass-use' | 'sass-import' | 'computed';
 
 /** How a Swift file writes a name, which decides how it is looked up. */
-export type SwiftCallForm = 'swift-type' | 'swift-value' | 'swift-extended' | 'swift-attribute' | 'swift-macro' | 'swift-module' | 'swift-declaration' | 'swift-environment';
+export type SwiftCallForm = 'swift-type' | 'swift-value' | 'swift-key-path' | 'swift-extended' | 'swift-attribute' | 'swift-macro' | 'swift-module' | 'swift-declaration' | 'swift-environment';
 
 /** Every form a `path` hint may name. */
 export type PathCallForm = 'require' | 'import' | 'esm' | 'new-url' | 'page' | 'page-base' | 'page-module' | StyleCallForm | SwiftCallForm;

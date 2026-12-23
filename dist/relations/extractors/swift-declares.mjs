@@ -1,7 +1,7 @@
 import { walk } from '../../ast/walk.mjs';
 import { walkScoped } from './scope-walk.mjs';
 import { swiftKey } from './swift-facts.mjs';
-import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftSupers, swiftTypeParameters, swiftTypesNamed } from './swift-syntax.mjs';
+import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftStatic, swiftSupers, swiftTypeParameters, swiftTypesNamed } from './swift-syntax.mjs';
 /** How many times over the text of the file is scanned for the names of damaged types, one inside another. */
 const DAMAGED_TEXT_BUDGET = 4;
 // Any character past ASCII counts as one of a name: Swift allows most of them, emoji among them, and a name too many only keeps a search from an answer.
@@ -208,11 +208,12 @@ export function swiftFileFacts(root, lineOf, count = () => { }) {
     const add = (node, found, sink) => {
         const own = swiftAccess(node);
         const access = found.kind === 'case' ? sink.cases ?? 'internal' : own ?? sink.inherited ?? 'internal';
+        const ofType = sink.members !== undefined && found.kind !== 'case' && swiftStatic(node);
         for (const name of found.names) {
-            const seen = `${name}\0${found.kind}\0${access}`;
+            const seen = `${name}\0${found.kind}\0${access}${ofType ? '\0static' : ''}`;
             if (sink.members) {
                 if (!sink.members.seen.has(seen))
-                    sink.members.list.push({ name, kind: found.kind, access });
+                    sink.members.list.push({ name, kind: found.kind, access, ...(ofType && { static: true }) });
                 sink.members.seen.add(seen);
             }
             else if (!values.has(seen)) {

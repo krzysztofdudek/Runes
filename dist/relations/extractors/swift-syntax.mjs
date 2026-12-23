@@ -68,6 +68,10 @@ export function swiftAccess(node) {
     }
     return undefined;
 }
+/** Whether a member is one of the type itself: `static`, or `class`, which a subclass may override. */
+export function swiftStatic(node) {
+    return parts(node, 'declaration_modifier').some((modifier) => modifier.text === 'static' || modifier.text === 'class');
+}
 const SUGAR = { array_type: 'Array', inline_array_type: 'InlineArray', dictionary_type: 'Dictionary', optional_type: 'Optional', implicitly_unwrapped_type: 'Optional' };
 /** One `type_identifier`: its name and, when written, the module before `::`. */
 function identifierPart(node) {

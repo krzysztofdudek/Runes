@@ -165,13 +165,13 @@ export function makeSwiftLookup(records, modules) {
      */
     const answersAt = (types, level, name, file, ask, ofSelf) => {
         const { self } = level;
-        const own = level.library === undefined ? level.types.map((type) => types.member(type, name, file, ask)) : [types.library(level.library, name, file)];
+        const own = level.library === undefined ? level.types.map((type) => types.member(type, name, file, ask)) : [types.library(level.library, name, file, ask.onType)];
         if (self === undefined)
             return own;
         const inClasses = self.types.filter((type) => type.kind !== 'protocol').map((type) => types.member(type, name, file, { ...ask, protocols: false }));
         if (!ofSelf && inClasses.some(holds))
             return inClasses;
-        const all = [...own, ...self.types.map((type) => types.member(type, name, file, ask)), ...self.library.map((written) => types.library(written, name, file))];
+        const all = [...own, ...self.types.map((type) => types.member(type, name, file, ask)), ...self.library.map((written) => types.library(written, name, file, ask.onType))];
         const associated = all.filter((a) => a.type?.kind === 'associatedtype');
         const several = all.filter((a) => a.ambiguous !== undefined);
         return associated.length > 0 ? associated : several.length > 0 ? several : all;
@@ -257,7 +257,7 @@ export function makeSwiftLookup(records, modules) {
         return first !== undefined && first.to.length === 1 ? [hits.get(first.to[0])] : all;
     }
     /** The one of what was met that the compiler takes, or undefined when nothing was. `ownImports`: it was met through the imports of `file`. */
-    function chosen(types, { alone, whole }, next, { file, expression }, ownImports) {
+    function chosen(types, { alone, whole }, next, { file, expression, keyPath }, ownImports) {
         for (const met of alone === undefined ? [whole] : [alone, whole]) {
             const hits = ownImports ? firstImported(types, met.hits, file, met === alone) : [...met.hits.values()];
             const values = expression && met.values.length > 0;
@@ -269,7 +269,7 @@ export function makeSwiftLookup(records, modules) {
                 // In an expression the compiler tries each and keeps the one that has what follows.
                 const fit = hits.length > 1 && expression && next !== undefined
                     ? hits.filter(({ type }) => {
-                        const answer = types.member(type, next, file, { protocols: true, values: true });
+                        const answer = types.member(type, next, file, { protocols: true, values: true, onType: !keyPath });
                         return answer.type !== undefined || answer.values.length > 0;
                     })
                     : hits;
@@ -282,7 +282,7 @@ export function makeSwiftLookup(records, modules) {
         return undefined;
     }
     /** The first name of a written one, by steps 1 to 5, or undefined when none of them answers. */
-    function first(types, name, next, within, { file, expression }) {
+    function first(types, name, next, within, { file, expression, keyPath }) {
         const own = moduleOf(file);
         const levels = types.around(file, within);
         /** A supertype from outside may declare it. */
@@ -315,7 +315,7 @@ export function makeSwiftLookup(records, modules) {
             if (unread(types, own, name, file))
                 return UNFOLLOWED;
             const met = meet(types, importsOf(file), name, file);
-            const found = chosen(types, met, next, { file, expression }, true);
+            const found = chosen(types, met, next, { file, expression, keyPath }, true);
             if (found !== undefined)
                 return found;
             if (!expression) {
@@ -334,11 +334,11 @@ export function makeSwiftLookup(records, modules) {
         return found === undefined || found === OUTSIDE || found === IMPORTED ? OUTSIDE : UNFOLLOWED;
     }
     /** The further names of a dotted one, each read in the type before it. */
-    function follow(types, from, names, { file, expression, use }) {
+    function follow(types, from, names, { file, expression, use, keyPath }) {
         let type = from;
         for (const [at, name] of names.entries()) {
             const last = at === names.length - 1;
-            const answer = types.member(type, name, file, { protocols: true, values: expression });
+            const answer = types.member(type, name, file, { protocols: true, values: expression, onType: !keyPath });
             if (answer.type !== undefined) {
                 type = answer.type;
                 continue;
@@ -364,7 +364,7 @@ export function makeSwiftLookup(records, modules) {
     /** What the repository added to a type from outside, along a dotted name, or undefined when it added nothing on the way. */
     function added(types, names, asked) {
         for (let at = 1; at < names.length; at++) {
-            const answer = types.library(swiftWritten(names.slice(0, at)), names[at], asked.file);
+            const answer = types.library(swiftWritten(names.slice(0, at)), names[at], asked.file, !asked.keyPath);
             if (answer.type !== undefined)
                 return follow(types, answer.type, names.slice(at + 1), asked);
             if (answer.ambiguous !== undefined)
@@ -389,7 +389,7 @@ export function makeSwiftLookup(records, modules) {
         const values = [...met.whole.values, ...(met.alone?.values ?? [])];
         if (declaration && names.length === 1 && values.length > 0)
             return { files: sorted(values) };
-        const found = chosen(types, met, names[1], { file: asked.file, expression }, false);
+        const found = chosen(types, met, names[1], { file: asked.file, expression, keyPath: asked.keyPath }, false);
         if (found !== undefined && found !== IMPORTED)
             return 'type' in found ? follow(types, found.type, names.slice(1), asked) : found;
         return met.whole.empty ? UNFOLLOWED : (added(types, names, asked) ?? OUTSIDE);
@@ -415,7 +415,7 @@ export function makeSwiftLookup(records, modules) {
             return OUTSIDE;
         const { self } = level;
         if (self !== undefined) {
-            const answers = answersAt(types, level, names[1], asked.file, { protocols: true, values: asked.expression }, true);
+            const answers = answersAt(types, level, names[1], asked.file, { protocols: true, values: asked.expression, onType: !asked.keyPath }, true);
             const found = merged(answers, false);
             if (found !== undefined)
                 return 'type' in found ? follow(types, found.type, names.slice(2), asked) : found;
@@ -520,6 +520,9 @@ export function makeSwiftLookup(records, modules) {
                     return answer(search(types(), written, within, asked(false)), file);
                 case 'swift-value':
                     return answer(search(types(), written, within, asked(true)), file);
+                // `\Order.total` names a member of a value.
+                case 'swift-key-path':
+                    return answer(search(types(), written, within, { ...asked(true), keyPath: true }), file);
                 case 'swift-attribute': {
                     const type = search(types(), written, within, asked(false));
                     return answer('why' in type && type.why === 'outside' ? macro(types(), written, file) : type, file);

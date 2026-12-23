@@ -15,7 +15,7 @@ import { walkScoped } from './scope-walk.mjs';
 import type { LineOf } from './lines.mjs';
 import type { SwiftAccess, SwiftDeclaration, SwiftExtension, SwiftFileFacts, SwiftImport, SwiftKind, SwiftMember, SwiftMemberKind } from './swift-facts.mjs';
 import { swiftKey } from './swift-facts.mjs';
-import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftSupers, swiftTypeParameters, swiftTypesNamed, type SwiftPlace } from './swift-syntax.mjs';
+import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftStatic, swiftSupers, swiftTypeParameters, swiftTypesNamed, type SwiftPlace } from './swift-syntax.mjs';
 
 /** Called for each node visited, and with the length of each text scanned for names: what the work is counted in. */
 export type SwiftCount = (steps?: number) => void;
@@ -239,10 +239,11 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
   const add = (node: Node, found: { names: string[]; kind: SwiftMemberKind }, sink: Sink): void => {
     const own = swiftAccess(node);
     const access = found.kind === 'case' ? sink.cases ?? 'internal' : own ?? sink.inherited ?? 'internal';
+    const ofType = sink.members !== undefined && found.kind !== 'case' && swiftStatic(node);
     for (const name of found.names) {
-      const seen = `${name}\0${found.kind}\0${access}`;
+      const seen = `${name}\0${found.kind}\0${access}${ofType ? '\0static' : ''}`;
       if (sink.members) {
-        if (!sink.members.seen.has(seen)) sink.members.list.push({ name, kind: found.kind, access });
+        if (!sink.members.seen.has(seen)) sink.members.list.push({ name, kind: found.kind, access, ...(ofType && { static: true as const }) });
         sink.members.seen.add(seen);
       } else if (!values.has(seen)) {
         values.add(seen);

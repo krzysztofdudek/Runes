@@ -165,7 +165,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
         chain('swift-value', [first, ...uptoValue(members)], module, place, own ? 1 : 0, called && members.length === 0 ? 'construct' : undefined);
     };
     /** A name in a pattern of `case` or after `\`, with the names that follow it. */
-    const rooted = (start, further, place) => {
+    const rooted = (form, start, further, place) => {
         const path = swiftTypePath(start);
         for (let node = start; node !== null; node = node.type === 'qualified_type' ? node.childForFieldName('base') : null) {
             read.add(node.id);
@@ -178,7 +178,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
         const head = path.names[0];
         if (path.module === undefined && isBound(head.name, head.node, 'value'))
             return;
-        chain('swift-value', [...path.names, ...uptoValue(further)], path.module, place, head.name === 'Self' ? 1 : 0);
+        chain(form, [...path.names, ...uptoValue(further)], path.module, place, head.name === 'Self' ? 1 : 0);
     };
     walkFields(root, { place: SWIFT_TOP, head: SWIFT_TOP, binding: false }, (node, around, field, parent) => {
         count();
@@ -240,14 +240,14 @@ export function swiftUses(root, lineOf, count = () => { }) {
                         break;
                     further.push(name);
                 }
-                rooted(start, further, place);
+                rooted('swift-key-path', start, further, place);
             }
         }
         else if (kind === 'enum_case_pattern') {
             const start = node.namedChildren.find((child) => child?.type === 'type_identifier' || child?.type === 'qualified_type');
             const name = node.childForFieldName('name');
             if (start)
-                rooted(start, name ? [name] : [], place);
+                rooted('swift-value', start, name ? [name] : [], place);
         }
         else if (kind === 'value_binding_pattern') {
             binding = true;

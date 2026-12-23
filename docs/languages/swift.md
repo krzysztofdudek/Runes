@@ -109,7 +109,8 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 | Written | `callForm` | Edge to |
 |---|---|---|
 | a type in the place of a type: `let o: Order`, `[Order]`, `any P`, `some P`, `class A: B`, `where T: P`, `as? Order`, `is Order`, `throws(E)`, a type argument, that of an extended type too (`extension [Order]`) | `'swift-type'` | the file of the type |
-| a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `\Order.id`, `#selector(Order.f)` | `'swift-value'` | the file of the type |
+| a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `#selector(Order.f)` | `'swift-value'` | the file of the type |
+| the same after `\`: `\Order.id` | `'swift-key-path'` | the file of the type |
 | each further name of a dotted one: `Outer.Inner`, `Order.empty` | as the first | the file that declares it: another extension of the type may. A member no file declares is `Order`'s own. `Order.$total`, the projected value of a property wrapper, is asked as `Order.total` |
 | `Self.x`: `Self.empty`, `Self.Row()`, in the place of a type too | as the first | the file that declares `x`, read as if the name of the type around stood there. `Self` alone gives nothing: in an extension the line of the extension leads to the type already |
 | `extension Order` | `'swift-extended'` | the file of the type |
@@ -121,6 +122,8 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 | `@Environment(\.act)`, `.environment(\.act, …)`, `.transformEnvironment(\.act)` | `'swift-environment'` | the file that adds `act` to `EnvironmentValues` |
 
 `M::T` is a dotted name whose first part can only be a module.
+
+**A member named on a type** is one of the type itself: a `static` or `class` member, a case, a type. A property of a value is none, so `Duration.seconds(60)` does not lead to a `var seconds` an extension adds. A method counts, because `Order.save` without a call is the method itself. After `\` a property of a value counts too. Where a type has a method of a value and a protocol of it a `static` one of the same name, Runes takes the type's, and the compiler takes the protocol's for a call.
 
 **Where a dotted name ends.** Its first 32 names are uses. In an expression it ends after the first member with a small letter, because what follows is a member of a value: `Order.shared.count` gives `Order` and `Order.shared`. `[Order].Row` in the place of a type gives `Swift.Array.Row` and `Order`. `import os.log` gives the module `os`. `@Environment(\EnvironmentValues.act)`, with the type written out, gives the dotted name and no `'swift-environment'`.
 

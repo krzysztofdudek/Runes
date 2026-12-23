@@ -70,7 +70,7 @@ let k = Order?.none
 `), [
     '1 value Order', '2 value Order', '2 value Order.shared', '3 value Order', '3 value Order.self',
     '4 type X', '4 value Part', '4 value Part.list', '4 value Kind', '4 value Kind.a',
-    '5 value Order', '5 value Order.id', '6 macro selector', '6 value Order', '6 value Order.f',
+    '5 key-path Order', '5 key-path Order.id', '6 macro selector', '6 value Order', '6 value Order.f',
     '7 value Order', '7 value Key', '7 value Value',
     '8 value Optional', '8 value Optional.none', '8 type Item', '9 value Outer', '9 value Outer.Inner', '9 value Outer.Inner.make',
     '10 value M::Order', '10 value M::Order.x', '11 value Order',
@@ -78,8 +78,8 @@ let k = Order?.none
 });
 
 test('a dotted name behind Self in a pattern, a key path and a longer type; a place in a tuple ends a name', async () => {
-  assert.deepEqual(await uses('struct S { func f(x: Self.Row.Deep) { switch x { case Self.a(let b): break; case Kit::Part.c: break }; _ = \\Self.total; _ = \\Self.Row.y } }\n'), ['1 type Self.Row in S', '1 type Self.Row.Deep in S', '1 value Self.a in S', '1 value Kit::Part in S', '1 value Kit::Part.c in S', '1 value Self.total in S', '1 value Self.Row in S', '1 value Self.Row.y in S']);
-  assert.deepEqual(await uses('let a = Order.Pair.0.Deep\nlet b = \\Order.[0].Deep\n'), ['1 value Order', '1 value Order.Pair', '2 value Order']);
+  assert.deepEqual(await uses('struct S { func f(x: Self.Row.Deep) { switch x { case Self.a(let b): break; case Kit::Part.c: break }; _ = \\Self.total; _ = \\Self.Row.y } }\n'), ['1 type Self.Row in S', '1 type Self.Row.Deep in S', '1 value Self.a in S', '1 value Kit::Part in S', '1 value Kit::Part.c in S', '1 key-path Self.total in S', '1 key-path Self.Row in S', '1 key-path Self.Row.y in S']);
+  assert.deepEqual(await uses('let a = Order.Pair.0.Deep\nlet b = \\Order.[0].Deep\n'), ['1 value Order', '1 value Order.Pair', '2 key-path Order']);
 });
 
 test('Self.x is read as a use, in an expression and in the place of a type, Self and self are not', async () => {
@@ -138,7 +138,7 @@ func h() { view.environment(\\.self, 1).environment(act).environment(\\.[0], 1) 
 `), [
     '1 attribute Environment', '1 environment act', '2 attribute SwiftUI', '2 attribute SwiftUI.Environment', '2 environment other',
     '3 environment more', '3 environment act', '5 attribute Environment', '5 value Model', '5 value Model.self',
-    '6 attribute Environment', '6 value EnvironmentValues', '6 value EnvironmentValues.act', '7 attribute Query',
+    '6 attribute Environment', '6 key-path EnvironmentValues', '6 key-path EnvironmentValues.act', '7 attribute Query',
   ]);
 });
 
@@ -181,7 +181,7 @@ extension Box: Q2 where T: R5 {}
 
 test('the projected value of a property wrapper is asked by the name of its property, and a member with a small letter ends the chain, in a key path too', async () => {
   assert.deepEqual(await uses('struct S { func f() { _ = Self.$total.count } }\nlet a = Order.$total.count\nlet b = Order.$Loud.Deep\nlet c = \\Order.$total.count\nlet d = \\Order.shared.Deep\n'), [
-    '1 value Self.total in S', '2 value Order', '2 value Order.total', '3 value Order', '3 value Order.Loud', '4 value Order', '4 value Order.total', '5 value Order', '5 value Order.shared',
+    '1 value Self.total in S', '2 value Order', '2 value Order.total', '3 value Order', '3 value Order.Loud', '4 key-path Order', '4 key-path Order.total', '5 key-path Order', '5 key-path Order.shared',
   ]);
 });
 
@@ -392,7 +392,7 @@ test('a name in a pattern, a condition, a captured value and a key path is read 
     ['func f() { switch x { case Order: break } }', ['1 value Order']],
     ['func f() { for x in xs where Order.ok(x) {} }', ['1 value Order', '1 value Order.ok']],
     ['let c = { [x = Order] in x }', ['1 value Order']],
-    ['let k = \\Outer.Inner.x', ['1 value Outer', '1 value Outer.Inner', '1 value Outer.Inner.x']],
+    ['let k = \\Outer.Inner.x', ['1 key-path Outer', '1 key-path Outer.Inner', '1 key-path Outer.Inner.x']],
     ['let k = \\[Order].count', ['1 type Order']],
     ['func f() { enum Order { case a }; switch x { case Order.a: break }; _ = \\Order.id }', []],
     ['func f<Order>() { struct S<Order> {}; struct T<Order> {}; _ = Order.self }', []],

@@ -988,3 +988,28 @@ test('an import that names several modules does not say which of two types of on
   ], { manifests: { 'a/Package.swift': manifest(['Core'], ['../c']), 'b/Package.swift': manifest(['Core'], ['../c']), 'c/Package.swift': manifest(['Base']) } });
   assert.deepEqual(type(l, 'Lang', 'use/x.swift'), ambiguous(at('a'), at('b')));
 });
+
+test('a member named on a type is the type\'s own, or a method; in a key path it may be one of a value', () => {
+  const l = lookup([
+    [A, record([decl('Order')])],
+    [B, record([], [ext('Order', { members: [{ name: 'total', static: false }, { name: 'shared' }, { name: 'save', kind: 'func', static: false }] })])],
+    [C, record([], [ext('Duration', { members: [{ name: 'seconds', static: false }, { name: 'zero' }] })])],
+    [USE, record()],
+  ]);
+  assert.deepEqual(value(l, 'Order.shared'), files(B));
+  assert.deepEqual(value(l, 'Order.save'), files(B));
+  assert.deepEqual(value(l, 'Order.total'), files(A));
+  assert.deepEqual(l.resolve('Order.total', 'swift-key-path', USE, ''), files(B));
+  assert.equal(value(l, 'Duration.seconds'), 'outside');
+  assert.deepEqual(value(l, 'Duration.zero'), files(C));
+  assert.deepEqual(l.resolve('Duration.seconds', 'swift-key-path', USE, ''), files(C));
+});
+
+test('Self.x takes no member of a value', () => {
+  const l = lookup([
+    [A, record([decl('Order')])],
+    [B, record([], [ext('Order', { members: [{ name: 'total', static: false }, { name: 'shared' }] })])],
+  ]);
+  assert.deepEqual(value(l, 'Self.shared', A, 'Order'), files(B));
+  assert.deepEqual(value(l, 'Self.total', A, 'Order'), files(A));
+});

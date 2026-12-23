@@ -28,9 +28,11 @@ test('every kind and every access comes back, of a declaration and of a member',
   const declarations = [];
   for (const kind of kinds) for (const access of accesses) declarations.push(decl(swiftKey([`${kind}${access}`]), kind, { access }));
   const members = [];
-  for (const kind of ['value', 'func', 'case']) for (const access of accesses) members.push({ name: `${kind}${access}`, kind, access });
+  for (const kind of ['value', 'func', 'case']) {
+    for (const access of accesses) members.push({ name: `${kind}${access}`, kind, access, static: false }, { name: `own${kind}${access}`, kind, access, static: true });
+  }
   roundTrip(record(declarations, [ext('A', { members })]));
-  assert.deepEqual(decodeSwiftFacts(encodeSwiftFacts(record([decl('A', 'enum', { members })]))).declarations[0].members, members);
+  assert.deepEqual(decodeSwiftFacts(encodeSwiftFacts(record([decl('A', 'enum', { members })]))).declarations[0].members, members.map(({ static: ofType, ...m }) => ({ ...m, ...(ofType && { static: true }) })));
 });
 
 test('a record that cannot be read is no record', () => {

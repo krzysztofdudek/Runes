@@ -49,7 +49,12 @@ export interface SwiftMemberAnswer {
 }
 
 /** How a member is asked for: `protocols` looks into the protocols a type adopts (inside a protocol they are always looked into), `values` counts members that are no types. An expression asks for both, the place of a type for neither. */
-export interface SwiftAsk { protocols: boolean; values: boolean }
+export interface SwiftAsk {
+  protocols: boolean;
+  values: boolean;
+  /** The member is named on the type (`Order.total`): an instance property is not one that fits. A function is: `Order.save` without a call is the function itself. */
+  onType?: boolean;
+}
 
 /** The types a type stands for: itself, or what an alias leads to, several for `A & B` and for the branches of an `#if`. `library` names those from outside. */
 export interface SwiftRefs { types: SwiftType[]; library: SwiftWritten[]; ambiguous?: string[]; outside?: true; unfollowed?: true }
@@ -84,7 +89,7 @@ export interface SwiftTypes {
   /** The member `name` of `type`: its own, from any of its extensions, from its superclasses and, where asked, from its protocols. */
   member(type: SwiftType, name: string, file: string, ask: SwiftAsk): SwiftMemberAnswer;
   /** The member `name` the repository's extensions add to a type from outside that `file` writes as `written`. */
-  library(written: SwiftWritten, name: string, file: string): SwiftMemberAnswer;
+  library(written: SwiftWritten, name: string, file: string, onType?: boolean): SwiftMemberAnswer;
   deref(type: SwiftType): SwiftRefs;
   /** The types around `within` of `file`, innermost first. A segment `local <line>` is no type. */
   around(file: string, within: string): SwiftAround[];
@@ -481,6 +486,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
       if (ask.values) {
         for (const { file: declaredIn, member } of h.values.get(name) ?? []) {
           steps++;
+          if (ask.onType && member.kind === 'value' && !member.static) continue;
           if (!visible(file, declaredIn, member.access, true)) continue;
           values.push({ file: declaredIn, kind: member.kind });
           found = true;
@@ -529,14 +535,14 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
   };
 
   const member = (type: SwiftType, name: string, file: string, ask: SwiftAsk): SwiftMemberAnswer =>
-    keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}`, name, () => {
+    keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}${ask.onType ? 1 : 0}`, name, () => {
       const refs = deref(type);
       const roots = [...(refs.types as Type[]).map((t) => ({ id: t.id, protocol: t.kind === 'protocol' })), ...refs.library.map((written) => ({ id: libraryId(written), protocol: false }))];
       return search(roots, name, file, ask, { outside: refs.outside === true, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
     });
 
-  const library = (written: SwiftWritten, name: string, file: string): SwiftMemberAnswer =>
-    keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true }, { outside: false, unfollowed: false }));
+  const library = (written: SwiftWritten, name: string, file: string, onType = false): SwiftMemberAnswer =>
+    keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}\0${onType ? 1 : 0}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true, onType }, { outside: false, unfollowed: false }));
 
   const paramsOf = (types: readonly Type[]): Set<string> => new Set(types.flatMap((t) => t.declared.flatMap((d) => d.declaration.params)));
 

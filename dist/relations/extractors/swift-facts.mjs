@@ -52,8 +52,8 @@ const KIND_NAMES = ['struct', 'class', 'enum', 'actor', 'protocol', 'typealias',
 const ACCESS = 'ikup';
 const ACCESS_NAMES = ['internal', 'package', 'public', 'private'];
 const MEMBER_KINDS = ['value', 'func', 'case'];
-/** One letter for the kind and the access of a member: `a` to `l`. */
-const MEMBER_CODES = 'abcdefghijkl';
+/** One letter for the kind, the access and `static` of a member: `a` to `l`, and `m` to `x` for a `static` one. */
+const MEMBER_CODES = 'abcdefghijklmnopqrstuvwx';
 const IMPORT_KINDS = ['struct', 'class', 'enum', 'protocol', 'typealias', 'func', 'let', 'var'];
 /** `tuple` without its empty tail; an empty list in the middle is written `0`. */
 function packed(tuple) {
@@ -62,7 +62,7 @@ function packed(tuple) {
         out.pop();
     return out;
 }
-const encodeMember = (m) => MEMBER_CODES[MEMBER_KINDS.indexOf(m.kind) * 4 + ACCESS_NAMES.indexOf(m.access)] + m.name;
+const encodeMember = (m) => MEMBER_CODES[(m.static ? 12 : 0) + MEMBER_KINDS.indexOf(m.kind) * 4 + ACCESS_NAMES.indexOf(m.access)] + m.name;
 export function encodeSwiftFacts(facts) {
     return JSON.stringify(packed([
         VERSION,
@@ -103,7 +103,7 @@ function member(value) {
     const code = MEMBER_CODES.indexOf(both[0]);
     if (code === -1 || both.length === 1)
         fail();
-    return { name: both.slice(1), kind: MEMBER_KINDS[Math.floor(code / 4)], access: ACCESS_NAMES[code % 4] };
+    return { name: both.slice(1), kind: MEMBER_KINDS[Math.floor(code / 4) % 3], access: ACCESS_NAMES[code % 4], ...(code >= 12 && { static: true }) };
 }
 function declaration(value) {
     const [key, code, members, supers, params, alias, unseen] = tuple(value, 7);

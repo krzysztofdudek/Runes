@@ -1,7 +1,11 @@
 // Records of Swift files written by hand, and a small stand-in for the order of lookup (swift-resolve.mts), enough to bind the names the tests write.
 import { swiftKeySegments, swiftWrittenParts } from '../../dist/relations/extractors/swift-facts.mjs';
 
-const member = (access) => (item) => typeof item === 'string' ? { name: item, kind: 'value', access } : { access, kind: 'value', ...item };
+/** A member is one of the type itself unless it says `static: false`. */
+const member = (access) => (item) => {
+  const { static: ofType = true, ...rest } = typeof item === 'string' ? { name: item } : item;
+  return { access, kind: 'value', ...rest, ...(ofType && { static: true }) };
+};
 
 export const decl = (key, kind = 'struct', more = {}) => ({
   key, kind, access: 'internal', alias: [], supers: [], params: [], unseen: [], ...more, members: (more.members ?? []).map(member(more.access ?? 'internal')),

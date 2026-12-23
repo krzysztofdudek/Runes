@@ -389,6 +389,8 @@ function putTogether(records, world, passes) {
             if (ask.values) {
                 for (const { file: declaredIn, member } of h.values.get(name) ?? []) {
                     steps++;
+                    if (ask.onType && member.kind === 'value' && !member.static)
+                        continue;
                     if (!visible(file, declaredIn, member.access, true))
                         continue;
                     values.push({ file: declaredIn, kind: member.kind });
@@ -452,12 +454,12 @@ function putTogether(records, world, passes) {
             answers.set(key, made);
         return made;
     };
-    const member = (type, name, file, ask) => keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}`, name, () => {
+    const member = (type, name, file, ask) => keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}${ask.onType ? 1 : 0}`, name, () => {
         const refs = deref(type);
         const roots = [...refs.types.map((t) => ({ id: t.id, protocol: t.kind === 'protocol' })), ...refs.library.map((written) => ({ id: libraryId(written), protocol: false }))];
         return search(roots, name, file, ask, { outside: refs.outside === true, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
     });
-    const library = (written, name, file) => keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true }, { outside: false, unfollowed: false }));
+    const library = (written, name, file, onType = false) => keep(`${libraryId(libraryName(written, file))}\0${name}\0${file}\0${onType ? 1 : 0}`, name, () => search([{ id: libraryId(libraryName(written, file)), protocol: false }], name, file, { protocols: false, values: true, onType }, { outside: false, unfollowed: false }));
     const paramsOf = (types) => new Set(types.flatMap((t) => t.declared.flatMap((d) => d.declaration.params)));
     const api = {
         unknown,

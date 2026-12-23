@@ -13,6 +13,7 @@ export interface SwiftMember {
     name: string;
     kind: SwiftMemberKind;
     access: SwiftAccess;
+    static?: true;
 }
 export interface SwiftDeclaration {
     key: string;
