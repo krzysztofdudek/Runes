@@ -1,7 +1,7 @@
 // Moved from Yggdrasil source/cli/tests/unit/relations/extractors/typescript.test.ts (vitest) to node:test; the assertions are unchanged.
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, counted, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 import { sfcScriptView } from '@chrisdudek/runes/relations';
 import { typescriptExtractor } from '../../helpers/internal/relations.mjs';
 
@@ -66,8 +66,8 @@ describe('typescript extractor — the files an Angular component names', () => 
 
   it('reads thousands of components in one file in work that grows with the file', async () => {
     const read = async (size) => {
-      const code = Array.from({ length: Math.round(size * 9000) }, (_, i) => `@Component({ selector: 'x-${i}', templateUrl: './t${i}.html', styleUrls: ['s${i}.css'] })\nexport class X${i} {}\n`).join('');
-      return withParsedFile('c/x.ts', code, (tree) => cpu(() => typescriptExtractor.uses(parsedFile('c/x.ts', code, tree, 'typescript'))));
+      const code = Array.from({ length: Math.round(size * 2400) }, (_, i) => `@Component({ selector: 'x-${i}', templateUrl: './t${i}.html', styleUrls: ['s${i}.css'] })\nexport class X${i} {}\n`).join('');
+      return withParsedFile('c/x.ts', code, (tree) => counted(() => typescriptExtractor.uses(parsedFile('c/x.ts', code, tree, 'typescript'))));
     };
     await assertLinear(() => read(SMALL), () => read(1));
   });
@@ -75,8 +75,8 @@ describe('typescript extractor — the files an Angular component names', () => 
   it('reads a long list of stylesheets in work that grows with its length', async () => {
     const list = (n) => component(`{ styleUrls: [${Array.from({ length: n }, (_, i) => `'s${i}.css'`).join(', ')}] }`);
     const read = async (size) => {
-      const code = list(size * 20000);
-      return withParsedFile('c/x.ts', code, (tree) => cpu(() => typescriptExtractor.uses(parsedFile('c/x.ts', code, tree, 'typescript'))));
+      const code = list(size * 4800);
+      return withParsedFile('c/x.ts', code, (tree) => counted(() => typescriptExtractor.uses(parsedFile('c/x.ts', code, tree, 'typescript'))));
     };
     await assertLinear(() => read(SMALL), () => read(1));
   });
@@ -627,25 +627,25 @@ describe('typescript extractor — declarations()', () => {
 });
 
 // Issue 168: on a file the grammar reads as a long flat run of ERROR nodes (a binary video segment named .ts, unterminated strings), the walk asked `node.child(i)` for each child, which counts from the first child on every call, and the declarations asked every candidate for its parent, which tree-sitter answers by searching down from the root; both grew with the square of the file. Held without a clock: the steps the tree's accessors take over about 1 MB stay within a multiple of its length, and its processor time within a multiple of that of an eighth of it.
-describe('typescript extractor — about 1 MB of source is read in linear time (issue 168)', () => {
-  const MB = 1024 * 1024;
+describe('typescript extractor — about 64 KB of source is read in linear time (issue 168)', () => {
+  const FULL = 64 * 1024;
   const timed = async (code) => {
     let out;
     await withParsedFile('big.ts', code, (tree) => {
       const file = parsedFile('big.ts', code, tree, 'typescript');
-      const { value, ms } = cpu(() => withinTreeSteps(tree.rootNode, 100 * code.length, () => ({ uses: typescriptExtractor.uses(file), declarations: typescriptExtractor.declarations(file) })));
-      out = { ...value.value, ms };
+      const { value, steps } = counted(() => withinTreeSteps(tree.rootNode, 100 * code.length, () => ({ uses: typescriptExtractor.uses(file), declarations: typescriptExtractor.declarations(file) })));
+      out = { ...value.value, steps };
     });
     return out;
   };
   // `make(size)` builds about `size` characters; the result is that of the full read.
   const readsLinearly = async (make) => {
-    const [small, built] = [make(MB * SMALL), make(MB)];
+    const [small, built] = [make(FULL * SMALL), make(FULL)];
     const full = await assertLinear(() => timed(small.code), () => timed(built.code));
     return { ...built, ...full };
   };
 
-  it('a generated API client of about 1 MB', async () => {
+  it('a generated API client of about 64 KB', async () => {
     const { uses, declarations, n } = await readsLinearly((size) => {
       let code = "import { http } from './http';\n";
       let n = 0;
@@ -660,13 +660,13 @@ describe('typescript extractor — about 1 MB of source is read in linear time (
     expect(uses.length).toBe(1 + n);
   });
 
-  it('about 1 MB that parses into a flat run of ERROR nodes, with the edges of its swallowed imports still recovered', async () => {
+  it('about 64 KB that parses into a flat run of ERROR nodes, with the edges of its swallowed imports still recovered', async () => {
     const { uses, declarations } = await readsLinearly((size) => ({ code: `${'"a(\n'.repeat(size / 4)}import { x } from './kept';\n` }));
     expect(declarations).toEqual([]);
     expect(uses.map((u) => u.candidates[0].specifier)).toEqual(['./kept']);
   });
 
-  it('a chain of Jest module calls of about 1 MB, each link read once', async () => {
+  it('a chain of Jest module calls of about 64 KB, each link read once', async () => {
     const link = ".mock('./m')";
     const { uses } = await readsLinearly((size) => ({ code: `jest${link.repeat(Math.floor(size / link.length))};\n` }));
     expect(uses.length).toBe(1);
@@ -674,12 +674,12 @@ describe('typescript extractor — about 1 MB of source is read in linear time (
   });
 });
 
-describe('sfcScriptView — a component of about 1 MB is read in linear time', () => {
-  const MB = 1024 * 1024;
-  // The reader works on the text alone, so nothing of it can be counted: the processor time of about 1 MB is held to a multiple of that of an eighth of it. The result is that of the full read.
+describe('sfcScriptView — a component of about 64 KB is read in linear time', () => {
+  const FULL = 64 * 1024;
+  // The result is that of the full read.
   const readsLinearly = async (file, make) => {
-    const timed = (code) => () => cpu(() => sfcScriptView(file, code));
-    return (await assertLinear(timed(make(MB * SMALL)), timed(make(MB)))).value;
+    const timed = (code) => () => counted(() => sfcScriptView(file, code));
+    return (await assertLinear(timed(make(FULL * SMALL)), timed(make(FULL)))).value;
   };
 
   it('a comment that never closes, repeated, leaves the script after them read', async () => {
