@@ -39,7 +39,7 @@ on:
         type: string
         default: ''
 
-run-name: ${{ inputs.label }}
+run-name: ${{ inputs.label && format('{0} {1}', inputs.label, github.sha) || '' }}
 
 # A newer run of the same kind on the same branch or pull request ends the older one. A run of a tag, of main or with all_systems is never ended so: a release waits for it.
 concurrency:
@@ -356,7 +356,7 @@ jobs:
         shell: bash
         env:
           RUN: ${{ matrix.run }}
-          RUNES_OUT: ${{ github.workspace }}/../runes-out
+          RUNES_OUT: ${{ runner.temp }}/runes-out
         run: |
           mkdir -p "$RUNES_OUT"
           bash -c "$RUN" 2>&1 | tee "$RUNES_OUT/log.txt"
@@ -365,5 +365,5 @@ jobs:
         if: ${{ !cancelled() }}
         with:
           name: work-${{ strategy.job-index }}
-          path: ${{ github.workspace }}/../runes-out
+          path: ${{ runner.temp }}/runes-out
           retention-days: 14

@@ -28,7 +28,7 @@ const RSS_BYTES = 3 * 2 ** 30;
 /** What loading a file or running one of its tests with no fault may take: it ends what would never end. */
 const HOSTING_MS = 30 * 60_000;
 /** The time a fault may take beside what its tests take without it: far above the noise of a busy computer. */
-const limitOf = (ms) => 10_000 + 10 * ms;
+const limitOf = (ms) => (Number(process.env.RUNES_FAULTS_LIMIT_MS) || 10_000) + 10 * ms;
 
 class RoundError extends Error {}
 
@@ -59,7 +59,7 @@ const options = (() => {
   }
 })();
 const { root } = options;
-const scratch = mkdtempSync(path.join(tmpdir(), 'runes-faults-'));
+const scratch = mkdtempSync(path.join(tmpdir(), 'runes-planted-'));
 const running = new Set();
 const kill = (child) => {
   try {
@@ -199,7 +199,6 @@ async function round() {
   const caught = new Map();
   const reaching = new Map(mine.map((f) => [f.id, []]));
   const busy = new Set();
-  const red = [];
 
   /** Tries each fault of one hosted file with its quick tests, in the process `h`. */
   const tryFile = async (file, loading, measured, h) => {
@@ -258,7 +257,11 @@ async function round() {
       if (job.unhosted === undefined) h = await tryFile(job.file, new Set(first.loading), job.measured, h);
       else {
         const run = await whole(job.file);
-        if (!run.green) red.push(`${job.file} (${job.unhosted.split('\n')[0]})`);
+        if (!run.green) {
+          const what = `${job.file} (${job.unhosted.split('\n')[0]})`;
+          if (run.reached.some((id) => reaching.has(id))) throw new RoundError(`red with no fault planted, so the round says nothing: ${what}`);
+          console.log(`red with no fault planted, and left out, since it reaches none of them: ${what}`);
+        }
         for (const id of run.reached) reaching.get(id)?.push({ file: job.file, ms: run.ms });
       }
     }
@@ -275,7 +278,6 @@ async function round() {
       else await new Promise((resolve) => { setTimeout(resolve, 100); });
     }
   }));
-  if (red.length > 0) throw new RoundError(`red with no fault planted, so a round says nothing:\n  ${red.join('\n  ')}`);
   console.log(`first pass, every test with no fault and the quick ones with each: ${caught.size} caught, ${seconds(from)}`);
 
   const again = performance.now();

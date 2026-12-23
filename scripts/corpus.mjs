@@ -1,8 +1,8 @@
-// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild`, the C preprocessor, Dart Sass, a CSS tokenizer, for the elements of pages parse5 with Node's URL (scripts/page-oracle.mjs) and the index of the Swift compiler (swift-oracle.mjs, `oracles` alone). `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. Nothing here ships and nothing here runs inside npm test.
+// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild`, the C preprocessor, Dart Sass, a CSS tokenizer, for the elements of pages parse5 with Node's URL (scripts/page-oracle.mjs) and the index of the Swift compiler (swift-oracle.mjs, `oracles` alone). `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. `fetch` (npm run corpus:fetch) brings the clones and checks nothing. Nothing here ships and nothing here runs inside npm test.
 //
 // Each repository is fetched by its commit alone into `${RUNES_CORPUS_DIR:-~/.cache/runes/corpus}/<id>@<commit>`, never into a checkout. The files resolution sees are the files git tracks at that commit, through a listed file view, so a stray file on disk cannot move an edge. A golden line is `<from>:<line>\t<resolved file>`, one per resolved reference (a reference that resolves to its own file is no edge), sorted by code unit. A Vue or Svelte component is read as the views `embeddedViews` gives, each in its own language, so one path can hold several; a page is read as HTML and, beside it, as the views of its scripts and styles. Every file is its directory's: the owner the resolver counts ambiguity by is the file's directory, as a consumer that maps one component per directory sees it.
 //
-// Usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--jobs <n>] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]
+// Usage: node scripts/corpus.mjs [gate|verify|update|oracles|fetch] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--jobs <n>] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]
 //   --jobs   how many repositories at a time, each in a process of its own (default 1, all in this one); the lines are the same
 import { fork, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -20,7 +20,7 @@ const require = createRequire(import.meta.url);
 // The Python the Python and Cargo oracles run; RUNES_CORPUS_PYTHON names another one.
 const PYTHON = process.env.RUNES_CORPUS_PYTHON ?? 'python3';
 
-const USAGE = 'usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--jobs <n>] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]';
+const USAGE = 'usage: node scripts/corpus.mjs [gate|verify|update|oracles|fetch] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--jobs <n>] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]';
 
 /** A reported failure that ends the run with exit code 1 and a message, never a stack. */
 class CorpusError extends Error {}
@@ -42,7 +42,7 @@ function parseCommandLine(argv) {
     },
   });
   const command = positionals[0] ?? 'gate';
-  if (!['gate', 'verify', 'update', 'oracles'].includes(command) || positionals.length > 1) throw new CorpusError(USAGE);
+  if (!['gate', 'verify', 'update', 'oracles', 'fetch'].includes(command) || positionals.length > 1) throw new CorpusError(USAGE);
   const tier = values.tier ?? 'routine';
   if (!['routine', 'heavy', 'all'].includes(tier)) throw new CorpusError(`--tier must be routine, heavy or all, not '${tier}'`);
   const jobs = Number(values.jobs ?? 1);
@@ -1323,6 +1323,11 @@ async function main() {
   const opts = parseCommandLine(process.argv.slice(2));
   const repos = loadManifest(opts.manifest);
   const selected = selectRepositories(repos, opts);
+  if (opts.command === 'fetch') {
+    for (const repo of selected) fetchRepository(repo, opts.cache);
+    process.stdout.write(`corpus fetch: ${selected.length} repositories in ${opts.cache}\n`);
+    return 0;
+  }
   const explained = loadExplained(opts.explained, new Set(repos.map((r) => r.id)));
   const runes = await loadRunes(opts.runes);
   const tree = describeTree(runes.dir);

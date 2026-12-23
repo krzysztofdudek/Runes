@@ -2,7 +2,7 @@
 //
 // Usage: npm run github -- check [--push] ["<command>"...]            the checks of a finished change, and any further command (scripts/check-change.sh does this too)
 //        npm run github -- faults [--parts <n>] [options of `npm run faults`]    a round of planted faults
-//        npm run github -- stall|cut [--parts <n>] [language...]       a long trial of the readers, one job for each language (default: all)
+//        npm run github -- stall|cut [language...]                     a long trial of the readers, one job for each language (default: all)
 //        npm run github -- run "<command>"...                           commands that are none of these, such as a script of the branch; what they leave in $RUNES_OUT comes back too
 // For all: --push pushes the branch first, --no-wait starts the run and names it.
 //
@@ -88,15 +88,14 @@ async function checkedAlready(repo, commit) {
 
 /** Starts a run on the branch and returns its number. */
 async function start(repo, branch, commit, inputs) {
-  const label = `${inputs.label} ${commit.slice(0, 8)}`;
   const from = new Date(Date.now() - 60_000).toISOString();
-  const r = program('gh', ['workflow', 'run', WORKFLOW, '--ref', branch, ...Object.entries(inputs).flatMap(([k, v]) => ['-f', `${k}=${k === 'label' ? label : v}`])]);
+  const r = program('gh', ['workflow', 'run', WORKFLOW, '--ref', branch, ...Object.entries(inputs).flatMap(([k, v]) => ['-f', `${k}=${v}`])]);
   if (r.status !== 0) throw new NothingRun(`GitHub did not start the run: ${r.stderr.trim()}`);
   const named = /\/actions\/runs\/(\d+)/.exec(r.stdout + r.stderr);
   if (named !== null) return Number(named[1]);
   for (let left = 12; left > 0; left--) {
     const { workflow_runs: runs } = await api(`repos/${repo}/actions/workflows/${WORKFLOW}/runs?event=workflow_dispatch&head_sha=${commit}&created=>${from}`);
-    const mine = runs.find((run) => run.display_title === label);
+    const mine = runs.find((run) => run.display_title === `${inputs.label} ${commit}`);
     if (mine !== undefined) return mine.id;
     await pause(POLL_MS);
   }
@@ -122,6 +121,15 @@ const RED = /^\s*(?:✖|not ok)|^error|^FAIL|^##\[error\]/;
 export const plain = (log) => log.replace(/^\uFEFF/, '').replace(/^\uFEFF?\d{4}-\d\d-\d\dT[\d:.]+Z ?/gm, '').replace(/\u001B\[[0-9;]*m/g, '').replace(/\r/g, '');
 const secondsOf = (from, to) => Math.max(0, Math.round((Date.parse(to) - Date.parse(from)) / 1000));
 
+/** The log of a job. A log holds colours, which gh writes out only when it is told to; an older gh does not know the word for it. */
+function jobLog(repo, id) {
+  for (const more of [['--allow-escape-sequences'], []]) {
+    const r = program('gh', ['api', ...more, `repos/${repo}/actions/jobs/${id}/logs`]);
+    if (r.status === 0) return r.stdout;
+  }
+  return 'GitHub gives no log of this job';
+}
+
 /** Waits for the run and prints it: one part for each job, with the skipped tests and, where it is red, what is red. Returns whether all of it is green. */
 async function follow(repo, id, logs, work) {
   let run;
@@ -135,11 +143,11 @@ async function follow(repo, id, logs, work) {
   for (const job of jobs) {
     const green = job.conclusion === 'success';
     const at = work.findIndex((w) => job.name === `work (${w.name})`);
-    console.log(`\n== ${at < 0 ? job.name : work[at].run}: ${green ? 'green' : `RED, ${job.conclusion}`}, waited ${secondsOf(run.created_at, job.started_at)} s, ran ${secondsOf(job.started_at, job.completed_at)} s`);
+    console.log(`\n== ${at < 0 ? job.name : work[at].run}: ${green ? 'green' : `RED, ${job.conclusion}`}, waited ${secondsOf(job.created_at, job.started_at)} s, ran ${secondsOf(job.started_at, job.completed_at)} s`);
     const own = path.join(logs, 'artifacts', `work-${at}`, 'log.txt');
     const single = path.join(logs, 'artifacts', 'log.txt');
     const file = path.join(logs, `${job.name.replace(/[^\w.-]+/g, '-').replace(/^-|-$/g, '')}.log`);
-    const text = at >= 0 && (existsSync(own) || existsSync(single)) ? readFileSync(existsSync(own) ? own : single, 'utf8') : plain((await ask('api', `repos/${repo}/actions/jobs/${job.id}/logs`).catch(() => 'GitHub keeps no log of this job')));
+    const text = at >= 0 && (existsSync(own) || existsSync(single)) ? readFileSync(existsSync(own) ? own : single, 'utf8') : plain(jobLog(repo, job.id));
     writeFileSync(file, text);
     const lines = text.split('\n');
     if (at >= 0) {
@@ -174,8 +182,21 @@ function flag(args, name) {
   return at >= 0;
 }
 
+/** One job for each language: the readers the trial knows, or those named. */
+const trial = (script, all, before = '') => (args) => {
+  const named = args.filter((a) => !a.startsWith('--'));
+  const unknown = named.filter((a) => !all.includes(a));
+  if (unknown.length > 0) throw new NothingRun(`no such reader: ${unknown.join(', ')}. The readers: ${all.join(' ')}`);
+  return { checks: false, work: (named.length === 0 ? all : named).map((l) => ({ name: `${script} ${l}`, run: `${before}npm run trial:${script} -- ${l}` })) };
+};
+const READERS = ['typescript', 'tsx', 'javascript', 'python', 'go', 'rust', 'java', 'csharp', 'c', 'cpp', 'php', 'ruby', 'json', 'kotlin', 'swift', 'yaml', 'css', 'scss', 'html', 'toml', 'bash', 'zsh'];
+
 export const KINDS = {
-  check: (args) => ({ checks: true, work: args.map((run, i) => ({ name: `further ${i + 1}`, run })) }),
+  check: (args) => {
+    const option = args.find((a) => a.startsWith('--'));
+    if (option !== undefined) throw new NothingRun(`check knows no ${option}. ${HERE} [--landing]`);
+    return { checks: true, work: args.map((run, i) => ({ name: `further ${i + 1}`, run })) };
+  },
   faults: (args) => {
     const parts = Number(take(args, '--parts') ?? PLACES);
     if (!Number.isInteger(parts) || parts < 1) throw new NothingRun('--parts must be a number of jobs');
@@ -183,6 +204,8 @@ export const KINDS = {
     const base = git('rev-parse', '--verify', `${take(args, '--base') ?? git('merge-base', 'origin/main', 'HEAD')}^{commit}`);
     return { checks: false, work: Array.from({ length: parts }, (_, i) => ({ name: `faults ${i + 1} of ${parts}`, run: ['npm run faults --', '--base', base, '--part', `${i + 1}/${parts}`, ...args.map(quoted)].join(' ') })) };
   },
+  stall: trial('stall', [...READERS.filter((l) => l !== 'tsx'), 'resolve']),
+  cut: trial('cut', READERS, 'npm run corpus:fetch && '),
   run: (args) => {
     if (args.length === 0) throw new NothingRun('run needs a command, in quotes');
     return { checks: false, work: args.map((run, i) => ({ name: `command ${i + 1}`, run })) };
@@ -201,7 +224,7 @@ async function main(argv) {
 
   let id = checks && work.length === 0 ? await checkedAlready(repo, commit) : undefined;
   if (id !== undefined) console.log('This commit has a run with the same jobs, so no other is started.');
-  else id = await start(repo, branch, commit, { label: kind, checks: String(checks), work: work.length === 0 ? '' : JSON.stringify(asWork(work)) });
+  else id = await start(repo, branch, commit, { label: work.length > 0 && !checks ? `${kind} ${work[0].run.slice(0, 60)}`.replace(/[^\w./: -]/g, '') : kind, checks: String(checks), work: work.length === 0 ? '' : JSON.stringify(asWork(work)) });
   console.log(`run https://github.com/${repo}/actions/runs/${id}`);
   if (!wait) return 0;
   const logs = mkdtempSync(path.join(tmpdir(), 'runes-check-'));

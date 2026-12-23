@@ -73,7 +73,10 @@
     "corpus:edges": "node scripts/corpus.mjs verify",
     "corpus:update": "node scripts/corpus.mjs update",
     "corpus:oracles": "node scripts/corpus.mjs oracles",
+    "corpus:fetch": "node scripts/corpus.mjs fetch",
     "faults": "node scripts/faults.mjs",
+    "trial:stall": "node scripts/stall-trial.mjs",
+    "trial:cut": "node scripts/cut-trial.mjs",
     "github": "node scripts/github.mjs"
   },
   "peerDependencies": {

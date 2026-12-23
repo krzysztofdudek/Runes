@@ -13,10 +13,10 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const LIMITS = ['--test-coverage-lines=98', '--test-coverage-branches=92', '--test-coverage-functions=97'];
-const COVERED = ['--experimental-test-coverage', '--test-coverage-include=dist/**', ...LIMITS];
+const COVERED = ['--test', '--experimental-test-coverage', '--test-coverage-include=dist/**', ...LIMITS];
 
 const run = (args, env = {}) => {
-  const r = spawnSync(process.execPath, ['--test', ...args], { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
+  const r = spawnSync(process.execPath, args, { cwd: ROOT, stdio: 'inherit', env: { ...process.env, ...env } });
   return r.status ?? 1;
 };
 
@@ -24,7 +24,7 @@ function part(which, folder) {
   if (!/^[1-9]\d*\/[1-9]\d*$/.test(which ?? '') || folder === undefined) return usage();
   const raw = mkdtempSync(path.join(tmpdir(), 'runes-coverage-'));
   try {
-    const code = run([`--test-shard=${which}`, 'test/**/*.test.mjs'], { NODE_V8_COVERAGE: raw });
+    const code = run(['scripts/test.mjs', `--test-shard=${which}`], { NODE_V8_COVERAGE: raw });
     mkdirSync(folder, { recursive: true });
     const dist = pathToFileURL(path.join(ROOT, 'dist')).href;
     let kept = 0;
