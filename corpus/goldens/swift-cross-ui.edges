@@ -339,7 +339,9 @@ Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:61	Sources
 Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:62	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:64	Sources/SwiftCrossUI/State/FocusState.swift
 Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:66	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:66	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:67	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:67	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:69	Sources/SwiftCrossUI/Scenes/Scene.swift
 Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:70	Sources/SwiftCrossUI/Scenes/WindowGroup.swift
 Examples/Sources/ControlFocusabilityTest/ControlFocusabilityApp.swift:71	Sources/SwiftCrossUI/HotReloadingMacros.swift
@@ -449,8 +451,11 @@ Examples/Sources/ControlsExample/ControlsApp.swift:51	Sources/SwiftCrossUI/State
 Examples/Sources/ControlsExample/ControlsApp.swift:52	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/ControlsExample/ControlsApp.swift:53	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/ControlsExample/ControlsApp.swift:55	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/ControlsExample/ControlsApp.swift:55	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/ControlsExample/ControlsApp.swift:56	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/ControlsExample/ControlsApp.swift:56	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/ControlsExample/ControlsApp.swift:57	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/ControlsExample/ControlsApp.swift:57	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/ControlsExample/ControlsApp.swift:59	Sources/SwiftCrossUI/Scenes/Scene.swift
 Examples/Sources/ControlsExample/ControlsApp.swift:60	Sources/SwiftCrossUI/Scenes/WindowGroup.swift
 Examples/Sources/ControlsExample/ControlsApp.swift:61	Sources/SwiftCrossUI/HotReloadingMacros.swift
@@ -700,6 +705,7 @@ Examples/Sources/MusicPlayerExample/MediaControlButton.swift:22	Sources/SwiftCro
 Examples/Sources/MusicPlayerExample/MediaControlButton.swift:25	Sources/SwiftCrossUI/Values/Path.swift
 Examples/Sources/MusicPlayerExample/MediaControlButton.swift:3	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/MusicPlayerExample/MediaControlButton.swift:4	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/MusicPlayerExample/MediaControlButton.swift:4	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/MusicPlayerExample/MediaControlButton.swift:8	Sources/SwiftCrossUI/Values/Color/Color.swift
 Examples/Sources/MusicPlayerExample/MediaPlayer.swift:20	Sources/SwiftCrossUI/State/Published.swift
 Examples/Sources/MusicPlayerExample/MediaPlayer.swift:23	Examples/Sources/MusicPlayerExample/SongStorage.swift
@@ -712,6 +718,7 @@ Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:1	Sources/DefaultBacken
 Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:11	Sources/SwiftCrossUI/HotReloadingMacros.swift
 Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:12	Sources/SwiftCrossUI/App.swift
 Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:13	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:13	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:15	Examples/Sources/MusicPlayerExample/Storage.swift
 Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:15	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/MusicPlayerExample/MusicPlayerApp.swift:16	Sources/SwiftCrossUI/State/State.swift
@@ -794,6 +801,7 @@ Examples/Sources/MusicPlayerExample/PlaylistView.swift:37	Examples/Sources/Music
 Examples/Sources/MusicPlayerExample/PlaylistView.swift:4	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/MusicPlayerExample/PlaylistView.swift:44	Examples/Sources/MusicPlayerExample/SongRow.swift
 Examples/Sources/MusicPlayerExample/PlaylistView.swift:5	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/MusicPlayerExample/PlaylistView.swift:5	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/MusicPlayerExample/PlaylistView.swift:63	Examples/Sources/MusicPlayerExample/SongRow.swift
 Examples/Sources/MusicPlayerExample/PlaylistView.swift:65	Examples/Sources/MusicPlayerExample/Song.swift
 Examples/Sources/MusicPlayerExample/PlaylistView.swift:7	Sources/SwiftCrossUI/State/State.swift
@@ -840,6 +848,7 @@ Examples/Sources/MusicPlayerExample/SongEditor.swift:46	Sources/SwiftCrossUI/Vie
 Examples/Sources/MusicPlayerExample/SongEditor.swift:47	Sources/SwiftCrossUI/Views/TextField.swift
 Examples/Sources/MusicPlayerExample/SongEditor.swift:48	Sources/SwiftCrossUI/Views/TextField.swift
 Examples/Sources/MusicPlayerExample/SongEditor.swift:5	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/MusicPlayerExample/SongEditor.swift:5	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/MusicPlayerExample/SongEditor.swift:50	Sources/SwiftCrossUI/Views/Spacer.swift
 Examples/Sources/MusicPlayerExample/SongEditor.swift:52	Sources/SwiftCrossUI/Views/Text.swift
 Examples/Sources/MusicPlayerExample/SongEditor.swift:53	Sources/SwiftCrossUI/Views/Button.swift
@@ -1168,6 +1177,7 @@ Examples/Sources/WindowingExample/WindowingApp.swift:1	Sources/DefaultBackend/De
 Examples/Sources/WindowingExample/WindowingApp.swift:10	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:105	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:106	Sources/SwiftCrossUI/State/State.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:107	Sources/SwiftCrossUI/Environment/Actions/DismissAction.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:107	Sources/SwiftCrossUI/Environment/Environment.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:109	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:11	Sources/SwiftCrossUI/State/State.swift
@@ -1177,19 +1187,24 @@ Examples/Sources/WindowingExample/WindowingApp.swift:112	Sources/SwiftCrossUI/Vi
 Examples/Sources/WindowingExample/WindowingApp.swift:116	Sources/SwiftCrossUI/Views/Button.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:12	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:130	Sources/SwiftCrossUI/Views/View.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:133	Sources/SwiftCrossUI/Environment/Actions/DismissAction.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:133	Sources/SwiftCrossUI/Environment/Environment.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:134	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:136	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:137	Sources/SwiftCrossUI/Views/VStack.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:138	Sources/SwiftCrossUI/Views/Text.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:14	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:14	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:140	Sources/SwiftCrossUI/Views/Button.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:143	Sources/SwiftCrossUI/Views/Button.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:146	Sources/SwiftCrossUI/Views/Button.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:15	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:15	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:161	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:162	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:162	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:163	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:163	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:165	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:166	Sources/SwiftCrossUI/Views/Text.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:168	Sources/SwiftCrossUI/Views/Button.swift
@@ -1197,7 +1212,9 @@ Examples/Sources/WindowingExample/WindowingApp.swift:17	Sources/SwiftCrossUI/Vie
 Examples/Sources/WindowingExample/WindowingApp.swift:171	Sources/SwiftCrossUI/Views/Button.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:177	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:178	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:178	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:179	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:179	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:18	Sources/SwiftCrossUI/Views/Text.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:181	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:182	Sources/SwiftCrossUI/Views/VStack.swift
@@ -1206,7 +1223,9 @@ Examples/Sources/WindowingExample/WindowingApp.swift:185	Sources/SwiftCrossUI/Vi
 Examples/Sources/WindowingExample/WindowingApp.swift:188	Sources/SwiftCrossUI/Views/Button.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:196	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:197	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:197	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:198	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:198	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:200	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:201	Sources/SwiftCrossUI/Views/VStack.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:202	Sources/SwiftCrossUI/Views/Text.swift
@@ -1223,6 +1242,7 @@ Examples/Sources/WindowingExample/WindowingApp.swift:221	Sources/SwiftCrossUI/St
 Examples/Sources/WindowingExample/WindowingApp.swift:222	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:223	Sources/SwiftCrossUI/State/State.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:225	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:225	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:24	Sources/SwiftCrossUI/Views/Text.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:243	Sources/SwiftCrossUI/Scenes/Scene.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:244	Sources/SwiftCrossUI/Scenes/WindowGroup.swift
@@ -1268,6 +1288,7 @@ Examples/Sources/WindowingExample/WindowingApp.swift:348	Sources/SwiftCrossUI/Ho
 Examples/Sources/WindowingExample/WindowingApp.swift:41	Sources/SwiftCrossUI/Views/Button.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:53	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:54	Sources/SwiftCrossUI/Environment/Environment.swift
+Examples/Sources/WindowingExample/WindowingApp.swift:54	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:56	Sources/SwiftCrossUI/Views/View.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:57	Sources/SwiftCrossUI/Views/Text.swift
 Examples/Sources/WindowingExample/WindowingApp.swift:60	Sources/SwiftCrossUI/Views/Button.swift
@@ -8362,6 +8383,7 @@ Sources/SwiftCrossUI/Views/Button.swift:3	Sources/SwiftCrossUI/Views/TupleView.s
 Sources/SwiftCrossUI/Views/Button.swift:30	Sources/SwiftCrossUI/Builders/ViewBuilder.swift
 Sources/SwiftCrossUI/Views/Button.swift:36	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Button.swift:37	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/Button.swift:37	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/Button.swift:42	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Button.swift:55	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Button.swift:56	Sources/SwiftCrossUI/Views/TupleView.swift
@@ -8404,6 +8426,7 @@ Sources/SwiftCrossUI/Views/ColorPicker.swift:115	Sources/SwiftCrossUI/Backend/Ba
 Sources/SwiftCrossUI/Views/ColorPicker.swift:117	Sources/SwiftCrossUI/Layout/ViewLayoutResult.swift
 Sources/SwiftCrossUI/Views/ColorPicker.swift:118	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/ColorPicker.swift:14	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/ColorPicker.swift:14	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/ColorPicker.swift:24	Sources/SwiftCrossUI/State/Binding.swift
 Sources/SwiftCrossUI/Views/ColorPicker.swift:24	Sources/SwiftCrossUI/Values/Color/Color.swift
 Sources/SwiftCrossUI/Views/ColorPicker.swift:26	Sources/SwiftCrossUI/Views/Text.swift
@@ -8438,7 +8461,9 @@ Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:15	Sources/SwiftCrossUI/
 Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:16	Sources/SwiftCrossUI/Builders/ViewBuilder.swift
 Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:16	Sources/SwiftCrossUI/Views/EmptyView.swift
 Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:27	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:27	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:28	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:28	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:3	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:30	Sources/SwiftCrossUI/Values/Font.swift
 Sources/SwiftCrossUI/Views/ContentUnavailableView.swift:38	Sources/SwiftCrossUI/Values/Font.swift
@@ -8474,6 +8499,7 @@ Sources/SwiftCrossUI/Views/DatePicker.swift:162	Sources/SwiftCrossUI/Environment
 Sources/SwiftCrossUI/Views/DatePicker.swift:52	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/DatePicker.swift:54	Sources/SwiftCrossUI/State/Binding.swift
 Sources/SwiftCrossUI/Views/DatePicker.swift:59	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/DatePicker.swift:59	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/DatePicker.swift:70	Sources/SwiftCrossUI/State/Binding.swift
 Sources/SwiftCrossUI/Views/DatePicker.swift:73	Sources/SwiftCrossUI/Builders/ViewBuilder.swift
 Sources/SwiftCrossUI/Views/DatePicker.swift:91	Sources/SwiftCrossUI/State/Binding.swift
@@ -8487,7 +8513,9 @@ Sources/SwiftCrossUI/Views/Divider.swift:23	Sources/SwiftCrossUI/Views/View.swif
 Sources/SwiftCrossUI/Views/Divider.swift:32	Sources/SwiftCrossUI/Views/MenuItem.swift
 Sources/SwiftCrossUI/Views/Divider.swift:7	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Divider.swift:8	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/Divider.swift:8	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/Divider.swift:9	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/Divider.swift:9	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/EitherView.swift:118	Sources/SwiftCrossUI/Backend/BaseAppBackend.swift
 Sources/SwiftCrossUI/Views/EitherView.swift:121	Sources/SwiftCrossUI/Layout/ViewLayoutResult.swift
 Sources/SwiftCrossUI/Views/EitherView.swift:122	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
@@ -8819,6 +8847,7 @@ Sources/SwiftCrossUI/Views/HStack.swift:8	Sources/SwiftCrossUI/Values/VerticalAl
 Sources/SwiftCrossUI/Views/HStack.swift:88	Sources/SwiftCrossUI/Views/TupleViewChildren.swift
 Sources/SwiftCrossUI/Views/HorizontalControlSpacer.swift:3	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/HorizontalControlSpacer.swift:4	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/HorizontalControlSpacer.swift:4	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/HorizontalControlSpacer.swift:6	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/HorizontalControlSpacer.swift:8	Sources/SwiftCrossUI/Views/HStack.swift
 Sources/SwiftCrossUI/Views/HorizontalControlSpacer.swift:9	Sources/SwiftCrossUI/Views/Spacer.swift
@@ -9239,6 +9268,7 @@ Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:103	Sources/SwiftCros
 Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:113	Sources/SwiftCrossUI/Views/TupleView.swift
 Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:124	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:125	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:125	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:141	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:142	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Modifiers/InspectModifier.swift:18	Sources/SwiftCrossUI/Views/View.swift
@@ -9788,6 +9818,7 @@ Sources/SwiftCrossUI/Views/ProgressView.swift:108	Sources/SwiftCrossUI/Views/Emp
 Sources/SwiftCrossUI/Views/ProgressView.swift:114	Sources/SwiftCrossUI/Views/Text.swift
 Sources/SwiftCrossUI/Views/ProgressView.swift:119	Sources/SwiftCrossUI/Views/Text.swift
 Sources/SwiftCrossUI/Views/ProgressView.swift:12	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/ProgressView.swift:12	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/ProgressView.swift:129	Sources/SwiftCrossUI/Views/Text.swift
 Sources/SwiftCrossUI/Views/ProgressView.swift:144	Sources/SwiftCrossUI/Views/Text.swift
 Sources/SwiftCrossUI/Views/ProgressView.swift:150	Sources/SwiftCrossUI/Views/ElementaryView.swift
@@ -10691,7 +10722,9 @@ Sources/SwiftCrossUI/Views/Toggle.swift:5	Sources/SwiftCrossUI/Views/View.swift
 Sources/SwiftCrossUI/Views/Toggle.swift:51	Sources/SwiftCrossUI/Views/Checkbox.swift
 Sources/SwiftCrossUI/Views/Toggle.swift:56	Sources/SwiftCrossUI/Views/MenuItem.swift
 Sources/SwiftCrossUI/Views/Toggle.swift:6	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/Toggle.swift:6	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/Toggle.swift:7	Sources/SwiftCrossUI/Environment/Environment.swift
+Sources/SwiftCrossUI/Views/Toggle.swift:7	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Sources/SwiftCrossUI/Views/ToggleButton.swift:15	Sources/SwiftCrossUI/State/Binding.swift
 Sources/SwiftCrossUI/Views/ToggleButton.swift:20	Sources/SwiftCrossUI/Backend/BaseAppBackend.swift
 Sources/SwiftCrossUI/Views/ToggleButton.swift:24	Sources/SwiftCrossUI/Backend/BaseAppBackend.swift
@@ -13251,6 +13284,7 @@ Tests/SwiftCrossUITests/SwiftCrossUITests.swift:138	Sources/SwiftCrossUI/Values/
 Tests/SwiftCrossUITests/SwiftCrossUITests.swift:14	Sources/SwiftCrossUI/State/State.swift
 Tests/SwiftCrossUITests/SwiftCrossUITests.swift:140	Sources/SwiftCrossUI/Views/View.swift
 Tests/SwiftCrossUITests/SwiftCrossUITests.swift:141	Sources/SwiftCrossUI/Environment/Environment.swift
+Tests/SwiftCrossUITests/SwiftCrossUITests.swift:141	Sources/SwiftCrossUI/Environment/EnvironmentValues.swift
 Tests/SwiftCrossUITests/SwiftCrossUITests.swift:142	Sources/SwiftCrossUI/State/Box.swift
 Tests/SwiftCrossUITests/SwiftCrossUITests.swift:142	Sources/SwiftCrossUI/Values/ColorScheme.swift
 Tests/SwiftCrossUITests/SwiftCrossUITests.swift:144	Sources/SwiftCrossUI/Views/View.swift

@@ -239,7 +239,7 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
   const add = (node: Node, found: { names: string[]; kind: SwiftMemberKind }, sink: Sink): void => {
     const own = swiftAccess(node);
     const access = found.kind === 'case' ? sink.cases ?? 'internal' : own ?? sink.inherited ?? 'internal';
-    const ofType = sink.members !== undefined && found.kind !== 'case' && swiftStatic(node);
+    const ofType = swiftStatic(node);
     for (const name of found.names) {
       const seen = `${name}\0${found.kind}\0${access}${ofType ? '\0static' : ''}`;
       if (sink.members) {

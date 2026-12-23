@@ -115,7 +115,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
         chain(form, path.names, path.module, place, head.node.id === path.names[1]?.node.id ? 2 : head.name === 'Self' ? 1 : 0, kind);
     };
     /** A dotted name that begins an expression, read from its last member down. */
-    const expression = (node, place, called) => {
+    const expression = (node, place, called, form = 'swift-value') => {
         const members = [];
         let head = node;
         for (;;) {
@@ -165,7 +165,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
             return;
         if (module === undefined && isBound(first.name, first.node, 'value'))
             return;
-        chain('swift-value', [first, ...uptoValue(members)], module, place, own ? 1 : 0, called && members.length === 0 ? 'construct' : undefined);
+        chain(form, [first, ...uptoValue(members)], module, place, own ? 1 : 0, called && members.length === 0 ? 'construct' : undefined);
     };
     /** A name in a pattern of `case` or after `\`, with the names that follow it. */
     const rooted = (form, start, further, place) => {
@@ -181,6 +181,14 @@ export function swiftUses(root, lineOf, count = () => { }) {
         const head = path.names[0];
         if (path.module === undefined && isBound(head.name, head.node, 'value'))
             return;
+        // `\Order.Type.shared` names a member of the type itself, `\Self.self` is `Self` alone.
+        const type = further.findIndex((node) => node.text === 'Type');
+        if (type !== -1) {
+            form = 'swift-value';
+            further = [...further.slice(0, type), ...further.slice(type + 1)];
+        }
+        if (head.name === 'Self' && further[0]?.text === 'self')
+            return;
         chain(form, [...path.names, ...uptoValue(further)], path.module, place, head.name === 'Self' ? 1 : 0);
     };
     walkFields(root, { place: SWIFT_TOP, head: SWIFT_TOP, binding: false }, (node, around, field, parent) => {
@@ -194,7 +202,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
             found(swiftImportUse(node), SWIFT_TOP, 'import');
             return false;
         }
-        let { place, binding } = around;
+        let { place, binding, objc } = around;
         if (node.id === around.extended || (parent !== undefined && writtenOutside(node, parent)))
             place = around.head;
         // The whole pattern of a declaration, of `if let` or of `for` names what it binds.
@@ -220,18 +228,25 @@ export function swiftUses(root, lineOf, count = () => { }) {
         }
         else if (kind === 'macro_expansion') {
             found(swiftMacroUse(node), place, 'call');
+            const macro = node.childForFieldName('name')?.text;
+            objc = macro === 'keyPath' ? 'property' : macro === 'selector' ? 'selector' : undefined;
+        }
+        else if (kind === 'argument') {
+            const label = node.childForFieldName('label')?.text;
+            if (objc === 'selector' && (label === 'getter' || label === 'setter'))
+                objc = 'property';
         }
         else if (kind === 'call_expression') {
             found(swiftEnvironmentUse(node), place);
         }
         else if (kind === 'member_expression' || kind === 'specialized_expression' || kind === 'module_qualified_name') {
             if (!read.has(node.id))
-                expression(node, place, field === 'function');
+                expression(node, place, field === 'function', objc === 'property' ? 'swift-key-path' : 'swift-value');
         }
         else if (kind === 'identifier') {
             const naming = (field !== null && NAMING_FIELDS.has(field)) || (parent !== undefined && NAMING_PARENTS.has(parent.type)) || (parent?.type === 'capture_item' && parent.namedChild(0)?.id === node.id);
             if (!naming && !binding)
-                expression(node, place, field === 'function');
+                expression(node, place, field === 'function', objc === 'property' ? 'swift-key-path' : 'swift-value');
         }
         else if (kind === 'key_path_expression') {
             const start = node.namedChild(0);
@@ -257,7 +272,7 @@ export function swiftUses(root, lineOf, count = () => { }) {
         }
         const entered = swiftEnter(place, node, lineOf) ?? place;
         const extended = kind === 'extension_declaration' ? node.childForFieldName('type')?.id : around.extended;
-        return { place: entered, binding, extended, head: place };
+        return { place: entered, binding, extended, head: place, objc };
     });
     return out;
 }

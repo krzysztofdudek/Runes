@@ -315,11 +315,11 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
    */
   const answersAt = (types: SwiftTypes, level: SwiftAround, name: string, file: string, ask: SwiftAsk, ofSelf: boolean): readonly SwiftMemberAnswer[] => {
     const { self } = level;
-    const own = level.library === undefined ? level.types.map((type) => types.member(type, name, file, ask)) : [types.library(level.library, name, file, ask.onType)];
+    const own = level.library === undefined ? level.types.map((type) => types.member(type, name, file, ask)) : [types.library(level.library, name, file, ask.on)];
     if (self === undefined) return own;
     const inClasses = self.types.filter((type) => type.kind !== 'protocol').map((type) => types.member(type, name, file, { ...ask, protocols: false }));
     if (!ofSelf && inClasses.some(holds)) return inClasses;
-    const all = [...own, ...self.types.map((type) => types.member(type, name, file, ask)), ...self.library.map((written) => types.library(written, name, file, ask.onType))];
+    const all = [...own, ...self.types.map((type) => types.member(type, name, file, ask)), ...self.library.map((written) => types.library(written, name, file, ask.on))];
     const associated = all.filter((a) => a.type?.kind === 'associatedtype');
     const several = all.filter((a) => a.ambiguous !== undefined);
     return associated.length > 0 ? associated : several.length > 0 ? several : all;
@@ -408,7 +408,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
         // In an expression the compiler tries each and keeps the one that has what follows.
         const fit = hits.length > 1 && expression && next !== undefined
           ? hits.filter(({ type }) => {
-            const answer = types.member(type, next, file, { protocols: true, values: true, onType: !keyPath });
+            const answer = types.member(type, next, file, { protocols: true, values: true, on: keyPath ? 'value' : 'type' });
             return answer.type !== undefined || answer.values.length > 0;
           })
           : hits;
@@ -486,7 +486,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     let type = from;
     for (const [at, name] of names.entries()) {
       const last = at === names.length - 1;
-      const answer = types.member(type, name, file, { protocols: true, values: expression, onType: !keyPath });
+      const answer = types.member(type, name, file, { protocols: true, values: expression, on: keyPath ? 'value' : 'type' });
       if (answer.type !== undefined) {
         type = answer.type;
         continue;
@@ -508,7 +508,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
   /** What the repository added to a type from outside, along a dotted name, or undefined when it added nothing on the way. */
   function added(types: SwiftTypes, names: readonly string[], asked: Asked): Found | undefined {
     for (let at = 1; at < names.length; at++) {
-      const answer = types.library(swiftWritten(names.slice(0, at)), names[at]!, asked.file, !asked.keyPath);
+      const answer = types.library(swiftWritten(names.slice(0, at)), names[at]!, asked.file, asked.keyPath ? 'value' : 'type');
       if (answer.type !== undefined) return follow(types, answer.type, names.slice(at + 1), asked);
       if (answer.ambiguous !== undefined) return ambiguous(answer.ambiguous);
       if (asked.expression && answer.values.length > 0) {
@@ -552,7 +552,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     if (level === undefined || names.length === 1) return OUTSIDE;
     const { self } = level;
     if (self !== undefined) {
-      const answers = answersAt(types, level, names[1]!, asked.file, { protocols: true, values: asked.expression, onType: !asked.keyPath }, true);
+      const answers = answersAt(types, level, names[1]!, asked.file, { protocols: true, values: asked.expression, on: asked.keyPath ? 'value' : 'type' }, true);
       const found = merged(answers, false);
       if (found !== undefined) return 'type' in found ? follow(types, found.type, names.slice(2), asked) : found;
       const values = answers.flatMap((a) => a.values);
@@ -662,9 +662,13 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
           return imported(written, file);
         case 'swift-environment': {
           const { names } = swiftWrittenParts(written);
-          const found = types().library('EnvironmentValues', names[names.length - 1]!, file);
+          const [root, name] = names.length > 1 ? [names[0]!, names[1]!] : ['EnvironmentValues', names[0]!];
+          const found = types().library(root, name, file, 'value');
           if (found.values.length > 0) return { files: sorted(found.values.map((v) => v.file)) };
-          return found.unfollowed ? 'unfollowed' : 'outside';
+          if (found.unfollowed) return 'unfollowed';
+          // A project may have an environment of its own, as SwiftUI's is written.
+          const own = first(types(), root, name, '', { ...asked(true), keyPath: true });
+          return own !== undefined && 'type' in own ? answer(follow(types(), own.type, [name], { ...asked(true), keyPath: true }), file) : 'outside';
         }
         default:
           return 'unfollowed';
