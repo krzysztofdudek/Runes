@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { scssExtractor } from '../../../dist/relations/extractors/scss.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cpu, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, counted, withinTreeSteps } from '../../helpers/work.mjs';
 
 const loads = async (code) => (await runExtractor(scssExtractor, 'scss', '.scss', code)).uses
   // The plain CSS `@import` and `url()` the extractor reads beside them are css.test.mjs's and css-urls.test.mjs's.
@@ -60,8 +60,8 @@ test('the styles of a component keep the lines of the component', async () => {
 
 const STEPS_PER_CHARACTER = 10;
 const read = (code) => withParsedFile('x.scss', code, (tree) => {
-  const { value, ms } = cpu(() => withinTreeSteps(tree.rootNode, STEPS_PER_CHARACTER * code.length, () => scssExtractor.uses(parsedFile('x.scss', code, tree, 'scss'))));
-  return { value: value.value, ms };
+  const { value, steps } = counted(() => withinTreeSteps(tree.rootNode, STEPS_PER_CHARACTER * code.length, () => scssExtractor.uses(parsedFile('x.scss', code, tree, 'scss'))));
+  return { value: value.value, steps };
 });
 
 const SHEETS = {
@@ -78,7 +78,7 @@ const SHEETS = {
 };
 for (const [name, [sheet, count]] of Object.entries(SHEETS)) {
   test(`a long sheet is read in linear time: ${name}`, async () => {
-    const full = await assertLinear(() => read(sheet(500)), () => read(sheet(4000)));
-    assert.equal(full.value.length, count(4000));
+    const full = await assertLinear(() => read(sheet(125)), () => read(sheet(1000)));
+    assert.equal(full.value.length, count(1000));
   });
 }

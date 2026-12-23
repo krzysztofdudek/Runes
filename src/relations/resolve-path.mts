@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { explainTsMiss, resolveTsPath, makeTsResolveDeps, type TsCallForm } from './extractors/typescript-resolve.mjs';
+import { explainTsMiss, resolveTsPath, resolveViteName, makeTsResolveDeps, type TsCallForm } from './extractors/typescript-resolve.mjs';
 import { makePythonResolver, type PythonLayout, type PythonProject } from './extractors/python-resolve.mjs';
 import { explainGoImport, resolveGoImport, type GoResolveDeps } from './extractors/go-resolve.mjs';
 import { resolveJavaFqn, resolveJavaPackageFiles, type JavaResolveDeps } from './extractors/java-resolve.mjs';
@@ -14,6 +14,7 @@ import { resolveCssPath, type StyleResolveDeps } from './extractors/css-resolve.
 import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
+import { resolvePageImport } from './extractors/html-module-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
 import { resolvePageAddress, resolvePageStyleAddress, type PageAnswer, type PageResolveDeps, type PageUse } from './extractors/html-resolve.mjs';
 import { isSwiftManifest, makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
@@ -192,11 +193,10 @@ export function makeResolvePathToFile(
       const found = tsDeps.nearestPackage(fromFile);
       return found === undefined ? undefined : joinRel(found.dir, 'package.json');
     },
-    asTypeScript: (specifier, fromFile) => {
-      const file = resolveTsPath(specifier, fromFile, (candidate) => pageFiles.isFile(candidate), tsDeps);
-      if (file !== undefined) return { file };
-      const miss = explainTsMiss(specifier, fromFile, tsDeps);
-      return miss === undefined ? undefined : { miss };
+    viteName: (name, page, find, standard) => resolveViteName(name, page, find, standard, tsDeps),
+    sourceOf: (packageDir, file) => {
+      const source = tsDeps.sourceOfOutput?.(packageDir, file, (candidate) => pageFiles.isFile(candidate));
+      return typeof source === 'string' ? source : undefined;
     },
   };
   const pageAnswer = (specifier: string, fromFile: string, callForm: PageUse['callForm'] | 'computed'): PageAnswer =>
@@ -248,12 +248,21 @@ export function makeResolvePathToFile(
     const file = owned[0]?.file ?? files[0];
     return file === undefined ? undefined : { file };
   };
+  // A script of a page follows the browser or Vite, not TypeScript. null: the rules of TypeScript hold.
+  const pageImport = (specifier: string, fromFile: string, callForm: TsCallForm | undefined): PageAnswer | null => {
+    if (!/\.html?$/i.test(fromFile)) return null;
+    if (callForm !== 'new-url') return resolvePageImport({ specifier, fromFile, callForm }, pageDeps);
+    // In a script of a page `import.meta.url` is the address a `<base href>` sets.
+    return specifier.startsWith('.') ? resolvePageStyleAddress(specifier, fromFile, pageDeps) : null;
+  };
   const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined, within: string | undefined = undefined): string | undefined => {
     if (language === 'swift') {
       const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
       return answer !== undefined && 'file' in answer ? answer.file : undefined;
     }
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
+      const answer = pageImport(specifier, fromFile, callForm as TsCallForm | undefined);
+      if (answer !== null) return answer !== undefined && 'file' in answer ? answer.file : undefined;
       return resolveTsPath(specifier, fromFile, isFile, tsDeps, callForm as TsCallForm | undefined);
     }
     if (language === 'css' || language === 'scss') {
@@ -335,7 +344,11 @@ export function makeResolvePathToFile(
       const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
       return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
     }
-    if (language === 'typescript' || language === 'tsx' || language === 'javascript') return explainTsMiss(specifier, fromFile, tsDeps, callForm as TsCallForm | undefined);
+    if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
+      const answer = pageImport(specifier, fromFile, callForm as TsCallForm | undefined);
+      if (answer !== null) return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
+      return explainTsMiss(specifier, fromFile, tsDeps, callForm as TsCallForm | undefined);
+    }
     if (language === 'css' || language === 'scss') {
       const answer = styleAnswer(specifier, fromFile, language, callForm as StyleCallForm);
       return answer !== undefined && 'miss' in answer ? answer.miss : undefined;

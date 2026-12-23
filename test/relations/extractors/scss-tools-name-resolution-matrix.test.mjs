@@ -6,6 +6,27 @@ describe('SCSS: packages, load paths and build tools', () => {
   it('scss-alias-of-one-tool-beside-package-silence', async () => {
     await runCase('scss-alias-of-one-tool-beside-package-silence');
   });
+  it('scss-vite-package-exports-folder-two-indexes-edge', async () => {
+    await runCase('scss-vite-package-exports-folder-two-indexes-edge');
+  });
+  it('scss-package-exports-folder-two-indexes-silence', async () => {
+    await runCase('scss-package-exports-folder-two-indexes-silence');
+  });
+  it('scss-package-exports-folder-plain-index-edge', async () => {
+    await runCase('scss-package-exports-folder-plain-index-edge');
+  });
+  it('scss-package-exports-folder-manifest-main-silence', async () => {
+    await runCase('scss-package-exports-folder-manifest-main-silence');
+  });
+  it('scss-package-exports-folder-manifest-edge', async () => {
+    await runCase('scss-package-exports-folder-manifest-edge');
+  });
+  it('scss-package-exports-folder-edge', async () => {
+    await runCase('scss-package-exports-folder-edge');
+  });
+  it('scss-package-exports-folder-by-mode-silence', async () => {
+    await runCase('scss-package-exports-folder-by-mode-silence');
+  });
   it('scss-workspace-package-subpath-edge', async () => {
     await runCase('scss-workspace-package-subpath-edge');
   });

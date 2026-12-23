@@ -140,6 +140,88 @@ function explainBare(spec, from, deps, aliases) {
         return 'unfollowed';
     return 'outside';
 }
+/**
+ * What Vite takes for a name that a script of a page imports: an alias, a `#` name or a package of the repository. Vite reads no tsconfig, unless a plugin does, so where `paths` or `baseUrl` name another file, or alone name one, nothing is certain and the answer is `unfollowed`. `find` gives the file Vite takes for a path, or for a folder it enters; `standard` is false when the configuration may name other conditions than Vite's own.
+ */
+export function resolveViteName(specifier, page, find, standard, deps) {
+    const spec = stripQuery(specifier);
+    const answer = (file) => (file === undefined ? { miss: 'unfollowed' } : { file });
+    const aliased = deps.bundlerAlias?.(spec, page);
+    if (aliased?.kind === 'path')
+        return answer(find(aliased.path, spec.endsWith('/')));
+    const exported = (pkg, map, key) => {
+        const target = viteTarget(matchSubpathKey(map, key), standard);
+        const at = target?.startsWith('./') ? joinUnder(pkg.dir, target) : undefined;
+        if (at === undefined)
+            return undefined;
+        const source = find(at, false) ?? deps.sourceOfOutput?.(pkg.dir, at, (file) => deps.isFile?.(file) === true);
+        return typeof source === 'string' ? source : undefined;
+    };
+    if (spec.startsWith('#')) {
+        const own = deps.nearestPackage(page);
+        const file = own === undefined ? undefined : exported(own, own.manifest.imports, spec);
+        if (file !== undefined)
+            return { file };
+    }
+    else {
+        const split = splitPackageSpecifier(aliased?.kind === 'request' ? aliased.request : spec);
+        const pkg = split === undefined ? undefined : deps.packageNamed(split[0], page);
+        if (split !== undefined && pkg !== undefined && pkg !== 'ambiguous') {
+            const { dir, manifest } = pkg;
+            let file;
+            if (manifest.exports !== undefined && manifest.exports !== null)
+                file = exported(pkg, normalizeExports(manifest.exports), split[1]);
+            else if (split[1] === '.')
+                file = find(dir, true);
+            else {
+                // An object under `browser` puts files in the place of others.
+                const at = isRecord(manifest.browser) ? undefined : joinUnder(dir, split[1]);
+                file = at === undefined ? undefined : find(at, split[1].endsWith('/'));
+            }
+            return answer(file !== undefined && (aliased?.kind === 'request' || agreesWithTsconfig(spec, page, file, deps)) ? file : undefined);
+        }
+    }
+    const miss = explainTsMiss(spec, page, deps);
+    return miss === undefined ? undefined : { miss };
+}
+/** Whether no `paths` and no `baseUrl` of the page's tsconfig gives a name another file than `file`. */
+function agreesWithTsconfig(spec, page, file, deps) {
+    const config = deps.tsconfigFor(page);
+    if (config === 'unknown')
+        return false;
+    const lookup = lookupOf((at) => deps.isFile?.(at) === true, undefined, false);
+    const named = config?.paths === undefined ? undefined : matchPattern(config.paths.map, spec)?.map((to) => joinConfigPath(config.paths.base, to));
+    const based = config?.baseUrl === undefined ? [] : [joinUnder(config.baseUrl, spec)];
+    return (named ?? based).every((at) => [undefined, file].includes(probe(at, lookup, deps)));
+}
+/** The target of an `exports` or `imports` entry that Vite takes in a browser, for its server and for its build alike: the keys in the order they are written, of a list the first entry. undefined: none, or not the same for both. */
+function viteTarget(match, standard) {
+    if (match === undefined)
+        return undefined;
+    const filled = (target) => (match.captured === undefined ? target : target.split('*').join(match.captured));
+    if (!standard) {
+        const all = new Set(collectTargets(match.value, match.captured));
+        return all.size === 1 ? [...all][0] : undefined;
+    }
+    const walk = (value, mode) => {
+        if (typeof value === 'string')
+            return filled(value);
+        if (Array.isArray(value))
+            return walk(value[0], mode);
+        if (!isRecord(value))
+            return value === null ? null : undefined;
+        for (const [condition, branch] of Object.entries(value)) {
+            if (!['default', 'import', 'module', 'browser', mode].includes(condition))
+                continue;
+            const hit = walk(branch, mode);
+            if (hit !== undefined)
+                return hit;
+        }
+        return undefined;
+    };
+    const [served, built] = ['development', 'production'].map((mode) => walk(match.value, mode));
+    return served === built ? (served ?? undefined) : undefined;
+}
 // A scheme a runtime or a loader reads itself: a specifier with one that no `paths` entry or alias gave a file leaves the repository.
 const RUNTIME_SCHEME = /^(?:node|bun|npm|jsr|https?|data|file):/i;
 // Any scheme; two characters at least, so a Windows drive is none.

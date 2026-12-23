@@ -58,7 +58,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `style-package.mts` | the stylesheet a package of the repository gives, from its `exports` and its fields. The conditions, the fields, the spellings of a path in `exports` and the lookup in the package's folder are arguments, so CSS and Sass ask the same reader |
 | `style-project.mts` | the settings that govern a stylesheet: which tool and from which folder, its aliases, its load paths, and whether a relative address is read from the file it stands in |
 
-`src/relations/embedded-views.mts` cuts a component into its languages. It holds the reader of `<script>` too, because a component is not TypeScript; the part that finds the elements in the text is exported from there, because the resolvers of [HTML](#html-not-built-yet) ask it too.
+`src/relations/embedded-views.mts` cuts a component into its languages. It holds the reader of `<script>` too, because a component is not TypeScript; the part that finds the elements in the text is exported from there, because the resolvers of [HTML](#html) ask it too.
 
 Both extractors declare no keys: every address names its file, or stays `unfollowed`.
 
@@ -74,7 +74,7 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | Swift | the catalogue's count per language | binds names, not paths: [below](#swift-not-built-yet) |
 | YAML | a patch in the manifest, as CSS, JSON and TOML have one; files known by name (`fileNames` of `LanguageDef`, which [JSON](languages/json.md) and [TOML](languages/toml.md) use) | its endings and names |
 
-## HTML (not built yet)
+## HTML
 
 [languages/html.md](languages/html.md) holds the rules these files carry out.
 
@@ -98,12 +98,12 @@ Nothing in this table is built with stylesheets. It says which part a later lang
 | inline styles | the CSS extractor and its resolvers | a view, and the path of the page as the file that uses |
 | Vite's `root` and `publicDir` | `bundler-alias.mts`, beside the aliases | `html-resolve.mts` asks it |
 | the nearest `package.json` | `makeTsResolveDeps` | `resolve-path.mts` hands in the answer |
-| `import` under Vite | `resolveTsPath` | `resolve-path.mts` hands in the function |
+| the package or the alias of a name under Vite | `resolveViteName` in `typescript-resolve.mts`, beside the reading of `exports` | `resolve-path.mts` hands in the function |
 | an address nobody can follow | the form `'computed'` | the same form |
 
 **HTML's own:** what `/x.png` means. A stylesheet without a Vite or webpack configuration counts from its `package.json`; a page there says it does not know, because a plain server serves it from a folder of its own. For the same reason a page asks the public folder first, where a stylesheet answers `ambiguous`. An inline style follows its page.
 
-`html-resolve.mts` may not use a file of TypeScript or CSS (`languages-apart`). `resolve-path.mts`, which knows every language, puts them together: it asks `html-module-resolve.mts` when a page wrote an `import`, and hands it the function that TypeScript uses.
+`html-resolve.mts` may not use a file of TypeScript or CSS (`languages-apart`). `resolve-path.mts`, which knows every language, puts them together: it asks `html-module-resolve.mts` when a page wrote an `import`, and hands it `resolveViteName` of `typescript-resolve.mts`, which finds the package of a name. Which file Vite takes for a path stands in `html-resolve.mts` and is handed back to that function, so it is written once. No answer for a `.ts` or `.js` file asks either of them.
 
 ## Swift (not built yet)
 
@@ -243,7 +243,7 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `reader` | `extractors/<language>.mts` and the files a reader is cut into: `kotlin-recover`, and of stylesheets `css`, `scss`, `css-text`, `css-dropped`, `css-imports`, `css-urls`, `css-from`, `scss-loads`, and of Swift `swift`, `swift-syntax`, `swift-declares`, `swift-scope`, `swift-uses`, `swift-imports`, `swift-macros`, `swift-environment` (not built yet) | a file in `extractors/` that no other type names is a reader, so a new language needs no change of the law |
 | `old-reader` | `extractors/ruby.mts`, `rust.mts` | an exception inside `reader`: they take the names of keys from their resolver. A file leaves this type and none joins it |
 | `shared-reading` | `types`, `lines`, `scope-walk`, `jvm-same-package`, `*-shared` in `extractors/` | what readers of several languages have in common. It uses no language |
-| `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader. What a page says of its own addresses it takes from `embedded-views`, as text and never as a tree (not built yet) |
+| `path-resolver` | `extractors/*-resolve.mts` | a path and the files in, a file out. It uses no reader. What a page says of its own addresses it takes from `embedded-views`, as text and never as a tree |
 | `name-binder` | `extractors/csharp-resolve.mts` | an exception: C# binds names, not paths, through the keys `csharp.mts` writes. A file leaves this type and none joins it |
 | `settings` | `*-alias`, `*-range`, `*-manifest`, `csharp-msbuild`, `csharp-project`, `csharp-reach` in `extractors/` | settings of a build tool or a package, read as text and never run |
 | `facts` | `extractors/*-facts.mts` (not built yet) | the record of one file, written by a reader and read by a resolver. It uses nothing, so neither reaches the other through it |
@@ -262,11 +262,11 @@ Two types gather others and pass their rules on to them: `source` holds everythi
 | `document` | the pages at the top and in `docs/` | where the words for people go |
 | `architecture` | this page and `.lawcheck/law.yaml` | the two change together |
 
-**What the law holds for HTML, before its code.** The list of `path-resolver` has `embedded-views`, and `embedded-views` keeps its empty list. HTML needs no new type and no change of a rule. `.lawcheck/faults.mjs` plants the mistakes:
+**What the law holds for HTML.** The list of `path-resolver` has `embedded-views`, and `embedded-views` keeps its empty list. HTML needs no new type and no change of a rule. `.lawcheck/faults.mjs` plants the mistakes:
 
 - Each caught as `forbidden-use`: `embedded-views.mts` that uses `html-resolve.mts` or `file-view.mts`, `html.mts` that uses `embedded-views.mts`, `resolve-path.mts` that uses `embedded-views.mts`, `html-resolve.mts` that uses `html.mts`. Caught as `languages-apart`: `html-resolve.mts` that uses `typescript-resolve.mts`.
 - Correct neighbours: `html-resolve.mts` that uses `embedded-views.mts` and `bundler-alias.mts`, `html-module-resolve.mts` that uses `embedded-views.mts` and `html-resolve.mts`.
-- `html`, `html-address`, `html-templates`, `html-resolve` and `html-module-resolve` stand in `DESIGNED`, so a mistake can point at a file that is not built yet.
+- `html`, `html-address`, `html-templates`, `html-resolve` and `html-module-resolve` stand in `DESIGNED` of that file.
 
 `embedded-views` reaches nothing, so no resolver reaches a reader, a tree or the disk through it. The list of `path-resolver` holds for every language, so a resolver of another language may take `embedded-views.mts` too. The files of HTML have a type already: `html`, `html-address` and `html-templates` are `reader`, `html-resolve` and `html-module-resolve` are `path-resolver`.
 
