@@ -7,7 +7,7 @@
  */
 export { RUNES_VERSION as version } from '../version.mjs';
 export { extractorForLanguage } from './extractors/registry.mjs';
-export { sfcScriptView } from './extractors/typescript.mjs';
+export { sfcScriptView, embeddedViews } from './embedded-views.mjs';
 export { parsePsr4 } from './extractors/php-resolve.mjs';
 export { includeUses } from './extractors/c-cpp-shared.mjs';
 export { csharpExtractor, extractCsharpRefs, assembleCsharpCandidates } from './extractors/csharp.mjs';
