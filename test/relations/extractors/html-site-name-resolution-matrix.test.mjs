@@ -1,7 +1,8 @@
 // The start of the site and `<base href>`: the catalogue cases (reference/relations/html/), and every form of `root` and `publicDir` that `html.md` lists. What Vite 8 and Chromium do with them was asked of both.
 import { describe, it, expect } from '../../helpers/expect.mjs';
-import { listedFileView, makeResolvePathToFile } from '@chrisdudek/runes/relations';
+import { extractorForLanguage, listedFileView, makeResolvePathToFile } from '@chrisdudek/runes/relations';
 import { runCase } from '../reference-case-runner.mjs';
+import { withParsedFiles } from '../../helpers/tree-sitter.mjs';
 
 describe('HTML: the start of the site and <base href>', () => {
   it('html-base-after-use-does-not-reach-back-edge', () => runCase('html-base-after-use-does-not-reach-back-edge'));
@@ -180,5 +181,16 @@ describe('HTML: after <base href>', () => {
     for (let i = 0; i < 100; i++) for (const address of ['x.png', '/x.png', `/${i}.png`]) made.answer(address, 'page-base');
     expect(made.reads().filter((file) => file === 'r/index.html')).toEqual(['r/index.html']);
     expect(made.reads().filter((file) => file === 'vite.config.js')).toEqual(['vite.config.js']);
+  });
+});
+
+describe('HTML: an end tag from inside a <template> or a <noscript>', () => {
+  it('closes nothing around it, and the element\'s own closes whatever stands open', async () => {
+    for (const hidden of ['template', 'noscript']) {
+      const page = `<div><${hidden}></div><svg></${hidden}><script src=x.js></script><base href="sub/"><img src=x.png>`;
+      const uses = await withParsedFiles([{ path: 'index.html', language: 'html', code: page }], ([file]) => extractorForLanguage('html').uses(file));
+      expect(uses.map((use) => use.candidates[0].specifier)).toEqual(['x.js', 'x.png']);
+      expect(uses[1].candidates[0].callForm).toBe('page-base');
+    }
   });
 });

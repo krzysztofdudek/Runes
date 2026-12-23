@@ -98,6 +98,8 @@ function loads(element, attributes, context) {
             return page([]);
     }
 }
+/** Whether nothing inside the element runs as the page stands. Its end tag closes it whatever stands open in it, and no end tag inside it closes what is around it. */
+const holdsInert = (name, language) => language === 'html' && (name === 'template' || name === 'noscript');
 /** Follows the open elements through the tags in the order of the text, because under an error of the tree no element holds another. */
 function surroundings() {
     const open = [];
@@ -119,24 +121,25 @@ function surroundings() {
                 return context;
             const encoded = name === 'annotation-xml' && ['text/html', 'application/xhtml+xml'].includes(keyword(attributes, 'encoding'));
             const holds = language !== 'html' && (HOLDS_HTML[language].has(name) || (language === 'math' && encoded)) ? 'html' : language;
-            const walled = language === 'html' && parent !== undefined && parent.language !== 'html';
+            const hidden = holdsInert(name, language);
+            const walled = hidden || (language === 'html' && parent !== undefined && parent.language !== 'html');
             const picture = name === 'picture' || (context.picture && name !== 'video' && name !== 'audio');
             if (!places.has(name))
                 places.set(name, []);
             places.get(name).push(open.length);
-            const inert = context.inert || (language === 'html' && (name === 'template' || name === 'noscript'));
+            const inert = context.inert || hidden;
             open.push({ name, language, holds, picture, inert, reach: walled ? open.length : (parent?.reach ?? 0) });
             return context;
         },
         end(name) {
-            // What follows `</body>` is still read into the element that was open.
-            if (name === 'body' || name === 'html')
+            // What follows `</head>` or `</body>` is still read into the element that was open.
+            if (name === 'head' || name === 'body' || name === 'html')
                 return;
             if (name === 'p' || name === 'br')
                 while (open.length > 0 && open[open.length - 1].holds !== 'html')
                     pop();
             const place = places.get(name)?.at(-1);
-            if (place === undefined || place < open[open.length - 1].reach)
+            if (place === undefined || (place < open[open.length - 1].reach && !holdsInert(name, open[place].language)))
                 return;
             while (open.length > place)
                 pop();
