@@ -602,12 +602,12 @@ function readPage(content) {
     }
     return { elements, styles };
 }
-/** The `<script>`, `<style>` and `<base>` elements of a page, or the `<script>` and `<style>` elements of a component, in the order of the text. A page gives no script that stands in a `<template>` or a `<noscript>`, and no base that does not count. `svelte` reads `{…}` as a Svelte expression. */
+/** The `<script>`, `<style>` and `<base>` elements of a page, or the `<script>` and `<style>` elements of a component, in the order of the text. A page gives no script that stands in `math` or in a `<template>` or a `<noscript>`, and no base that does not count. `svelte` reads `{…}` as a Svelte expression. */
 export function findElements(content, kind, svelte = false) {
     if (kind === 'component')
         return componentElements(content, svelte);
     return readPage(content).elements
-        .filter((element) => element.name !== 'script' || !element.inert)
+        .filter((element) => element.name !== 'script' || (!element.inert && element.namespace !== 'math'))
         .map(({ name, attributes, startIndex, contentStart, contentEnd }) => ({ name, attributes, startIndex, contentStart, contentEnd }));
 }
 const SRC_ATTRIBUTE = /(?<=\s)src\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+))/i;
