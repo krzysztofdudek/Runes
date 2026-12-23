@@ -51,19 +51,20 @@ test('an edge to a file the line names for another reason is wrong, where the in
   const dir = mkdtempSync(join(tmpdir(), 'runes-swift-oracle-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const dump = join(dir, 'index.tsv');
-  const line = [['Use.swift', 1, 4, 6, 's:Order', 'Order'], ['Use.swift', 1, 4, 18, 's:make', 'make()'], ['Use.swift', 1, 4, 16, 's:shared', 'getter:shared'], ['Use.swift', 1, 4, 17, 's:init', 'init(name:)'], ['Shared.swift', 1, 2, 16, 's:shared', 'getter:shared'], ['More.swift', 3, 2, 17, 's:init', 'init(name:)']];
+  const line = [['Use.swift', 1, 4, 6, 's:Order', 'Order'], ['Use.swift', 1, 4, 18, 's:make', 'make()'], ['Use.swift', 1, 4, 16, 's:shared', 'getter:shared'], ['Use.swift', 1, 4, 17, 's:init', 'init(name:)'], ['Use.swift', 1, 4, 16, 's:hash', 'hash'], ['Shared.swift', 1, 2, 16, 's:shared', 'getter:shared'], ['More.swift', 3, 2, 17, 's:init', 'init(name:)']];
   writeFileSync(dump, [...DUMP.slice(0, 3), ...line].map((l) => `${l.join('\t')}\n`).join(''));
   const judged = judgeSwift(await readSwiftIndex(dump), [
     use('Use.swift', 1, 'Order.swift', 'swift-value', 'Order.make'),
     use('Use.swift', 1, 'Order.swift', 'swift-value', 'Order.shared'),
     use('Use.swift', 1, 'Shared.swift', 'swift-value', 'Order.shared'),
-    // No file declares these three, or an initializer does: they are the type's own.
+    // No file of the package declares these four, or an initializer does: they are the type's own.
     use('Use.swift', 1, 'Order.swift', 'swift-value', 'Order.self'),
     use('Use.swift', 1, 'Order.swift', 'swift-value', 'Order.allCases'),
     use('Use.swift', 1, 'Order.swift', 'swift-value', 'Order.init'),
+    use('Use.swift', 1, 'Order.swift', 'swift-value', 'Order.hash'),
   ]);
   assert.deepEqual(judged.wrong.map((w) => [w.specifier, w.to]), [['Order.make', 'Order.swift'], ['Order.shared', 'Order.swift']]);
-  assert.equal(judged.right, 4);
+  assert.equal(judged.right, 5);
 });
 
 test('a wrong edge the list names passes, in exactly the number it names', () => {
@@ -73,6 +74,7 @@ test('a wrong edge the list names passes, in exactly the number it names', () =>
   assert.deepEqual([one.excused, one.findings.map((f) => [f.kind, f.from, f.subject])], [1, [['false-edge', 'B.swift', 'Row']]]);
   assert.deepEqual(excuseSwift('r', wrong, entry(2)).findings.map((f) => f.kind), ['false-edge', 'mismatch']);
   assert.deepEqual(excuseSwift('other', wrong, entry(1)).findings.length, 2);
+  assert.deepEqual(excuseSwift('r', [{ ...wrong[0], to: 'Y.swift' }], entry(1)).findings.map((f) => f.kind), ['false-edge', 'mismatch']);
   for (const e of SWIFT_EXCUSED) assert.ok(e.repository && e.name && e.to && e.count > 0 && e.reason, JSON.stringify(e));
 });
 
@@ -99,7 +101,7 @@ test('where the compiler cannot be asked, the oracle says so and the run does no
   assert.equal(run.status, 1, run.stdout + run.stderr);
 });
 
-test('an index that holds nothing of the package is no answer', { skip: process.platform === 'win32' && 'the stand-in for docker is a shell script' }, async (t) => {
+test('an index that says nothing of any edge is no answer', { skip: process.platform === 'win32' && 'the stand-in for docker is a shell script' }, async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'runes-swift-empty-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   mkdirSync(join(dir, 'bin'));
@@ -110,5 +112,5 @@ test('an index that holds nothing of the package is no answer', { skip: process.
   process.env.PATH = `${join(dir, 'bin')}${delimiter}${before}`;
   t.after(() => { process.env.PATH = before; });
   const answer = await swiftOracle(join(dir, 'repo'), { id: 'p', swift: {} }, { references: [use('Use.swift', 1, 'Order.swift')] }, [], () => {});
-  assert.match(answer.skipped ?? '', /holds nothing/);
+  assert.match(answer.skipped ?? '', /says nothing of any edge/);
 });

@@ -1006,7 +1006,7 @@ test('a member named on a type is the type\'s own, or a method; in a key path it
 });
 
 // The answers are those of the index of swiftc 6.4.4.
-test('a key path names the member of a value and not the one of the type, nor a case', () => {
+test('a key path names the member of a value and not the one of the type', () => {
   const l = lookup([
     [A, record([decl('Order'), decl('Impl', 'struct', { supers: ['Kept'] }), decl('Kept', 'protocol')])],
     [B, record([], [ext('Order', { members: [{ name: 'both', static: false }, { name: 'made', kind: 'func', static: false }] }), ext('Kept', { members: [{ name: 'mark', static: false }] }), ext('String', { members: [{ name: 'kp', static: false }] })])],
@@ -1018,6 +1018,32 @@ test('a key path names the member of a value and not the one of the type, nor a 
   assert.deepEqual([value(l, 'Order.both'), value(l, 'Impl.mark'), value(l, 'String.kp')], [files(C), files(C), files(C)]);
   // `count` is the library's.
   assert.equal(path('String.count'), 'outside');
+});
+
+test('of two types one name may be, the one with a member of the asked kind is taken, through a module that passes both on too', () => {
+  const both = (name, more) => [name, record([{ ...pub('Row'), members: [{ name: 'total', kind: 'value', access: 'public', ...more }] }])];
+  const files2 = [both(CORE, { static: true }), both(OTHER, {})];
+  const l = lookup([...files2, [USE, importing('Core', 'Other')]]);
+  assert.deepEqual(value(l, 'Row.total'), files(CORE));
+  assert.deepEqual(l.resolve('Row.total', 'swift-key-path', USE, ''), files(OTHER));
+  const through = lookup([...files2, ['Sources/Kit/a/Kit.swift', record([], [], { imports: [{ path: 'Core', attributes: ['_exported'] }, { path: 'Other', attributes: ['_exported'] }] })], [USE, importing('Kit')]]);
+  assert.deepEqual(value(through, 'Kit.Row.total'), files(CORE));
+  assert.deepEqual(through.resolve('Kit.Row.total', 'swift-key-path', USE, ''), files(OTHER));
+});
+
+test('Self.x in an extension that says what `Self` must be asks for the same kind', () => {
+  const l = lookup([
+    [A, record([decl('Kept', 'protocol'), decl('Held', 'protocol')])],
+    [B, record([], [ext('Kept', { members: ['one', { name: 'two', static: false }] }), ext('Collection', { members: [{ name: 'size', static: false }] }), ext('Sequence', { members: [{ name: 'span', static: false }] })])],
+    [C, record([], [ext('Kept', { members: [{ name: 'one', static: false }, 'two'] })])],
+    [USE, record([], [ext('Held', { selfTypes: ['Kept'] }), ext('Collection', { selfTypes: ['Kept'] }), ext('Kept', { selfTypes: ['Sequence'] })])],
+  ]);
+  const inside = (written, form, within) => l.resolve(written, form, USE, `extension ${within}`);
+  assert.deepEqual([inside('Self.one', 'swift-value', 'Held where Kept'), inside('Self.two', 'swift-value', 'Held where Kept')], [files(B), files(C)]);
+  assert.deepEqual([inside('Self.one', 'swift-key-path', 'Held where Kept'), inside('Self.two', 'swift-key-path', 'Held where Kept')], [files(C), files(B)]);
+  assert.deepEqual([inside('Self.size', 'swift-key-path', 'Collection where Kept'), inside('Self.span', 'swift-key-path', 'Kept where Sequence')], [files(B), files(B)]);
+  assert.equal(inside('Self.size', 'swift-value', 'Collection where Kept'), 'outside');
+  assert.deepEqual(inside('Self.span', 'swift-value', 'Kept where Sequence'), files(A));
 });
 
 test('a member of the type itself comes before a method of a value, wherever it is inherited from', () => {
@@ -1036,6 +1062,7 @@ test('a member of the type itself comes before a method of a value, wherever it 
 test('the environment is the one the repository declares, where it declares one the file sees', () => {
   const l = lookup([
     [A, record([decl('EnvironmentValues', 'struct', { members: [{ name: 'padding', static: false }] }), decl('FocusedValues')])],
+    [C, record([], [ext('EnvironmentValues', { members: ['act'] })])],
     [B, record([], [ext('EnvironmentValues', { members: [{ name: 'act', static: false }] }), ext('FocusedValues', { members: [{ name: 'card', static: false }] })])],
     [USE, record()],
   ]);
@@ -1043,6 +1070,8 @@ test('the environment is the one the repository declares, where it declares one 
   assert.deepEqual([env('padding'), env('act'), env('FocusedValues.card')], [files(A), files(B), files(B)]);
   const outside = lookup([[B, record([], [ext('FocusedValues', { members: [{ name: 'card', static: false }] })])], [USE, record()]]);
   assert.deepEqual(outside.resolve('FocusedValues.card', 'swift-environment', USE, ''), files(B));
+  const library = lookup([[A, record([], [ext('EnvironmentValues', { members: ['act'] })])], [B, record([], [ext('EnvironmentValues', { members: [{ name: 'act', static: false }] })])], [USE, record()]]);
+  assert.deepEqual(library.resolve('act', 'swift-environment', USE, ''), files(B));
   assert.equal(outside.resolve('card', 'swift-environment', USE, ''), 'outside');
 });
 

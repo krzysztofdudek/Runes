@@ -379,7 +379,7 @@ function putTogether(records, world, passes) {
         const types = [];
         const values = [];
         let { outside, unfollowed } = flags;
-        let strangers = new Set(flags.strangers);
+        const strangers = new Set(flags.strangers);
         let stopped = false;
         const met = new Set();
         const protocols = [];
@@ -400,12 +400,12 @@ function putTogether(records, world, passes) {
                     steps++;
                     if (ask.on === 'type' && member.kind === 'value' && !member.static)
                         continue;
-                    if (ask.on === 'value' && (member.static || member.kind === 'case'))
+                    if (ask.on === 'value' && member.static)
                         continue;
                     if (!visible(file, declaredIn, member.access, true))
                         continue;
                     if (ask.on === 'type' && member.kind === 'func' && !member.static) {
-                        method ??= { id, values: [], outside, unfollowed, strangers: [...strangers] };
+                        method ??= { id, values: [], outside, unfollowed };
                         if (method.id === id)
                             method.values.push({ file: declaredIn, kind: 'func' });
                         continue;
@@ -453,8 +453,6 @@ function putTogether(records, world, passes) {
         if (method !== undefined && types.length === 0 && values.length === 0) {
             values.push(...method.values);
             ({ outside, unfollowed } = method);
-            strangers = new Set(method.strangers);
-            stopped = false;
         }
         const out = { values: values.sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0)) };
         if (types.length === 1)

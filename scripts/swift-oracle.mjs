@@ -246,9 +246,9 @@ export async function swiftOracle(repoDir, repo, result, findings, print) {
   const built = swiftIndex(repoDir, repo.swift);
   if (built.skipped !== undefined) return built;
   try {
-    const index = await readSwiftIndex(built.dump);
-    if (index.lines.size === 0) return { skipped: `the index of ${SWIFT_IMAGE} holds nothing of ${repo.id}` };
-    const judged = judgeSwift(index, result.references);
+    const judged = judgeSwift(await readSwiftIndex(built.dump), result.references);
+    const checked = judged.right + judged.wrong.length;
+    if (checked === 0) return { skipped: `the index of ${SWIFT_IMAGE} says nothing of any edge of ${repo.id}` };
     const excused = excuseSwift(repo.id, judged.wrong, SWIFT_EXCUSED);
     findings.push(...excused.findings);
     for (const [what, least, got] of [['right edges', repo.swift.right, judged.right], ['pairs of files', repo.swift.pairs, judged.pairs]]) {

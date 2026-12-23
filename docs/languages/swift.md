@@ -126,7 +126,7 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 
 **A member named on a type** is one of the type itself: a `static` or `class` member, a case, a type. A property of a value is none, so `Duration.seconds(60)` does not lead to a `var seconds` an extension adds. A method counts, because `Order.save` without a call is the method itself. A `static` member of the same name comes before it, one of a superclass or a protocol too. That is right for a call, and wrong for the method itself with its value in the brackets, `Order.save(order)`.
 
-**After `\`** it is the other way round: a property or a method of a value counts, and a `static` member or a case does not. `\Order.Type.shared` names a member of the type, so it is read as `Order.shared`, a `'swift-value'`. `\Self.self` is `Self` alone.
+**After `\`** it is the other way round: a property or a method of a value counts, and a `static` member does not. `\Order.Type.shared` names a member of the type, so it is read as `Order.shared`, a `'swift-value'`. `\Self.self` is `Self` alone.
 
 **Where a dotted name ends.** Its first 32 names are uses. In an expression it ends after the first member with a small letter, because what follows is a member of a value: `Order.shared.count` gives `Order` and `Order.shared`. `[Order].Row` in the place of a type gives `Swift.Array.Row` and `Order`. `import os.log` gives the module `os`. `@Environment(\EnvironmentValues.act)`, with the type written out, gives the dotted name and no `'swift-environment'`.
 

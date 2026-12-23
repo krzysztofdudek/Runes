@@ -182,8 +182,8 @@ export function swiftUses(root, lineOf, count = () => { }) {
         if (path.module === undefined && isBound(head.name, head.node, 'value'))
             return;
         // `\Order.Type.shared` names a member of the type itself, `\Self.self` is `Self` alone.
-        const type = form === 'swift-key-path' ? further.findIndex((node) => !CAPITALISED.test(node.text) || node.text === 'Type') : -1;
-        if (further[type]?.text === 'Type') {
+        const type = further.findIndex((node) => node.text === 'Type');
+        if (type !== -1) {
             form = 'swift-value';
             further = [...further.slice(0, type), ...further.slice(type + 1)];
         }

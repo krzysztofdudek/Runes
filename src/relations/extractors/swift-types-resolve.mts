@@ -482,12 +482,12 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     const types: Type[] = [];
     const values: SwiftValue[] = [];
     let { outside, unfollowed } = flags;
-    let strangers = new Set(flags.strangers);
+    const strangers = new Set(flags.strangers);
     let stopped = false;
     const met = new Set<string>();
     const protocols: string[] = [];
     /** The nearest method of a value, named on the type: it is meant only when nothing of the type itself has the name. With what was known when it was met. */
-    let method: { id: string; values: SwiftValue[]; outside: boolean; unfollowed: boolean; strangers: SwiftStranger[] } | undefined;
+    let method: { id: string; values: SwiftValue[]; outside: boolean; unfollowed: boolean } | undefined;
     const visit = (id: string, aliases = true): boolean => {
       steps++;
       const h = holders.get(id);
@@ -499,10 +499,10 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
         for (const { file: declaredIn, member } of h.values.get(name) ?? []) {
           steps++;
           if (ask.on === 'type' && member.kind === 'value' && !member.static) continue;
-          if (ask.on === 'value' && (member.static || member.kind === 'case')) continue;
+          if (ask.on === 'value' && member.static) continue;
           if (!visible(file, declaredIn, member.access, true)) continue;
           if (ask.on === 'type' && member.kind === 'func' && !member.static) {
-            method ??= { id, values: [], outside, unfollowed, strangers: [...strangers] };
+            method ??= { id, values: [], outside, unfollowed };
             if (method.id === id) method.values.push({ file: declaredIn, kind: 'func' });
             continue;
           }
@@ -538,8 +538,6 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     if (method !== undefined && types.length === 0 && values.length === 0) {
       values.push(...method.values);
       ({ outside, unfollowed } = method);
-      strangers = new Set(method.strangers);
-      stopped = false;
     }
     const out: SwiftMemberAnswer = { values: values.sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0)) };
     if (types.length === 1) out.type = types[0]!;
