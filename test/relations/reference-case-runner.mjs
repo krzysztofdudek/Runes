@@ -34,10 +34,15 @@ const TS_CONFIG_BASENAME = /^(?:(?:tsconfig|jsconfig)(?:\.[\w-]+)*\.json|package
 
 const COMPONENT_EXTENSIONS = new Set(['.vue', '.svelte']);
 
-/** What is parsed of a file: the file itself, or each view of a component, under the view's grammar extension. */
+const PAGE_EXTENSIONS = new Set(['.html', '.htm']);
+
+/** What is parsed of a file: the file itself, or each view of a component, under the view's grammar extension. A page is parsed as itself, and its views beside it. */
 function piecesOf(f) {
-  if (!COMPONENT_EXTENSIONS.has(path.extname(f.path))) return [{ path: f.path, code: f.code, language: f.language }];
-  return embeddedViews(f.path, f.code).map((view) => ({ path: view.parsePath, code: view.content, language: view.language }));
+  const extension = path.extname(f.path).toLowerCase();
+  const itself = { path: f.path, code: f.code, language: f.language };
+  const views = () => embeddedViews(f.path, f.code).map((view) => ({ path: view.parsePath, code: view.content, language: view.language }));
+  if (PAGE_EXTENSIONS.has(extension)) return [itself, ...views()];
+  return COMPONENT_EXTENSIONS.has(extension) ? views() : [itself];
 }
 
 /** The owner a file belongs to: the basename of its parent directory. */

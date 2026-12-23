@@ -145,20 +145,23 @@ function withView(file, fn) {
 function uses(file) {
     return withView(file, (view) => usesOf(view, lineReader(file.content)));
 }
-/** The package of a file: its first `package_header`'s qualified identifier, or '' for the root package. */
+/** The package of a file: the qualified identifier of its last `package_header` outside every ERROR node (a damaged file can hold several), or '' for the root package. */
 function packageOf(view) {
     let pkg = '';
-    walkView(view, (node) => {
-        if (node.type !== 'package_header')
-            return undefined;
-        for (const c of node.namedChildren) {
-            if (c !== null && c.type === 'qualified_identifier') {
-                pkg = c.text;
-                return false; // first package_header wins; stop descending it
-            }
+    for (const root of view.roots) {
+        let end = -1;
+        // The runtime searches the tree in one call. In document order, what starts before the end of the last node kept lies inside it.
+        for (const node of root.descendantsOfType(['ERROR', 'package_header'])) {
+            if (node.startIndex < end)
+                continue;
+            end = node.endIndex;
+            if (node.type === 'ERROR')
+                continue;
+            const name = node.namedChildren.find((c) => c !== null && c.type === 'qualified_identifier');
+            if (name)
+                pkg = name.text;
         }
-        return false;
-    });
+    }
     return pkg;
 }
 /** Nodes whose own simple name is bound as a variable: the name is their first `identifier` child. */

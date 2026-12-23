@@ -1550,6 +1550,17 @@ export function makeTsResolveDeps(
   // The package manager that installs the workspace rooted at `root`: the root package.json's `packageManager` (`pnpm@9.11.0`), else the one lockfile kind the root holds. undefined when neither says, when several lockfile kinds are there, or for a manager whose linking Runes does not read (bun). `major` is the pnpm or yarn major version where it is known; for pnpm with only a lockfile, `lockfileVersion` 9 and later is written by pnpm 9 and later (`major: 9` stands for "9 or later", `minor` unknown) and an earlier one by pnpm 8 or earlier (`major: 8`).
   type Manager = { name: 'npm' | 'pnpm' | 'yarn'; major?: number; minor?: number; exact: boolean };
   const managers = new Map<string, Manager | undefined>();
+  // Whether the `.yarnrc.yml` of the workspace rooted at `root` turns `enableTransparentWorkspaces` off.
+  const transparentOffAt = new Map<string, boolean>();
+  const transparentOff = (root: string): boolean => {
+    let off = transparentOffAt.get(root);
+    if (off === undefined) {
+      const yarnrc = root === '' ? '.yarnrc.yml' : `${root}/.yarnrc.yml`;
+      off = isFile(yarnrc) && /^enableTransparentWorkspaces\s*:\s*['"]?false['"]?\s*(?:#.*)?$/m.test(files.read(yarnrc) ?? '');
+      transparentOffAt.set(root, off);
+    }
+    return off;
+  };
   const managerAt = (root: string): Manager | undefined => {
     if (managers.has(root)) return managers.get(root);
     const at = (file: string): string => (root === '' ? file : `${root}/${file}`);
@@ -1616,10 +1627,7 @@ export function makeTsResolveDeps(
       return raw === trimmed || satisfied === true;
     }
     if (manager.name === 'npm') return trimmed === '' || trimmed === '*' || satisfied === true;
-    if (manager.major !== undefined && manager.major >= 2) {
-      const yarnrc = root === '' ? '.yarnrc.yml' : `${root}/.yarnrc.yml`;
-      if (isFile(yarnrc) && /^enableTransparentWorkspaces\s*:\s*['"]?false['"]?\s*(?:#.*)?$/m.test(files.read(yarnrc) ?? '')) return false;
-    }
+    if (manager.major !== undefined && manager.major >= 2 && transparentOff(root)) return false;
     return satisfied === true;
   };
 

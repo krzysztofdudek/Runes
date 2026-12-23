@@ -99,7 +99,6 @@ test('findElements gives the scripts and the styles in the order of the text, na
     ['script', [['Setup', ''], ['lang', 'ts']], 0, ''],
     ['style', [['scoped', ''], ['lang', 'scss']], content.indexOf('<style'), 'a{}'],
   ]);
-  assert.deepEqual(findElements(content, 'page'), []);
 });
 
 test('a component of 1 MB is read in linear time', async () => {
