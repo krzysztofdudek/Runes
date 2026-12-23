@@ -5,7 +5,9 @@
  *
  * ACCESS is the one that holds: what the declaration writes, else what its extension writes, its protocol or, for a case, its `enum` has, else `internal`.
  *
- * DAMAGE. What the file declares at its top after the first error is only possible, with everything inside it: after an error a member of a type can read as a declaration of the file. So is a declaration with an error before its name. Those names go to `unseen` and are not declared. A type or an extension with an error holds every name of its text in its own `unseen`. That text is scanned once for each damaged type around it, so the types inside damaged types share a budget of a few times the file; a type past it is not recorded and its name stays unseen.
+ * DAMAGE. What the file declares at its top after the first error is only possible, with everything inside it: after an error a member of a type can read as a declaration of the file. So is what a type or an extension with an error declares after that error. It is not declared, and its name goes to the `unseen` of the file. A type or an extension with an error holds every name of its text in its own `unseen`. That text is scanned once for each damaged type around it, so the types inside damaged types share a budget of a few times the file, and a type past it is not recorded.
+ *
+ * The parser tells of a brace or a quote too few or too many only where they stop fitting, long after the place. After a `}` too few the next declarations of the file read as parts of the one before, and after a `"""` too few as the text of a string, so in a damaged file each name that follows a declaring keyword anywhere in the text is `unseen`. After a `}` too many the rest of a type reads as declarations of the file, up to a `}` that closes nothing, so where there is one only what stands ahead of the end of the first body is certain.
  */
 import type { Node } from 'web-tree-sitter';
 import type { LineOf } from './lines.mjs';

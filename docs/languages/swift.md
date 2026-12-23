@@ -169,10 +169,10 @@ A generated file is not in the repository, so a name it declares is `outside`.
 
 ### Damaged files
 
-A file with an `ERROR` or a missing token may declare less than it says, or in another place: a brace nobody opened puts the members of a class at the top of the file.
+A file with an `ERROR` or a missing token may declare less than it says, or in another place: a brace nobody opened puts the members of a class at the top of the file, and a brace nobody closed puts the next types of the file into the one before. The parser tells of it only where the braces stop fitting, long after the place.
 
-- What it declares at its top before the first error stands. A declaration with an error before its name is only possible, wherever it is: the error may have given it the name of another.
-- What it declares at its top after it, and each name that follows `struct`, `class`, `enum`, `actor`, `protocol` or `typealias` in the text of an error, is only possible. A search that meets such a name stops, `unfollowed`.
+- What it declares at its top before the first error stands, but not when a `}` at the top closes nothing. Then some body before it was closed too early, and only what stands before the end of the first body is certain.
+- What it declares at its top after the first error is only possible, and so is what a type or an extension with an error declares after it. So is each name that follows a declaring keyword (`struct`, `class`, `enum`, `actor`, `protocol`, `typealias`, `associatedtype`, `macro`, `func`, `let`, `var`) anywhere in the text of the file, a string nobody closed among it. A search that meets such a name stops, `unfollowed`.
 - A type with an error in its body may hold more members than it shows, so the names in its text count as possible members.
 
 ## Known limits
