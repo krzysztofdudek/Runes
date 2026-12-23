@@ -11,7 +11,7 @@ const cases = listCases();
 
 // One line per language: a piece of work changes the line of its language alone.
 const PER_LANGUAGE = {
-  bash: 23,
+  bash: 56,
   c: 8,
   cpp: 32,
   css: 170,
