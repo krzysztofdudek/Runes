@@ -1394,7 +1394,7 @@ function shellUsesOf(file) {
 }
 export const shellExtractor = {
     languages: new Set(['bash', 'zsh']),
-    rev: 2,
+    rev: 3,
     declarations: () => [],
     uses: shellUsesOf,
 };

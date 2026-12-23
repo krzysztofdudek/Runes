@@ -1402,7 +1402,7 @@ function shellUsesOf(file: ParsedFile): DetectedDep[] {
 
 export const shellExtractor: DependencyExtractor = {
   languages: new Set(['bash', 'zsh']),
-  rev: 2,
+  rev: 3,
   declarations: () => [],
   uses: shellUsesOf,
 };
