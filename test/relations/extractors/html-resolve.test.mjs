@@ -3,7 +3,7 @@ import { listedFileView } from '@chrisdudek/runes/relations';
 import { resolvePageAddress } from '../../../dist/relations/extractors/html-resolve.mjs';
 
 const files = listedFileView(['x.png', 'r/x.png', 'r/app/x.png', 'r/app/a b.png', 'r/app/a#b.png', 'r/app/a?b.png', 'r/app/α.png', 'r/app/%zz.png', 'r/app/100%.png', 'r/app/two.png', 'r/app/b/x.png', 'r/app/a\\b.png', 'r/node_modules/p/p.css'], () => '');
-const answer = (specifier, callForm = 'page', fromFile = 'r/app/index.html') => resolvePageAddress({ specifier, fromFile, callForm }, { files });
+const answer = (specifier, callForm = 'page', fromFile = 'r/app/index.html') => resolvePageAddress({ specifier, fromFile, callForm }, { files, nearestPackageJson: () => undefined, asTypeScript: () => undefined });
 
 const file = (path) => ({ file: path });
 const outside = { miss: 'outside' };

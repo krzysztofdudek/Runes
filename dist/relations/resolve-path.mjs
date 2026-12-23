@@ -14,7 +14,7 @@ import { resolveCssUrl } from './extractors/css-url-resolve.mjs';
 import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
-import { resolvePageAddress } from './extractors/html-resolve.mjs';
+import { resolvePageAddress, resolvePageStyleAddress } from './extractors/html-resolve.mjs';
 import { makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
 import { makeSwiftRecordLookup } from './extractors/swift-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded } from './file-view.mjs';
@@ -152,6 +152,10 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     const styleDeps = { files: withoutExcluded(probe, isExcluded), packages: tsDeps, project: makeStyleProject(withoutExcluded(plain, isExcluded), tsDeps, report) };
     const styleAnswer = (specifier, fromFile, language, callForm) => {
         const use = { specifier, fromFile, language, callForm };
+        // A style written in a page counts `/` and `<base href>` as the page does.
+        const ofPage = callForm !== 'computed' && /\.html?$/i.test(fromFile) ? resolvePageStyleAddress(specifier, fromFile, pageDeps) : null;
+        if (ofPage !== null)
+            return ofPage;
         switch (callForm) {
             case 'style-import':
             case 'style-import-css':
@@ -172,7 +176,21 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
                 return { miss: 'unfollowed' };
         }
     };
-    const pageDeps = { files: withoutExcluded(probe, isExcluded) };
+    const pageFiles = withoutExcluded(probe, isExcluded);
+    const pageDeps = {
+        files: pageFiles,
+        nearestPackageJson: (fromFile) => {
+            const found = tsDeps.nearestPackage(fromFile);
+            return found === undefined ? undefined : joinRel(found.dir, 'package.json');
+        },
+        asTypeScript: (specifier, fromFile) => {
+            const file = resolveTsPath(specifier, fromFile, (candidate) => pageFiles.isFile(candidate), tsDeps);
+            if (file !== undefined)
+                return { file };
+            const miss = explainTsMiss(specifier, fromFile, tsDeps);
+            return miss === undefined ? undefined : { miss };
+        },
+    };
     const pageAnswer = (specifier, fromFile, callForm) => callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
     const swiftModules = makeSwiftModules(plain, report);
     const swiftLookups = new WeakMap();

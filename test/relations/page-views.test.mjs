@@ -169,7 +169,8 @@ test('the tree and the finder find the same scripts, styles and bases in every p
         .filter((tag) => ['script', 'style', 'base'].includes(tag.namedChildren[0]?.text.toLowerCase()) && !insideParts(parts, tag.startIndex))
         .map((tag) => [tag.namedChildren[0].text.toLowerCase(), tag.startIndex]);
       // What the finder leaves out on purpose: a script or a base that a browser never runs or counts.
-      const dead = (name, at) => name !== 'style' && /<(template|noscript)\b(?![\s\S]*<\/\1>)/i.test(code.slice(0, at));
+      const open = (names, at) => new RegExp(`<(${names})\\b(?![\\s\\S]*</\\1>)`, 'i').test(code.slice(0, at));
+      const dead = (name, at) => name !== 'style' && (open('template|noscript', at) || (name === 'base' && open('svg|math', at)));
       const found = findElements(code, 'page').map((e) => [e.name, e.startIndex]);
       assert.deepEqual(found, tree.filter(([name, at]) => !dead(name, at)), `${path}: ${code}`);
     }
