@@ -9,6 +9,8 @@ import { makeSwiftTypes } from './swift-types-resolve.mjs';
 const LIBRARY_PARAMETERS = new Set('Element Key Value Keys Values Wrapped Index Indices Iterator AsyncIterator SubSequence Bound Success Failure Body Content Label Output Input RawValue ID Stride Scalar Magnitude Words Root'.split(' '));
 const OUTSIDE = { why: 'outside' };
 const UNFOLLOWED = { why: 'unfollowed' };
+/** `outside`, for a type from outside an import names: what the repository added to it is still to be asked. */
+const IMPORTED = { why: 'outside' };
 const sorted = (files) => [...new Set(files)].sort();
 const ambiguous = (files) => ({ why: 'ambiguous', files: sorted(files) });
 const idOf = (module) => `${module.package}\u0002${module.folder}\u0002${module.name}`;
@@ -224,7 +226,7 @@ export function makeSwiftLookup(records, modules) {
             if (met.hidden || values || (met.outside && hits.length > 0))
                 return UNFOLLOWED;
             if (met.outside)
-                return OUTSIDE;
+                return IMPORTED;
             if (hits.length > 0) {
                 // In an expression the compiler tries each and keeps the one that has what follows.
                 const fit = hits.length > 1 && expression && next !== undefined
@@ -237,7 +239,7 @@ export function makeSwiftLookup(records, modules) {
             }
             // An import of one name says that the name is there, though no file shows it.
             if (met === alone && met.values.length === 0)
-                return met.empty ? UNFOLLOWED : OUTSIDE;
+                return met.empty ? UNFOLLOWED : IMPORTED;
         }
         return undefined;
     }
@@ -289,7 +291,7 @@ export function makeSwiftLookup(records, modules) {
         if (!shadowed)
             return found;
         // Where the repository has a type of the name too, the source does not say which of the two it is.
-        return found === undefined || found === OUTSIDE ? OUTSIDE : UNFOLLOWED;
+        return found === undefined || found === OUTSIDE || found === IMPORTED ? OUTSIDE : UNFOLLOWED;
     }
     /** The further names of a dotted one, each read in the type before it. */
     function follow(types, from, names, { file, expression, use }) {
@@ -345,9 +347,9 @@ export function makeSwiftLookup(records, modules) {
         if (declaration && names.length === 1 && values.length > 0)
             return { files: sorted(values) };
         const found = chosen(types, met, names[1], { file: asked.file, expression });
-        if (found !== undefined)
+        if (found !== undefined && found !== IMPORTED)
             return 'type' in found ? follow(types, found.type, names.slice(1), asked) : found;
-        return met.whole.empty ? UNFOLLOWED : OUTSIDE;
+        return met.whole.empty ? UNFOLLOWED : (added(types, names, asked) ?? OUTSIDE);
     }
     /** `inModule` for the module or modules an import of `name` would name. */
     function inNamed(types, named, names, asked, declaration = false) {
@@ -387,6 +389,8 @@ export function makeSwiftLookup(records, modules) {
         if (names[0] === 'Self')
             return throughSelf(types, names, within, asked);
         const head = first(types, names[0], names[1], within, asked);
+        if (head === IMPORTED)
+            return added(types, names, asked) ?? OUTSIDE;
         if (head !== undefined)
             return 'type' in head ? follow(types, head.type, names.slice(1), asked) : head;
         if (names.length === 1)

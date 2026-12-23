@@ -28,6 +28,8 @@ type Found =
 
 const OUTSIDE: Found = { why: 'outside' };
 const UNFOLLOWED: Found = { why: 'unfollowed' };
+/** `outside`, for a type from outside an import names: what the repository added to it is still to be asked. */
+const IMPORTED: Found = { why: 'outside' };
 
 const sorted = (files: Iterable<string>): string[] => [...new Set(files)].sort();
 const ambiguous = (files: Iterable<string>): Found => ({ why: 'ambiguous', files: sorted(files) });
@@ -265,7 +267,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
       const hits = [...met.hits.values()];
       const values = expression && met.values.length > 0;
       if (met.hidden || values || (met.outside && hits.length > 0)) return UNFOLLOWED;
-      if (met.outside) return OUTSIDE;
+      if (met.outside) return IMPORTED;
       if (hits.length > 0) {
         // In an expression the compiler tries each and keeps the one that has what follows.
         const fit = hits.length > 1 && expression && next !== undefined
@@ -277,7 +279,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
         return fit.length === 1 && (met === alone || !fit[0]!.doubtful) ? { type: fit[0]!.type } : ambiguous(hits.flatMap(({ type }) => type.files));
       }
       // An import of one name says that the name is there, though no file shows it.
-      if (met === alone && met.values.length === 0) return met.empty ? UNFOLLOWED : OUTSIDE;
+      if (met === alone && met.values.length === 0) return met.empty ? UNFOLLOWED : IMPORTED;
     }
     return undefined;
   }
@@ -322,7 +324,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     const found = answer();
     if (!shadowed) return found;
     // Where the repository has a type of the name too, the source does not say which of the two it is.
-    return found === undefined || found === OUTSIDE ? OUTSIDE : UNFOLLOWED;
+    return found === undefined || found === OUTSIDE || found === IMPORTED ? OUTSIDE : UNFOLLOWED;
   }
 
   /** The further names of a dotted one, each read in the type before it. */
@@ -372,8 +374,8 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     const values = [...met.whole.values, ...(met.alone?.values ?? [])];
     if (declaration && names.length === 1 && values.length > 0) return { files: sorted(values) };
     const found = chosen(types, met, names[1], { file: asked.file, expression });
-    if (found !== undefined) return 'type' in found ? follow(types, found.type, names.slice(1), asked) : found;
-    return met.whole.empty ? UNFOLLOWED : OUTSIDE;
+    if (found !== undefined && found !== IMPORTED) return 'type' in found ? follow(types, found.type, names.slice(1), asked) : found;
+    return met.whole.empty ? UNFOLLOWED : (added(types, names, asked) ?? OUTSIDE);
   }
 
   /** `inModule` for the module or modules an import of `name` would name. */
@@ -409,6 +411,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     }
     if (names[0] === 'Self') return throughSelf(types, names, within, asked);
     const head = first(types, names[0]!, names[1], within, asked);
+    if (head === IMPORTED) return added(types, names, asked) ?? OUTSIDE;
     if (head !== undefined) return 'type' in head ? follow(types, head.type, names.slice(1), asked) : head;
     if (names.length === 1) return OUTSIDE;
     const named = modules.moduleNamed(names[0]!, asked.file);

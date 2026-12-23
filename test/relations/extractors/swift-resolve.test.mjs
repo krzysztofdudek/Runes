@@ -559,6 +559,22 @@ test('a dotted name for a supertype or an extended type is never the type before
   assert.deepEqual(type(l, 'Row', D, 'extension Panel.Style'), files(B));
 });
 
+test('what the repository adds to a type from outside is found when the type is imported by its name, or passed on', () => {
+  const l = lookup([
+    [CORE, record([], [], exported('Foundation.Date', 'struct'))],
+    [KIT, record([], [], exported('Foundation'))],
+    [A, record([decl('extension Date+Span')], [ext('Date', { members: ['start'] })], { imports: [scoped('Foundation.Date')] })],
+    [USE, importing('Core', 'Kit')],
+  ]);
+  assert.deepEqual(value(l, 'Date.start', A), files(A));
+  assert.deepEqual(type(l, 'Date.Span', A), files(A));
+  assert.deepEqual(value(l, 'Date.start'), files(A));
+  assert.deepEqual(value(l, 'Core.Date.start'), files(A));
+  assert.deepEqual(value(l, 'Kit.Date.start'), files(A));
+  assert.deepEqual(value(l, 'Date.now', A), 'outside');
+  assert.deepEqual(value(l, 'Date', A), 'outside');
+});
+
 test('what the repository adds to a type from outside along a dotted name', () => {
   const l = lookup([
     [A, record([decl('extension Date+Span')], [ext('Date', { members: ['start'], unseen: ['Lost'] }), ext('Date.Span', { members: ['week'] })])],

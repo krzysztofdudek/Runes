@@ -203,7 +203,7 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 |---|---|
 | any Swift | ship `swift` with the grammars. **A consumer that names its grammars one by one and parses every file that has an extractor fails on the first Swift file until it does** |
 | edges | read what every `.swift` file declares before asking for the uses of one, as for C#, Kotlin and Ruby. A consumer that reads one file alone gets answers about that file alone |
-| the same edges on every machine | pass a `FileView` that lists `Package.swift` and every `.swift` file |
+| the same edges on every machine | pass a `FileView` that lists `Package.swift`, every `.swift` file, and the headers and module maps of C targets. A C target without its headers is a module Runes cannot read, and CodexBar loses 44 of its 5,405 pairs of files that way |
 | the reason for silence in an Xcode project | show `module-unknown` from `onDiagnostic` |
 
 `declarations()` gives one key per file, a record of all it states. The records of 3,526 files of firefox-ios take 2.5 MB, those of 8,967 files of apple-browsers 8 MB.
