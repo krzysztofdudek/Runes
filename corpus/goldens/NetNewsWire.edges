@@ -5440,6 +5440,10 @@ Tests/NetNewsWireTests/TimelineRowHeightPerformanceTests.swift:81	Modules/Articl
 Tests/NetNewsWireTests/TimelineRowHeightPerformanceTests.swift:88	Modules/Articles/Sources/Articles/ArticleStatus.swift
 Tests/NetNewsWireTests/TimelineRowHeightPerformanceTests.swift:89	Modules/Articles/Sources/Articles/Article.swift
 Tests/NetNewsWireTests/TimelineRowHeightPerformanceTests.swift:9	Modules/Articles/Sources/Articles/Article.swift
+buildscripts/build-and-copy-to-intel.sh:8	buildscripts/build-local-test-release-config.sh
+buildscripts/build-and-copy-to-intel.sh:9	buildscripts/copy_to_intel.sh
+buildscripts/clean_swift_whitespace.sh:20	buildscripts/clean_whitespace.rb
+buildscripts/updateSecrets.sh:10	buildscripts/gyb
 iOS/Account/Account+CredentialsView.swift:11	Modules/Account/Sources/Account/Account.swift
 iOS/Account/AccountIconHeader.swift:14	Modules/Account/Sources/Account/Account.swift
 iOS/Account/AccountNotificationInspectorView.swift:12	Modules/Images/Sources/Images/ArticleThumbnailFinder.swift
@@ -5903,3 +5907,5 @@ iOS/ShareExtension/ShareFolderPickerController.swift:20	Modules/Account/Sources/
 iOS/UIKit Extensions/UIViewController+Extras.swift:20	Modules/Account/Sources/Account/AccountError.swift
 iOS/UIKit Extensions/UIViewController+Extras.swift:34	Modules/Account/Sources/Account/AccountError.swift
 iOS/UIKit Extensions/UIViewController+Extras.swift:38	Modules/Account/Sources/Account/AccountError.swift
+scripts/symbolicate_all_crashes.sh:124	scripts/symbolicate_json_crash.sh
+scripts/symbolicate_all_crashes.sh:132	scripts/symbolicate_crash.sh

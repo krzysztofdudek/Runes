@@ -416,6 +416,7 @@ Sources/Vapor/Authentication/Authenticator.swift:101	Sources/Vapor/HTTP/Responde
 Sources/Vapor/Authentication/Authenticator.swift:101	Sources/Vapor/Request/Request.swift
 Sources/Vapor/Authentication/Authenticator.swift:101	Sources/Vapor/Response/Response.swift
 Sources/Vapor/Authentication/Authenticator.swift:106	Sources/Vapor/Request/Request.swift
+Sources/Vapor/Authentication/Authenticator.swift:119	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Authentication/Authenticator.swift:121	Sources/Vapor/Request/Request.swift
 Sources/Vapor/Authentication/Authenticator.swift:126	Sources/Vapor/Request/Request.swift
 Sources/Vapor/Authentication/Authenticator.swift:14	Sources/Vapor/Middleware/Middleware.swift
@@ -490,10 +491,13 @@ Sources/Vapor/Client/Client.swift:34	Sources/Vapor/Client/ClientRequest.swift
 Sources/Vapor/Client/Client.swift:34	Sources/Vapor/Utilities/URI.swift
 Sources/Vapor/Client/Client.swift:35	Sources/Vapor/Client/ClientResponse.swift
 Sources/Vapor/Client/Client.swift:40	Sources/Vapor/Client/ClientResponse.swift
+Sources/Vapor/Client/Client.swift:40	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Client/Client.swift:40	Sources/Vapor/Utilities/URI.swift
 Sources/Vapor/Client/Client.swift:44	Sources/Vapor/Client/ClientResponse.swift
+Sources/Vapor/Client/Client.swift:44	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Client/Client.swift:44	Sources/Vapor/Utilities/URI.swift
 Sources/Vapor/Client/Client.swift:48	Sources/Vapor/Client/ClientResponse.swift
+Sources/Vapor/Client/Client.swift:48	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Client/Client.swift:48	Sources/Vapor/Utilities/URI.swift
 Sources/Vapor/Client/Client.swift:5	Sources/Vapor/Content/ContentConfiguration.swift
 Sources/Vapor/Client/Client.swift:55	Sources/Vapor/Utilities/URI.swift
@@ -521,6 +525,7 @@ Sources/Vapor/Client/ClientRequest.swift:77	Sources/Vapor/HTTP/Headers/HTTPMedia
 Sources/Vapor/Client/ClientRequest.swift:81	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Client/ClientRequest.swift:87	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Client/ClientRequest.swift:89	Sources/Vapor/Error/Abort.swift
+Sources/Vapor/Client/ClientRequest.swift:94	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Client/ClientRequest.swift:94	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Client/ClientResponse.swift:100	Sources/Vapor/Response/ResponseCodable.swift
 Sources/Vapor/Client/ClientResponse.swift:101	Sources/Vapor/Request/Request.swift
@@ -540,6 +545,7 @@ Sources/Vapor/Client/ClientResponse.swift:49	Sources/Vapor/HTTP/Headers/HTTPMedi
 Sources/Vapor/Client/ClientResponse.swift:53	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Client/ClientResponse.swift:59	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Client/ClientResponse.swift:62	Sources/Vapor/Error/Abort.swift
+Sources/Vapor/Client/ClientResponse.swift:67	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Client/ClientResponse.swift:67	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Client/ClientResponse.swift:76	Sources/Vapor/Content/ContentContainer.swift
 Sources/Vapor/Content/ContainerGetPathExecutor.swift:20	Sources/Vapor/Utilities/BasicCodingKey.swift
@@ -927,6 +933,7 @@ Sources/Vapor/Request/Request+Body.swift:81	Sources/Vapor/Request/RequestBodyRea
 Sources/Vapor/Request/Request+Body.swift:82	Sources/Vapor/HTTP/Server/NIORequestBodyReader.swift
 Sources/Vapor/Request/Request.swift:103	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Request/Request.swift:113	Sources/Vapor/Error/Abort.swift
+Sources/Vapor/Request/Request.swift:118	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Request/Request.swift:118	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Request/Request.swift:133	Sources/Vapor/Content/ContentContainer.swift
 Sources/Vapor/Request/Request.swift:158	Sources/Vapor/Request/Request+Body.swift
@@ -1032,6 +1039,7 @@ Sources/Vapor/Response/Response.swift:75	Sources/Vapor/HTTP/Headers/HTTPMediaTyp
 Sources/Vapor/Response/Response.swift:79	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Response/Response.swift:85	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Response/Response.swift:87	Sources/Vapor/Error/Abort.swift
+Sources/Vapor/Response/Response.swift:92	Sources/Vapor/Content/Content.swift
 Sources/Vapor/Response/Response.swift:92	Sources/Vapor/Content/ContentCoders.swift
 Sources/Vapor/Response/ResponseCodable.swift:12	Sources/Vapor/Request/Request.swift
 Sources/Vapor/Response/ResponseCodable.swift:12	Sources/Vapor/Response/Response.swift
