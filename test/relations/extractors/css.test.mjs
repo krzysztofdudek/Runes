@@ -1,6 +1,6 @@
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cheapest, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, counted, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 import { listedFileView } from '@chrisdudek/runes/relations';
 import { cssExtractor } from '../../../dist/relations/extractors/css.mjs';
 import { cssDropped } from '../../../dist/relations/extractors/css-dropped.mjs';
@@ -127,8 +127,8 @@ describe('a long sheet', () => {
   };
   for (const [name, make] of Object.entries(TEXTS)) {
     it(`is read in linear time: ${name}`, async () => {
-      const run = (n) => read(make(n), (file) => cheapest(() => cpu(() => cssExtractor.uses(file).length + Number(cssDropped(file)(file.tree.rootNode)))));
-      await assertLinear(() => run(8000 * SMALL), () => run(8000));
+      const run = (n) => read(make(n), (file) => counted(() => cssExtractor.uses(file).length + Number(cssDropped(file)(file.tree.rootNode))));
+      await assertLinear(() => run(2000 * SMALL), () => run(2000));
     });
     it(`takes no more tree steps than the sheet has characters: ${name}`, async () => {
       const code = make(8000);
