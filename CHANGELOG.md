@@ -11,6 +11,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 ### Fixed
 
 - **A shell comment that starts with `<(` is no longer read as a command in a script with a parse error.** 1.3.1 reported a use for a line such as `# <(cat ./x.sh)`. The `rev` of the extractor is now 3.
+- **A Swift constant written in capitals is no longer answered `unfollowed` in the file that declares it.** 1.3.1 did that for `UInt32(MAX_SIZE)` under `let MAX_SIZE = 4096`, and for a function or a member with a capital first letter. The answer is now the file itself.
 
 ## [1.3.1] - 2026-12-23
 

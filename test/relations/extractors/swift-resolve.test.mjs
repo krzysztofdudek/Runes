@@ -226,7 +226,7 @@ test('step 1: in an extension of a type from outside, what the repository added,
 
 test('step 1: in an expression a member that is no type ends the search, in the place of a type it does not', () => {
   const l = lookup([[A, record([decl('Text')])], [B, record([decl('Kind', 'enum', { members: [{ name: 'Text', kind: 'case' }] })])]]);
-  assert.deepEqual(value(l, 'Text', B, 'Kind'), 'unfollowed');
+  assert.deepEqual(value(l, 'Text', B, 'Kind'), files(B), 'the case is the file\'s own');
   assert.deepEqual(type(l, 'Text', B, 'Kind'), files(A));
   assert.deepEqual(value(l, 'Kind.Text', A), files(B));
 });
@@ -581,7 +581,7 @@ test('step 1: two parts of A & B with one name are ambiguous, and an extended ty
 test('step 1: a value the repository adds to a type from outside hides nothing in the place of a type', () => {
   const l = lookup([[A, record([decl('Row')])], [B, record([], [ext('Color', { members: ['Row'] })])]]);
   assert.deepEqual(type(l, 'Row', B, 'extension Color'), files(A));
-  assert.deepEqual(value(l, 'Row', B, 'extension Color'), 'unfollowed');
+  assert.deepEqual(value(l, 'Row', B, 'extension Color'), files(B));
 });
 
 test('step 5 asks the types around one after the other', () => {
@@ -1176,4 +1176,45 @@ test('a chain of aliases is followed once, in whichever order its names are aske
     });
   };
   for (const turn of [(all) => all, (all) => all.reverse()]) await assertLinear(run(250, turn), run(2000, turn));
+});
+
+const val = (name, more = {}) => decl(name, 'value', more);
+
+test('a name alone that the file itself declares as a value is the file\'s own, at the top and in a type around', () => {
+  const l = lookup([
+    [A, record([decl('MAX')])],
+    [USE, record([val('SIZE'), decl('Make', 'func'), decl('Box', 'struct', { members: ['LIMIT', { name: 'Inner', static: false }] }), decl('Kind', 'enum', { members: [{ name: 'MAX', kind: 'case' }] })])],
+  ]);
+  for (const [name, within] of [['SIZE', ''], ['Make', ''], ['SIZE', 'Box'], ['LIMIT', 'Box'], ['Inner', 'Box'], ['MAX', 'Kind']]) assert.deepEqual(value(l, name, USE, within), files(USE), `${name} in ${within}`);
+  assert.deepEqual(type(l, 'MAX', USE, 'Kind'), files(A), 'in the place of a type a case hides nothing');
+  assert.deepEqual(value(l, 'SIZE.bitWidth'), 'unfollowed', 'a member of a value');
+});
+
+test('a value of another file, alone or beside one of the file, stays unfollowed', () => {
+  const l = lookup([
+    [A, record([val('THERE'), decl('Both', 'func'), decl('Box', 'struct')], [ext('Box', { members: ['FAR', 'HALF'] })])],
+    [USE, record([decl('Both', 'func')], [ext('Box', { members: ['HALF'] })])],
+  ]);
+  assert.deepEqual(value(l, 'THERE'), 'unfollowed');
+  assert.deepEqual(value(l, 'Both'), 'unfollowed');
+  assert.deepEqual(value(l, 'FAR', USE, 'extension Box'), 'unfollowed');
+  assert.deepEqual(value(l, 'HALF', USE, 'extension Box'), 'unfollowed');
+});
+
+test('in a file of no target its own value is its own, beside another file\'s too', () => {
+  const l = lookup([[NO_A, record([val('SIZE'), val('THERE')])], [NO_USE, record([val('SIZE')])]]);
+  assert.deepEqual(value(l, 'SIZE', NO_USE), files(NO_USE));
+  assert.deepEqual(value(l, 'THERE', NO_USE), 'unfollowed');
+});
+
+test('a value of the file does not answer past a supertype that cannot be told or may hide the name', () => {
+  const l = lookup([[USE, record([val('Element'), val('SIZE'), decl('Row', 'struct', { supers: ['Sequence'] }), decl('Lost', 'class', { supers: ['Core.Gone'] })])]]);
+  assert.deepEqual(value(l, 'Element', USE, 'Row'), 'unfollowed');
+  assert.deepEqual(value(l, 'SIZE', USE, 'Row'), files(USE));
+});
+
+test('a value of the file does not answer where what Self must be cannot be told', () => {
+  const l = lookup([[USE, record([decl('P', 'protocol')], [ext('P', { members: ['SIZE'] }), ext('P', { selfTypes: ['Q.Gone'], members: ['SIZE'] })])]]);
+  assert.deepEqual(value(l, 'SIZE', USE, 'extension P'), files(USE));
+  assert.deepEqual(value(l, 'SIZE', USE, 'extension P where Q.Gone'), 'unfollowed');
 });

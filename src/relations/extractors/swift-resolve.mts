@@ -337,13 +337,13 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
   };
 
   /** What the answers of the levels of one step say together: a type, the end of the search, or nothing. */
-  const merged = (answers: readonly SwiftMemberAnswer[], expression: boolean): Found | undefined => {
+  const merged = (answers: readonly SwiftMemberAnswer[], expression: boolean, own?: (declaredIn: readonly string[]) => Found): Found | undefined => {
     const found = one(answers.flatMap((a) => (a.type === undefined ? [] : [a.type])));
     if (found !== undefined) return found;
     const several = answers.flatMap((a) => a.ambiguous ?? []);
     if (several.length > 0) return ambiguous(several);
     // A function, a variable or a member of a capitalised name gives no edge, and hides what is further out.
-    if (expression && answers.some((a) => a.values.length > 0)) return UNFOLLOWED;
+    if (expression && answers.some((a) => a.values.length > 0)) return own === undefined || answers.some((a) => a.unfollowed) ? UNFOLLOWED : own(answers.flatMap((a) => a.values.map((v) => v.file)));
     return answers.some((a) => a.unfollowed) ? UNFOLLOWED : undefined;
   };
 
@@ -441,6 +441,11 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
   function first(types: SwiftTypes, name: string, next: string | undefined, within: string, { file, expression, keyPath }: Asked): Found | undefined {
     const own = moduleOf(file);
     const levels = types.around(file, within);
+    /** A name alone that values of the file itself answer is the file's own, as a type of it is. What follows such a name is a member of a value, which nobody here can tell. */
+    const ownValue = (declaredIn: readonly string[]): Found => {
+      const itself = own === undefined ? declaredIn.includes(file) : declaredIn.every((f) => f === file);
+      return next === undefined && itself ? { files: [file] } : UNFOLLOWED;
+    };
     /** A supertype from outside may declare it. */
     let shadowed = false;
     const answer = (): Found | undefined => {
@@ -448,11 +453,12 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
         if (level.params.has(name)) return OUTSIDE;
         if (level.unfollowed) return UNFOLLOWED;
         const answers = answersAt(types, level, name, file, { protocols: expression, values: expression }, false);
-        const found = merged(answers, expression);
+        const found = merged(answers, expression, ownValue);
         const parameter = HIDDEN_NAMES.has(name);
         const extended = parameter && level.library !== undefined && hides({ written: level.library, file }, name, false);
         // The library's own type of the name may come before the one of a type `Self` must be.
-        if (found !== undefined) return extended && level.self !== undefined ? UNFOLLOWED : found;
+        // A value of the file does not settle it where what `Self` must be may hold a type of the name.
+        if (found !== undefined) return (extended && level.self !== undefined) || ('files' in found && level.self?.unfollowed) ? UNFOLLOWED : found;
         if (level.self?.unfollowed) return UNFOLLOWED;
         if (extended) return OUTSIDE;
         if (parameter) shadowed ||= [level.self ?? {}, ...answers].some((of) => hiddenBy(of, name, file));
@@ -460,7 +466,8 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
 
       const top = types.top(own, name, file);
       if (top !== undefined) return own !== undefined || top.files.includes(file) ? { type: top } : UNFOLLOWED;
-      if (expression && types.values(own, name, file).length > 0) return UNFOLLOWED;
+      const values = expression ? types.values(own, name, file) : [];
+      if (values.length > 0) return ownValue(values);
       if (unread(types, own, name, file)) return UNFOLLOWED;
 
       const met = meet(types, importsOf(file), name, file);

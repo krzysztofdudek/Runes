@@ -26,7 +26,7 @@ const PER_LANGUAGE = {
   ruby: 38,
   rust: 207,
   scss: 146,
-  swift: 125,
+  swift: 127,
   typescript: 195,
   zsh: 4,
 };
