@@ -33,7 +33,10 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **Damaged YAML files have other trees.** The reader goes on after a bad line, so a file that lost its lines from there on now has them, and a check may report something in a part it never saw. After a bad line a pair can stand under a wrong key, or have none ([docs/languages/yaml.md](docs/languages/yaml.md)), so a check that asks what stands where asks for an error first. A file that had no error keeps its tree.
 - **Give a parse a time budget.** Pass `progressCallback`; [docs/api.md](docs/api.md), "Stopping a parse", says how. A damaged YAML line can take seconds of processor time, where 1.2.0 stopped at the error at once: about 1 to 3 at 256 KB with many colons, and 5 to 7 at 32 KB of nothing but quotes or aliases. In Swift, tens of thousands of `(` or `#` in a row can take more than 20 s. Each view of a page from `embeddedViews` is as long as the page: 10 scripts in 1 MB took 1 s to parse and read, 200 took 39 s, so limit the length of all views together before you parse pages you do not know.
 - **New edges from pages.** A graph that passed may show new refusals: a `.html` or `.htm` file now depends on the scripts, stylesheets, images and other files it loads. Declare those relations, or change the page.
-<!-- Swift relations, shell relations: what somebody must do goes here. -->
+- **New edges from shell scripts.** A graph that passed may show new refusals: a script now depends on the scripts it loads and on the scripts and programs of the project that it runs. Declare those relations, or change the script.
+- **Expect many more uses without a file.** A tool that lists the uses it could not follow sees that list grow a lot, because most runs of a program in a script answer `unfollowed`: `./configure`, a program the script has just built, a file in a temporary folder.
+- **Pass a `FileView` when you read scripts.** To find a path Runes looks at the names of all files of the project. Without a view it reads every folder from the disk, build output included.
+<!-- Swift relations: what somebody must do goes here. -->
 
 ### Added
 
@@ -56,7 +59,9 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - `embeddedViews` cuts a page into its scripts, styles and `style` attributes, so their `import`, `@import` and `url()` give edges. An import follows the import map of the page, or Vite's rules in a Vite project. To get these edges, parse each view besides the page and add all the uses up under the path of the page.
 - TypeScript: `templateUrl`, `styleUrl` and `styleUrls` of an Angular or Stencil `@Component` give edges.
 <!-- Swift relations: the entries go here. -->
-<!-- Shell relations: the entries go here. -->
+- Shell scripts give edges: `source` and `.`, `load` of bats, ShellCheck's `source=`, `install=` of a `PKGBUILD`, and the scripts and programs of the project that a script runs. [docs/languages/shell.md](docs/languages/shell.md) has the rules and the known limits.
+- A path in a script with an unknown start, `"$ROOT/lib/x.sh"`, gives an edge when exactly one file of the project ends in it. When several do, the use answers `ambiguous` and names them.
+- A bare name in a script, `. common.sh`, takes the file beside the script or at the root of the project, also when files of that name stand elsewhere. When both places hold one, the use answers `ambiguous`.
 
 ### Changed
 
