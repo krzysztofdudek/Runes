@@ -195,7 +195,9 @@ test('work of other kinds comes back whole from its artifact, one job for each c
   assert.match(r.out, /== echo one: green[^]*first said[^]*== echo 'two': RED, failure[^]*second said/);
   const inputs = c.started()[0];
   assert.ok(inputs.includes('checks=false'));
-  assert.deepEqual(JSON.parse(inputs.find((a) => a.startsWith('work=')).slice(5)), [{ name: 'command 1', run: 'echo one', slot: 1 }, { name: 'command 2', run: "echo 'two'", slot: 2 }]);
+  const work = JSON.parse(inputs.find((a) => a.startsWith('work=')).slice(5));
+  assert.deepEqual(work.map(({ slot, ...w }) => w), [{ name: 'command 1', run: 'echo one' }, { name: 'command 2', run: "echo 'two'" }]);
+  assert.deepEqual(work.map((w) => w.slot).sort(), [1, 2]);
   assert.equal(c.command('run').status, 2, 'a run needs a command');
   assert.equal(c.command('nonsense').status, 2);
 

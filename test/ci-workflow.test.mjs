@@ -17,21 +17,24 @@ function job(name) {
   const start = lines.indexOf(`  ${name}:`);
   assert.ok(start >= 0, `the workflow has no job ${name}`);
   const end = lines.findIndex((line, i) => i > start && /^ {2}[\w-]+:$/.test(line));
-  return lines.slice(start, end < 0 ? undefined : end).join('\n');
+  return lines.slice(start, end < 0 ? undefined : end).join('\n').replace(/^ {6}- \*([\w-]+)$/gm, (_, step) => `      - ${SHARED.get(step).trim()}`).replace(/^ {6}- &[\w-]+\n {8}/gm, '      - ');
 }
 
 const PLATFORMS = [
-  ['test', 'ubuntu-latest'],
+  ['test', 'ubuntu-latest', 22],
+  ['test-coverage', 'ubuntu-latest', 24],
   ['test-windows', 'windows-latest'],
   ['test-macos', 'macos-latest'],
 ];
+// A step written once and named again by the other jobs that need it.
+const SHARED = new Map([...workflow.matchAll(/^ {6}- &([\w-]+)\n((?: {8}.*\n)+)/gm)].map((m) => [m[1], m[2]]));
 
-for (const [name, runner] of PLATFORMS) {
-  test(`the ${name} job runs the suite on ${runner}, on Node 22 and 24, without stopping the others at the first failure`, () => {
+for (const [name, runner, node] of PLATFORMS) {
+  test(`the ${name} job runs the suite on ${runner}, on Node ${node ?? '22 and 24'}, without stopping the others at the first failure`, () => {
     const text = job(name);
     assert.match(text, new RegExp(`^ {4}runs-on: ${runner}$`, 'm'));
     assert.match(text, /^ {6}fail-fast: false$/m);
-    assert.match(text, /^ {8}node: \[22, 24\]$/m);
+    assert.match(text, node === undefined ? /^ {8}node: \[22, 24\]$/m : new RegExp(`^ {10}node-version: ${node}$`, 'm'));
   });
 }
 
@@ -153,12 +156,14 @@ test('a part of the suite holds the same files whatever times are recorded, and 
   }
 });
 
-test('the Linux job runs the suite in two parts on each Node, under coverage on Node 24, and the coverage job holds both parts to the thresholds', () => {
-  const text = job('test');
-  assert.match(text, /^ {8}shard: \[1, 2\]$/m);
-  assert.match(text, /^ {8}if: matrix\.node != 24\n {8}run: npm test -- --test-shard=\$\{\{ matrix\.shard \}\}\/2$/m);
-  assert.match(text, /^ {8}if: matrix\.node == 24\n {8}run: npm run coverage:part -- \$\{\{ matrix\.shard \}\}\/2 "\$RUNNER_TEMP\/coverage"$/m);
-  assert.match(text, /^ {8}run: npm run check:dist$/m);
+test('on Linux the suite runs in two parts on each Node, under coverage on Node 24, and the coverage job holds both parts to the thresholds', () => {
+  for (const [name, run] of [['test', 'npm test -- --test-shard=${{ matrix.shard }}/2'], ['test-coverage', 'npm run coverage:part -- ${{ matrix.shard }}/2 "$RUNNER_TEMP/coverage"']]) {
+    const text = job(name);
+    assert.match(text, /^ {8}shard: \[1, 2\]$/m);
+    assert.ok(text.includes(`\n        run: ${run}\n`), name);
+    assert.match(text, /^ {8}run: npm run check:dist$/m);
+  }
+  assert.match(job('coverage'), /^ {4}needs: test-coverage$/m);
   assert.match(job('coverage'), /^ {8}run: node scripts\/coverage\.mjs whole "\$RUNNER_TEMP\/coverage\/coverage-1" "\$RUNNER_TEMP\/coverage\/coverage-2"$/m);
 });
 
@@ -213,7 +218,7 @@ const LINUX = jobs.filter((name) => !/^ {4}if: inputs\.all_systems$/m.test(job(n
 
 test('only a push of a branch asks whether its commit is green already, and a tag runs everything', () => {
   assert.match(job('known'), /^ {4}if: github\.event_name == 'push' && github\.ref_type == 'branch'$/m);
-  for (const name of ['test', 'law', 'corpus']) {
+  for (const name of ['test', 'test-coverage', 'law', 'corpus']) {
     assert.match(job(name), /^ {4}needs: known$/m);
     // With no answer (a tag, a pull request, a run by hand, a question that failed) the job runs.
     assert.match(job(name), /^ {4}if: \$\{\{ !cancelled\(\) && needs\.known\.outputs\.green != 'yes' && /m, name);
@@ -223,8 +228,8 @@ test('only a push of a branch asks whether its commit is green already, and a ta
 test('the jobs a commit counts as checked by are those the workflow and npm run github name alike', () => {
   const asked = /^ {10}JOBS: (.*)\$\{\{ .* && ' \| (.*)' \|\| '' \}\}$/m.exec(job('known'));
   assert.deepEqual([...asked[1].split(' | '), asked[2]].sort(), [...CHECKS].sort());
-  const [nodes, shards] = ['node', 'shard'].map((name) => JSON.parse(new RegExp(`^ {8}${name}: (.*)$`, 'm').exec(job('test'))[1]));
-  const named = [...nodes.flatMap((node) => shards.map((shard) => `test (${node}, ${shard})`)), 'coverage', 'law', /^ {4}name: (.*)$/m.exec(job('corpus'))[1].replace("${{ inputs.tier || 'routine' }}", 'routine')];
+  const names = (name) => /^ {4}name: (.*)$/m.exec(job(name))[1];
+  const named = [...['test', 'test-coverage'].flatMap((name) => JSON.parse(/^ {8}shard: (.*)$/m.exec(job(name))[1]).map((shard) => names(name).replace('${{ matrix.shard }}', shard))), 'coverage', 'law', names('corpus').replace("${{ inputs.tier || 'routine' }}", 'routine')];
   assert.deepEqual(named.sort(), [...CHECKS].sort());
 });
 
@@ -234,7 +239,7 @@ test('at most eight jobs of ordinary runs are at work at once: each job on Linux
     const [, group, queue] = /^ {4}concurrency:\n {6}group: (.*)\n {6}queue: (.*)$/m.exec(job(name)) ?? assert.fail(`the ${name} job stands in no queue`);
     assert.equal(queue, 'max', name);
     const plain = group.replace("${{ (github.ref_type == 'tag' || inputs.all_systems) && github.run_id || 'all' }}", 'all');
-    for (const node of [22, 24]) for (const slot of [1, 2]) queues.add(plain.replace('${{ matrix.node }}', node).replace(/\$\{\{ matrix\.(?:shard|slot) \}\}/, slot));
+    for (const slot of [1, 2]) queues.add(plain.replace(/\$\{\{ matrix\.(?:shard|slot) \}\}/, slot));
   }
   assert.ok([...queues].every((q) => /^runes-all-[\w-]+$/.test(q)), [...queues].join(', '));
   assert.equal(queues.size, 8, [...queues].join(', '));

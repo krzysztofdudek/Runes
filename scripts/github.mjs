@@ -166,8 +166,8 @@ async function follow(repo, id, logs, work) {
   return green;
 }
 
-/** The commands as jobs, in the queues for work in turn. */
-export const asWork = (commands) => commands.map(({ name, run }, i) => ({ name, run, slot: (i % PLACES) + 1 }));
+/** The commands as jobs, in the queues for work in turn. Runs begin at different queues, so single commands do not all wait in the first. */
+export const asWork = (commands, from = 0) => commands.map(({ name, run }, i) => ({ name, run, slot: ((i + from) % PLACES) + 1 }));
 
 const quoted = (arg) => (/^[\w./:=@^,+-]+$/.test(arg) ? arg : `'${arg.replaceAll("'", "'\\''")}'`);
 
@@ -224,7 +224,7 @@ async function main(argv) {
 
   let id = checks && work.length === 0 ? await checkedAlready(repo, commit) : undefined;
   if (id !== undefined) console.log('This commit has a run with the same jobs, so no other is started.');
-  else id = await start(repo, branch, commit, { label: work.length > 0 && !checks ? `${kind} ${work[0].run.slice(0, 60)}`.replace(/[^\w./: -]/g, '') : kind, checks: String(checks), work: work.length === 0 ? '' : JSON.stringify(asWork(work)) });
+  else id = await start(repo, branch, commit, { label: work.length > 0 && !checks ? `${kind} ${work[0].run.slice(0, 60)}`.replace(/[^\w./: -]/g, '') : kind, checks: String(checks), work: work.length === 0 ? '' : JSON.stringify(asWork(work, Date.now() % PLACES)) });
   console.log(`run https://github.com/${repo}/actions/runs/${id}`);
   if (!wait) return 0;
   const logs = mkdtempSync(path.join(tmpdir(), 'runes-check-'));
