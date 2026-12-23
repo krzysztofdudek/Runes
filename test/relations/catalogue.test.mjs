@@ -11,6 +11,7 @@ const cases = listCases();
 
 // One line per language: a piece of work changes the line of its language alone.
 const PER_LANGUAGE = {
+  bash: 23,
   c: 8,
   cpp: 32,
   css: 170,
@@ -26,6 +27,7 @@ const PER_LANGUAGE = {
   rust: 207,
   scss: 137,
   typescript: 193,
+  zsh: 2,
 };
 
 test('the catalogue holds these cases of each language', () => {
