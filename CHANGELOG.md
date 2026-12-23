@@ -45,7 +45,6 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - TypeScript and JavaScript: a use from `new URL(…, import.meta.url)` carries the call form `new-url`. A consumer that passes `callForm` on keeps it.
 - `.css`, `.scss`, `.html`, `.htm`, `.swift` and shell scripts parse, with grammars the package carries: `bash` and `zsh` share one, and the Swift one is 4.9 MB. `.sass`, `.less`, `.pcss`, `.xhtml`, `.shtml`, `.swiftinterface` and `.gyb` still have no language.
 - With the HTML grammar `parser.parse(text, oldTree)` throws and leaves the parser unusable, so parse a page from the start.
-- Runes reads no edges from Swift yet.
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
 - A language whose row in a parser host's table has no endings is read with that row's grammar, and `grammarDigestForLanguage` answers for it. 1.2.0 went by the ending of the path and gave no digest.
@@ -56,7 +55,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - In a Vite project an address of a page that starts with `/` is found in the public folder or the root of the project, and a module script may leave out the ending of its file. Without Vite such an address answers `unfollowed`, because only the server knows where the site starts.
 - `embeddedViews` cuts a page into its scripts, styles and `style` attributes, so their `import`, `@import` and `url()` give edges. An import follows the import map of the page, or Vite's rules in a Vite project. To get these edges, parse each view besides the page and add all the uses up under the path of the page.
 - TypeScript: `templateUrl`, `styleUrl` and `styleUrls` of an Angular or Stencil `@Component` give edges.
-<!-- Swift relations: the entries go here; drop the line above about Swift. -->
+<!-- Swift relations: the entries go here. -->
 <!-- Shell relations: the entries go here. -->
 
 ### Changed
