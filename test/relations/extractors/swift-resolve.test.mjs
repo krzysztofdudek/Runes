@@ -1214,7 +1214,7 @@ test('a value of the file does not answer past a supertype that cannot be told o
 });
 
 test('a value of the file does not answer where what Self must be cannot be told', () => {
-  const l = lookup([[USE, record([decl('P', 'protocol')], [ext('P', { members: ['SIZE'] }), ext('P', { selfTypes: ['Q.Gone'], members: ['SIZE'] })])]]);
+  const l = lookup([[USE, record([decl('P', 'protocol'), decl('Q', 'protocol')], [ext('P', { members: ['SIZE'] }), ext('P', { selfTypes: ['Q.Gone'], members: ['SIZE'] })])]]);
   assert.deepEqual(value(l, 'SIZE', USE, 'extension P'), files(USE));
   assert.deepEqual(value(l, 'SIZE', USE, 'extension P where Q.Gone'), 'unfollowed');
 });
