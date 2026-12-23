@@ -13,7 +13,7 @@ const LAW = '.lawcheck/law.yaml';
 const USE = 'forbidden-use';
 
 // Files the design names and nobody has built yet. A copy gets an empty one, so that a mistake can point at it.
-const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'style-package', 'style-project', 'html', 'html-address', 'html-templates', 'html-resolve', 'html-module-resolve', 'swift', 'swift-syntax', 'swift-declares', 'swift-scope', 'swift-uses', 'swift-imports', 'swift-macros', 'swift-environment', 'swift-facts', 'swift-manifest', 'swift-modules-resolve', 'swift-types-resolve', 'swift-resolve'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
+const DESIGNED = ['css', 'css-text', 'css-urls', 'css-resolve', 'css-url-resolve', 'scss', 'scss-loads', 'scss-resolve', 'style-package', 'style-project', 'css-less-shared', 'less', 'less-text', 'less-loads', 'less-urls', 'less-from', 'less-resolve', 'less-file-resolve', 'html', 'html-address', 'html-templates', 'html-resolve', 'html-module-resolve', 'swift', 'swift-syntax', 'swift-declares', 'swift-scope', 'swift-uses', 'swift-imports', 'swift-macros', 'swift-environment', 'swift-facts', 'swift-manifest', 'swift-modules-resolve', 'swift-types-resolve', 'swift-resolve'].map((name) => `${X}${name}.mts`).concat(`${R}embedded-views.mts`);
 
 const load = (path) => `import '${path}';`;
 const mistake = (file, code, caught) => ({ file, code, caught });
@@ -56,6 +56,12 @@ const LISTS = [
   mistake(`${X}css-tool-module.mts`, load('../symbol-table.mjs'), USE), correct(`${X}css-tool-module.mts`, load('./typescript-resolve.mjs')),
   mistake(`${X}style-package.mts`, load('./style-project.mjs'), USE), correct(`${X}style-package.mts`, load('./typescript-resolve.mjs')),
   mistake(`${X}style-project.mts`, load('../symbol-table.mjs'), USE), correct(`${X}style-project.mts`, load('./bundler-alias.mjs')),
+  mistake(`${X}less-loads.mts`, load('./less-resolve.mjs'), USE), correct(`${X}less-loads.mts`, `${load('./less-text.mjs')}\n${load('./css-less-shared.mjs')}`),
+  mistake(`${X}less-resolve.mts`, load('./less-loads.mjs'), USE), correct(`${X}less-resolve.mts`, `${load('./css-less-shared.mjs')}\n${load('../file-view.mjs')}`),
+  mistake(`${X}less-file-resolve.mts`, load('./bundler-alias.mjs'), USE), correct(`${X}less-file-resolve.mts`, load('./less-resolve.mjs')),
+  mistake(`${X}css-less-shared.mts`, load('./css-text.mjs'), USE), correct(`${X}css-less-shared.mts`, load('./types.mjs')),
+  mistake(`${R}resolve-path.mts`, load('./extractors/less-loads.mjs'), USE), correct(`${R}resolve-path.mts`, load('./extractors/less-resolve.mjs')),
+  mistake(`${X}registry.mts`, load('./less-resolve.mjs'), USE), correct(`${X}registry.mts`, load('./less.mjs')),
   mistake(`${X}swift-uses.mts`, load('./swift-resolve.mjs'), USE), correct(`${X}swift-uses.mts`, load('./swift-syntax.mjs')),
   mistake(`${X}swift-declares.mts`, load('./swift-manifest.mjs'), USE), correct(`${X}swift-declares.mts`, load('./swift-facts.mjs')),
   mistake(`${X}swift-resolve.mts`, load('./swift-declares.mjs'), USE), correct(`${X}swift-resolve.mts`, load('./swift-types-resolve.mjs')),
@@ -135,6 +141,7 @@ const RULES = [
 
   mistake(`${X}rust-resolve.mts`, "import type { Node } from 'web-tree-sitter';", 'no-tree'),
   mistake(`${X}scss-resolve.mts`, "import type { Tree } from 'web-tree-sitter';", 'no-tree'),
+  mistake(`${X}less-resolve.mts`, "import type { Tree } from 'web-tree-sitter';", 'no-tree'), correct(`${X}less-text.mts`, "import type { Node } from 'web-tree-sitter';"),
   correct(`${X}rust.mts`, "import type { Tree } from 'web-tree-sitter';"),
   correct(`${X}scss-resolve.mts`, load('./style-package.mjs')),
 
@@ -143,6 +150,10 @@ const RULES = [
   mistake(`${X}php.mts`, load('./ruby.mjs'), 'languages-apart'),
   mistake(`${X}css.mts`, load('./scss-loads.mjs'), 'languages-apart'),
   mistake(`${X}css-resolve.mts`, load('./scss-resolve.mjs'), 'languages-apart'),
+  mistake(`${X}less-urls.mts`, load('./css-text.mjs'), 'languages-apart'), correct(`${X}less-urls.mts`, load('./less-text.mjs')),
+  mistake(`${X}less-resolve.mts`, load('./css-resolve.mjs'), 'languages-apart'), mistake(`${X}less-resolve.mts`, load('./style-project.mjs'), 'languages-apart'),
+  mistake(`${X}less-resolve.mts`, load('./style-package.mjs'), 'languages-apart'), mistake(`${X}less-file-resolve.mts`, load('./typescript-resolve.mjs'), 'languages-apart'),
+  mistake(`${X}css-url-resolve.mts`, load('./less-file-resolve.mjs'), 'languages-apart'), mistake(`${X}scss-loads.mts`, load('./less-text.mjs'), 'languages-apart'),
   mistake(`${X}style-project.mts`, load('./csharp-project.mjs'), 'languages-apart'),
   mistake(`${X}style-package.mts`, load('./go-resolve.mjs'), 'languages-apart'),
   mistake(`${X}html-resolve.mts`, load('./typescript-resolve.mjs'), 'languages-apart'),
