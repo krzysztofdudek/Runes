@@ -108,6 +108,7 @@ describe('shells and interpreters', () => {
     ['bash -c ./x.sh\nbash -ec "./x.sh"\nbash -s ./x.sh\nbash --version\nbash\nsh < x.sh\nbash <(curl x/y.sh)', []],
     ['bash "$0"\nbash "$1"', ['1 script-file a.sh', '2 computed "$1"']],
     ['python x.py -a\npython3 -u -W ignore -X dev y.py\nnode z.mjs\nnode -r ./s.js --max-old-space-size=1 w.cjs', ['1 script-process x.py', '2 script-process y.py', '3 script-process z.mjs', '4 script-process w.cjs']],
+    ['node a.ts\nnode b.mts\nnode --no-warnings c.cts\nnode d.tsx', ['1 script-process a.ts', '2 script-process b.mts', '3 script-process c.cts']],
     ['python -m a.b x.py\npython -c "p" x.py\nnode -e "p" x.js\nnode -p 1 x.js\npython configure\npython "$f"\nruby x.rb\nperl x.pl\nphp x.php\nawk -f x.awk\nmake -C x\ndocker build -f a/Dockerfile .', []],
     ['python "$(brew --prefix)/x.py"', ['1 computed "$(brew --prefix)/x.py"']],
     ['python -V x.py\npython -uh x.py\npython "-?" x.py\npython --version x.py\npython --help x.py\nnode -v x.js\nnode -h x.js\nnode --version x.js\nnode --help x.js', []],

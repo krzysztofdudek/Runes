@@ -233,7 +233,7 @@ interface Interpreter {
 
 const PYTHON: Interpreter = { endings: /\.py$/i, code: /^(?:-[bBdEiIOPqsSuvx]*[cmhV?]|--help|--version)/, values: new Set(['-W', '-X', '--check-hash-based-pycs']) };
 const NODE: Interpreter = {
-  endings: /\.(?:js|mjs|cjs|jsx)$/i,
+  endings: /\.(?:js|mjs|cjs|jsx|ts|mts|cts)$/i,
   code: /^(?:-e|-p|-pe|-h|-v|--eval|--print|--run|--help|--version)(?:=|$)/,
   values: new Set(['-r', '--require', '--import', '--loader', '--experimental-loader', '-C', '--conditions', '--env-file', '--env-file-if-exists', '--disable-warning', '--dns-result-order', '--icu-data-dir', '--redirect-warnings', '--unhandled-rejections', '--test-concurrency', '--test-global-setup', '--title', '--input-type', '--test-reporter', '--test-reporter-destination', '--test-name-pattern', '--watch-path', '--inspect-port']),
 };

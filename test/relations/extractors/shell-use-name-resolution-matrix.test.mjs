@@ -23,6 +23,7 @@ describe('Shell name resolution: what is a use, and the tools', () => {
   it('bash-run-program-variable-silence', () => runCase('bash-run-program-variable-silence'));
   it('bash-run-relative-build-output-silence', () => runCase('bash-run-relative-build-output-silence'));
   it('bash-run-system-program-silence', () => runCase('bash-run-system-program-silence'));
+  it('bash-run-typescript-edge', () => runCase('bash-run-typescript-edge'));
   it('bash-shellcheck-dev-null-keeps-the-path-edge', () => runCase('bash-shellcheck-dev-null-keeps-the-path-edge'));
   it('bash-shellcheck-directive-applies-to-next-command-only-silence', () => runCase('bash-shellcheck-directive-applies-to-next-command-only-silence'));
   it('bash-shellcheck-source-dev-null-silence', () => runCase('bash-shellcheck-source-dev-null-silence'));

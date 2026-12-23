@@ -91,7 +91,7 @@ The line of a use is the line its path starts on. The kind is `'import'`.
 | `./x`, `a/x`, `"$D/x"` as a command | a program or a script of the project, in any language |
 | `bash x`, also with `sh`, `dash`, `ash`, `ksh`, `mksh`, `zsh` | the first argument that is no option |
 | `python x.py`, also with `python2`, `python3` and `python3.12` | the first argument that is no option, when it ends in `.py` |
-| `node x.mjs` | the first argument that is no option, when it ends in `.js`, `.mjs`, `.cjs` or `.jsx` |
+| `node x.mjs` | the first argument that is no option, when it ends in `.js`, `.mjs`, `.cjs`, `.jsx`, `.ts`, `.mts` or `.cts` |
 | `install=x` in a `PKGBUILD` | the script of the package, beside the `PKGBUILD` |
 
 Words that run another command do not hide it: `builtin`, `command`, `exec`, `sudo`, `env`, `time`, `timeout`, `nohup`, `nice`, `xargs`, and `run` in bats. Neither does the folder of a system program, `/usr/bin/env bash x`.
