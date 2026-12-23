@@ -1339,8 +1339,8 @@ export function walkShellScript(root: Node, script: ShellScript, onCommand: (com
   }
 }
 
-/** What can end a string, a here-document, `${…}` or `$((…))` that began above, or run a command inside one. */
-const WAY_OUT = /["'`}]|[$<>=]\(|\$\{|\)\)/;
+/** What can end a string, a here-document, `${…}` or `$((…))` that began above, or run a command inside one; the end of a line that holds none. */
+const WAY_OUT = /["'`}]|[$<>=]\(|\$\{|\)\)|$/;
 
 const continues = (line: string): boolean => {
   let at = line.length;
@@ -1350,7 +1350,7 @@ const continues = (line: string): boolean => {
 };
 
 /**
- * Whether a word stands in a comment, told by the text alone, for a broken tree, which can read a comment as a command. On a line that starts with `#` and continues none, a shell runs no word in front of the first way out: the line is a comment, or it is text of what began above. An index and a pattern that go over lines end without one, and a tree without an error reads them right.
+ * Whether a word stands in a comment, told by the text alone, for a broken tree, which can read a comment as a command. On a line that starts with `#` and continues none, a shell runs no word in front of the first way out, nor one that starts at it: the line is a comment, or it is text of what began above. An index and a pattern that go over lines end without one, and a tree without an error reads them right.
  */
 function commentReader(content: string): (at: number) => boolean {
   const starts: number[] = [];
@@ -1359,14 +1359,13 @@ function commentReader(content: string): (at: number) => boolean {
   let continued = false;
   for (const line of content.split('\n')) {
     if (!continued && /^[ \t]*#/.test(line)) {
-      const out = line.search(WAY_OUT);
       starts.push(at);
-      ends.push(at + (out < 0 ? line.length : out));
+      ends.push(at + line.search(WAY_OUT));
     }
     continued = continues(line);
     at += line.length + 1;
   }
-  return (index) => index < (ends[firstFrom(starts, index + 1) - 1] ?? 0);
+  return (index) => index <= ends[firstFrom(starts, index + 1) - 1]!;
 }
 
 /** The uses of one script, in the order of its lines: the walk hands over the commands of functions and tests after the top level. */
@@ -1403,7 +1402,7 @@ function shellUsesOf(file: ParsedFile): DetectedDep[] {
 
 export const shellExtractor: DependencyExtractor = {
   languages: new Set(['bash', 'zsh']),
-  rev: 2,
+  rev: 3,
   declarations: () => [],
   uses: shellUsesOf,
 };
