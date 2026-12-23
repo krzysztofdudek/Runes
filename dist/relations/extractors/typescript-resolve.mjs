@@ -676,6 +676,8 @@ const OUTPUT_SOURCES = [
 const COMPILED_TS = /\.(?:ts|tsx|mts|cts)$/;
 const COMPILED_JS = /\.(?:js|jsx|mjs|cjs)$/;
 const DECLARATION_FILE = /\.d\.[cm]?ts$/;
+// What TypeScript takes for a declaration file beside those: `a.d.css.ts`, the types of a file of another language.
+const ARBITRARY_DECLARATION_FILE = /\.d\.[^/]*\.ts$/;
 // A declaration file (`.d.ts`, `.d.mts`, `.d.cts`) is probed right after the sources, the
 // way the compiler probes it: a type-only import of `./types` commonly names one.
 const JS_REWRITES = {
@@ -1861,6 +1863,9 @@ export function makeTsResolveDeps(source, isExcluded, report) {
         return table;
     };
     const bundlerAlias = (spec, fromFile) => {
+        // No bundler reads a declaration file.
+        if (DECLARATION_FILE.test(fromFile) || ARBITRARY_DECLARATION_FILE.test(fromFile))
+            return undefined;
         for (const dir of ancestors(fromFile)) {
             const table = aliasesAt(dir);
             if (table !== undefined)

@@ -24,8 +24,8 @@ export interface AliasEntry {
   may?: AliasMatch[];
 }
 
-/** The specifiers that begin with `start` (in any case under `fold`); under `whole`, `start` itself and what lies below it. An empty `start` without `whole` is every specifier. */
-export interface AliasMatch { start: string; fold: boolean; whole: boolean }
+/** The specifiers that begin with `start` (in any case under `fold`), or under `anywhere` hold it at any place; under `whole`, `start` itself and what lies below it. An empty `start` without `whole` is every specifier. */
+export interface AliasMatch { start: string; fold: boolean; whole: boolean; anywhere?: boolean }
 
 /**
  * The aliases a bundler configuration defines, read from its text without running it: one list per `alias` property found, each in the order the bundler tries its keys. The configuration is what the file exports, read as {@link configurationObjects} says; `'unknown'` when it exports anything else, so any bare specifier may be mapped, and when the text holds an alias the reader cannot follow: an `alias` anywhere but as a literal object (or, for Vite, a literal array of `{ find, replacement }`) under the `resolve` (Vite also `test`) of a configuration object, or in the options of module-resolver in the `plugins` of one; module-resolver referenced in any other way, with a `root`, `cwd` or `resolvePath` option, or with options it cannot read; or text the token reader cannot balance. A list is one unknown entry when the alias object holds a member that may replace a key the lookup reads (a spread, a computed or escaped key, a method or accessor, a key written twice, or a shorthand of `alias`), and for each configuration object, whether or not it writes an alias, that may take one from something the reader does not see: a member it cannot read; a spread that a key the lookup reads (`resolve` and `test` for Vite, `resolve` for webpack, `plugins` for Babel) does not follow; an `extends` (webpack, Babel); a `resolve` or `test` that is not a literal object, or one whose own members may hide an `alias` (read as the alias object is); a Babel `plugins` that is not a literal array (or one filtered with `.filter(…)`, which only drops plugins) or that spreads another. A value is literal when it is written there or bound by a name the file declares once with it and never assigns again.
@@ -396,7 +396,8 @@ function addKey(root: KeyNode, key: string, k: number, exact: boolean): void {
 /** More unreadable keys than any configuration writes: the table made `byStart` takes a list with more of them for one that matches anything. */
 const MAX_ALIAS_PATTERNS = 64;
 
-function couldMatch(spec: string, { start, fold, whole }: AliasMatch): boolean {
+function couldMatch(spec: string, { start, fold, whole, anywhere }: AliasMatch): boolean {
+  if (anywhere) return fold ? spec.toLowerCase().includes(start.toLowerCase()) : spec.includes(start);
   const head = spec.slice(0, start.length);
   if (fold ? head.toLowerCase() !== start.toLowerCase() : head !== start) return false;
   return !whole || spec.length === start.length || spec[start.length] === '/';
@@ -710,12 +711,13 @@ const ANY: AliasMatch = { start: '', fold: false, whole: false };
 const ANY_KEY: AliasEntry = { ...UNKNOWN_KEY, may: [ANY] };
 const unreadKey = (may: AliasMatch): AliasEntry => ({ ...UNKNOWN_KEY, may: [may] });
 
-/** What a regular expression written as a literal could match, by the plain characters after its `^` alone: without them, or with a second branch beside them, anything. */
+/** What a regular expression written as a literal could match, by the plain characters it begins with: after a `^` at the start of the specifier, without one anywhere in it. Without them, or with a second branch beside them, anything. */
 function patternStart(literal: string): AliasMatch {
   const end = literal.lastIndexOf('/');
   const body = literal.slice(1, end);
   const flags = literal.slice(end + 1);
-  if (body[0] !== '^' || flags.includes('m')) return ANY;
+  const anchored = body[0] === '^';
+  if (flags.includes('m')) return ANY;
   let depth = 0;
   let inClass = false;
   for (let i = 0; i < body.length; i++) {
@@ -728,7 +730,7 @@ function patternStart(literal: string): AliasMatch {
     else if (c === '|' && depth === 0) return ANY;
   }
   let start = '';
-  for (let i = 1; i < body.length; i++) {
+  for (let i = anchored ? 1 : 0; i < body.length; i++) {
     let c = body[i]!;
     if (c === '\\') {
       c = body[++i] ?? '';
@@ -739,7 +741,7 @@ function patternStart(literal: string): AliasMatch {
     start += c;
     if (next === '+') break;
   }
-  return { start, fold: flags.includes('i'), whole: false };
+  return { start, fold: flags.includes('i'), whole: false, anywhere: !anchored };
 }
 
 /** The entries of an object literal `{ key: value, … }`, in order. */
