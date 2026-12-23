@@ -234,7 +234,7 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
         const answer = kept.lookup.resolve(JSON.parse(JSON.stringify(specifier)), callForm ?? '', fromFile, within ?? '');
         if (typeof answer === 'string')
             return { miss: answer };
-        const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false)).sort();
+        const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false));
         const owned = files.flatMap((file) => {
             const owner = ownerOf?.(file);
             return owner === undefined ? [] : [{ file, owner }];

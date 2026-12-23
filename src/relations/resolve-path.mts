@@ -239,7 +239,7 @@ export function makeResolvePathToFile(
     // The lookup keeps the names it was asked for, and a name cut from the text of a file keeps the whole text in memory, so it is handed a copy.
     const answer = kept.lookup.resolve(JSON.parse(JSON.stringify(specifier)) as string, callForm ?? '', fromFile, within ?? '');
     if (typeof answer === 'string') return { miss: answer };
-    const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false)).sort();
+    const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false));
     const owned = files.flatMap((file) => {
       const owner = ownerOf?.(file);
       return owner === undefined ? [] : [{ file, owner }];

@@ -1251,6 +1251,25 @@ describe('a Swift name', () => {
     declare(table, B, type('Refund'));
     expect(ask(resolve, table, 'Refund')).toEqual([B, undefined]);
   });
+  it('is answered from the table it is asked with, two tables in turn', () => {
+    const resolve = make((file) => file);
+    const one = tableOf([[A, type('Order')], [USE, using]]);
+    const other = tableOf([[B, type('Order')], [USE, using]]);
+    for (let i = 0; i < 2; i++) expect([ask(resolve, one, 'Order'), ask(resolve, other, 'Order')]).toEqual([[A, undefined], [B, undefined]]);
+  });
+  it('is looked up in the types around it, for the file and for the reason', () => {
+    const resolve = make((file) => file);
+    const params = tableOf([[A, type('Item')], [USE, record([decl('Box', 'struct', { params: ['Item'] })], [], { imports: using.imports })]]);
+    expect(ask(resolve, params, 'Item')).toEqual([A, undefined]);
+    expect(ask(resolve, params, 'Item', 'swift-type', USE, 'Box')).toEqual([undefined, 'outside']);
+  });
+  it('that several declare binds where one owner holds them all', () => {
+    const table = tableOf([[A, record([decl('Order', 'struct', { access: 'private' })])], [B, type('Order')], ['Sources/Net/N.swift', type('Order')], [USE, record([], [], { imports: ['Core', 'Net'].map((path) => ({ path, attributes: [] })) })]]);
+    const files = listedFileView(['Package.swift', A, B, 'Sources/Net/N.swift', USE], (p) => (p === 'Package.swift' ? manifest.replace('.target(name: "Core")', '.target(name: "Core"), .target(name: "Net")') : ''));
+    const of = (ownerOf) => ask(makeResolvePathToFile('/nowhere', ownerOf, undefined, { files }), table, 'Order');
+    expect(of((file) => file)).toEqual([undefined, { split: [B, 'Sources/Net/N.swift'] }]);
+    expect(of(() => 'one')).toEqual([B, undefined]);
+  });
   it('knows both files of one record', () => {
     const table = tableOf([[A, type('Order')], [B, type('Order')], [USE, using]]);
     expect(ask(make((file) => file), table, 'Order')).toEqual([undefined, { split: [A, B] }]);

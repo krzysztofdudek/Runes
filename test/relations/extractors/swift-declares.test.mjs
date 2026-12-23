@@ -371,6 +371,15 @@ test('a name after a keyword cut short is possible, one that is only used is not
   for (const name of ['Used', 'Other', 'Base', 'Bool', 'Q']) assert.ok(!f.unseen.includes(name), name);
 });
 
+test('a word before a name in a comment or in a string closed on its line is no keyword cut short, one anywhere else is', async () => {
+  const error = '%%\n';
+  const unseen = async (text) => (await facts(text + error)).unseen;
+  assert.ok(!(await unseen('// it is not Sendable: wrap it\n/* nor Codable: a\n nor Hashable: b */\nlet a = "is not Equatable: b"\n')).some((name) => /able$/.test(name)));
+  assert.ok((await unseen('let a = """\n  stru Order: Base {\n  """\n')).includes('Order'), 'a string over several lines may be one nobody closed');
+  assert.ok((await unseen('/* a */ stru Order: Base { } // b\n')).includes('Order'), 'beside a comment');
+  assert.ok((await unseen('// struct Hidden: Base {}\nlet a = "enum Told"\n')).includes('Hidden'), 'a whole keyword counts everywhere');
+});
+
 test('in an extension the types Self must be are searched, on the text of the files', async () => {
   const texts = { 'Package.swift': 'let package = Package(name: "p", targets: [.target(name: "App")])\n', 'Sources/App/Q.swift': 'protocol Q {}\nextension Q { typealias Foo = Int }\n', 'Sources/App/Top.swift': 'struct Foo {}\n', 'Sources/App/P.swift': 'protocol P {}\nextension P where Self: Q {}\nextension P {}\n' };
   const records = new Map();

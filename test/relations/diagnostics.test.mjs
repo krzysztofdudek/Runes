@@ -260,6 +260,14 @@ describe('Swift', () => {
     expect(diagnostics.map((d) => [d.code, d.file])).toEqual([['module-unknown', 'One/project.yml'], ['module-unknown', 'Two/P.xcodeproj']]);
   });
 
+  it('names the same project whatever order the view lists a folder in', () => {
+    const dir = ['Z.xcodeproj', 'B.xcodeproj', 'M.xcodeproj'].map((name) => ({ name, kind: 'dir' }));
+    const view = { exists: (p) => p === 'A.swift', isFile: (p) => p === 'A.swift', isDirectory: (p) => p === '', read: () => undefined, list: (p) => (p === '' ? [...dir, { name: 'A.swift', kind: 'file' }] : undefined) };
+    const told = [];
+    swift(makeResolvePathToFile('/nowhere', undefined, undefined, { files: view, onDiagnostic: (d) => told.push(d.file) }), 'A.swift');
+    expect(told).toEqual(['B.xcodeproj']);
+  });
+
   it('reports no project for the manifest of a package beside it, nor a source file called Project.swift', () => {
     const { resolve, diagnostics } = resolverOver({
       'Package.swift': 'let p = Package(name: "p", targets: [.target(name: "App")])', 'Package@swift-5.9.swift': '', 'App.xcodeproj/project.pbxproj': '', 'Sources/App/F.swift': '',

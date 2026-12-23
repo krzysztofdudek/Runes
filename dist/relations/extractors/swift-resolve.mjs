@@ -16,13 +16,12 @@ const ambiguous = (files) => ({ why: 'ambiguous', files: sorted(files) });
 const idOf = (module) => `${module.package}\u0002${module.folder}\u0002${module.name}`;
 /** The lookup over the records as the files state them: `value` is the text of a record, `files` those that wrote it. A record that cannot be read, and a file that states two, leave the file unknown. */
 export function makeSwiftRecordLookup(written, modules) {
-    const each = written.flatMap(({ value, files }) => {
-        const facts = decodeSwiftFacts(value);
-        return files.map((file) => ({ file, facts }));
-    }).sort((x, y) => (x.file < y.file ? -1 : x.file > y.file ? 1 : 0));
     const records = new Map();
-    for (const { file, facts } of each)
-        records.set(file, records.has(file) ? undefined : facts);
+    for (const { value, files } of written) {
+        const facts = decodeSwiftFacts(value);
+        for (const file of files)
+            records.set(file, records.has(file) ? undefined : facts);
+    }
     return makeSwiftLookup(records, modules);
 }
 export function makeSwiftLookup(records, modules) {

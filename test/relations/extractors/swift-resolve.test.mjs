@@ -966,3 +966,25 @@ test('two types of one name behind a third module stay ambiguous, whatever the f
   ]);
   assert.deepEqual(type(l, 'Net::Lang'), ambiguous(CORE, KIT));
 });
+
+test('two types of one name of which one is more than the other stay ambiguous, and so does one that cannot be told', () => {
+  const of = (alias, more = {}) => type(lookup([
+    [CORE, record([pub('Lang', 'protocol'), pub('Extra', 'protocol')])],
+    [KIT, record([pub('Lang', 'typealias', { alias, ...more })], [], { imports: imports('Core') })],
+    [USE, importing('Kit', 'Core')],
+  ]), 'Lang');
+  assert.deepEqual(of(['Core::Lang']), files(KIT));
+  assert.deepEqual(of(['Core::Lang', 'Codable']), ambiguous(CORE, KIT), 'and a type of a library');
+  assert.deepEqual(of(['Core::Lang', 'Core::Extra']), ambiguous(CORE, KIT), 'and another type');
+  assert.deepEqual(of(['Core::Lang', 'Core::Lang.Missing']), ambiguous(CORE, KIT), 'and one that cannot be told');
+});
+
+test('an import that names several modules does not say which of two types of one name comes first', () => {
+  const at = (p) => `${p}/Sources/Core/C.swift`;
+  const alias = record([pub('Lang', 'typealias', { alias: ['Base::Lang'] })], [], { imports: imports('Base') });
+  const l = lookup([
+    [at('a'), alias], [at('b'), alias], ['c/Sources/Base/B.swift', record([pub('Lang')])],
+    ['use/x.swift', record([], [], { imports: [scoped('Core.Lang', 'typealias')] })],
+  ], { manifests: { 'a/Package.swift': manifest(['Core'], ['../c']), 'b/Package.swift': manifest(['Core'], ['../c']), 'c/Package.swift': manifest(['Base']) } });
+  assert.deepEqual(type(l, 'Lang', 'use/x.swift'), ambiguous(at('a'), at('b')));
+});
