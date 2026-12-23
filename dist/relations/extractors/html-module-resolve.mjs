@@ -4,6 +4,8 @@ const OUTSIDE = { miss: 'outside' };
 const SCHEME_OR_HOST = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[\\/]{2})/;
 /** What a browser reads as an address and not as a name. */
 const ADDRESS = /^(?:\/|\.\.?\/)/;
+/** `//host`, also with the tabs and line ends that a browser leaves out. */
+const HOST = /^\/[\t\n\r]*[\\/]/;
 /** A name no package can have, which a tool of templates fills in. The signs stand in a reader, which a resolver may not ask. */
 const FILLED_IN = /[{<%$]/;
 const maps = new WeakMap();
@@ -15,7 +17,7 @@ const PAGE = 'http://page.invalid/root/';
 function compared(written, page) {
     if (!ADDRESS.test(written))
         return URL.canParse(written) ? new URL(written).href : written;
-    if (/^\/[\\/]/.test(written))
+    if (HOST.test(written))
         return URL.canParse(written, 'https://page.invalid/') ? new URL(written, 'https://page.invalid/').href : written;
     if (written.startsWith('/'))
         return new URL(written, SITE).href;
@@ -48,7 +50,7 @@ function readMap(page, deps) {
         const key = compared(written, page);
         if (key === undefined)
             map.climbs = true;
-        else if (/^\/[\\/]/.test(written)) {
+        else if (HOST.test(written)) {
             // `//host/a.js` takes the scheme of the page, which the server gives.
             for (const scheme of ['http:', 'https:'])
                 add(map.unsure, scheme + key.slice('https:'.length), true);
@@ -147,6 +149,8 @@ function mapped({ value }, key, rest, page, deps) {
     if (key.endsWith('/') && !value.endsWith('/'))
         return UNFOLLOWED;
     if (rest !== '') {
+        if (!URL.canParse(value, 'file:///'))
+            return UNFOLLOWED;
         const under = new URL(value, 'file:///a/b/c/d/e/f/g/h/page');
         if (!URL.canParse(rest, under.href) || !new URL(rest, under).href.startsWith(under.href))
             return UNFOLLOWED;

@@ -9,6 +9,8 @@ const OUTSIDE = { miss: 'outside' } as const;
 const SCHEME_OR_HOST = /^(?:[A-Za-z][A-Za-z0-9+.-]*:|[\\/]{2})/;
 /** What a browser reads as an address and not as a name. */
 const ADDRESS = /^(?:\/|\.\.?\/)/;
+/** `//host`, also with the tabs and line ends that a browser leaves out. */
+const HOST = /^\/[\t\n\r]*[\\/]/;
 /** A name no package can have, which a tool of templates fills in. The signs stand in a reader, which a resolver may not ask. */
 const FILLED_IN = /[{<%$]/;
 
@@ -53,7 +55,7 @@ const PAGE = 'http://page.invalid/root/';
 /** A key or a specifier as a browser compares it: an address joined to the page or to the start of the site and written the way of a URL, a name as it stands. undefined: it climbs above the root of the repository. */
 function compared(written: string, page: string): string | undefined {
   if (!ADDRESS.test(written)) return URL.canParse(written) ? new URL(written).href : written;
-  if (/^\/[\\/]/.test(written)) return URL.canParse(written, 'https://page.invalid/') ? new URL(written, 'https://page.invalid/').href : written;
+  if (HOST.test(written)) return URL.canParse(written, 'https://page.invalid/') ? new URL(written, 'https://page.invalid/').href : written;
   if (written.startsWith('/')) return new URL(written, SITE).href;
   const from = page.replace(/[%?#\\]/g, encodeURIComponent);
   const { href } = new URL(written, PAGE + from);
@@ -83,7 +85,7 @@ function readMap(page: string, deps: PageResolveDeps): ImportMap {
   const keyOf = (written: string): string | undefined => {
     const key = compared(written, page);
     if (key === undefined) map.climbs = true;
-    else if (/^\/[\\/]/.test(written)) {
+    else if (HOST.test(written)) {
       // `//host/a.js` takes the scheme of the page, which the server gives.
       for (const scheme of ['http:', 'https:']) add(map.unsure, scheme + key.slice('https:'.length), true);
       return undefined;
@@ -165,6 +167,7 @@ function mapped({ value }: Entry, key: string, rest: string, page: string, deps:
   if (typeof value !== 'string' || !(ADDRESS.test(value) || SCHEME_OR_HOST.test(value))) return UNFOLLOWED;
   if (key.endsWith('/') && !value.endsWith('/')) return UNFOLLOWED;
   if (rest !== '') {
+    if (!URL.canParse(value, 'file:///')) return UNFOLLOWED;
     const under = new URL(value, 'file:///a/b/c/d/e/f/g/h/page');
     if (!URL.canParse(rest, under.href) || !new URL(rest, under).href.startsWith(under.href)) return UNFOLLOWED;
   }

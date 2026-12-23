@@ -80,6 +80,8 @@ The line of a use is the line its address starts on, so each address of a `srcse
 | `use`, `image`, `feImage` inside `svg` | `href`, else `xlink:href` | always |
 | `meta` | `content` | `property` or `name` is `og:image`, `og:video` or `og:audio`, each also with `:url` or `:secure_url`; `twitter:image`; `msapplication-TileImage`, `msapplication-config` or one of the `msapplication-…logo` names. `msapplication-config` with `none` names no file |
 
+**Known limits:** a `<source>` outside `picture`, `video` and `audio`, and a `preload` without `as`, load nothing and give their edge. An `<img loading="lazy">` that stands before the `<base href>` counts from the base in Chromium, and Runes reads it from the page.
+
 Content of `<noscript>` and `<template>` counts: the page needs those files to work. `<script nomodule src>` counts too: a browser of today does not load it, but the page names a file of the project for older ones.
 
 **Inside `svg` and `math`** only `use`, `image` and `feImage` of `svg` count. Out of `video`, `audio`, `source`, `track`, `link`, `iframe`, `object`, `input` and `script` a browser makes elements of that other language there, and they load nothing. `foreignObject`, `desc` and `title` of `svg`, `mi`, `mo`, `mn`, `ms` and `mtext` of `math`, and an `annotation-xml` with the `encoding` `text/html` or `application/xhtml+xml` hold HTML again. `img`, `embed`, `div`, `p` and the other elements of the list in HTML 13.2.6.5 end the `svg` or `math` they stand in, so they and what follows count as in HTML.

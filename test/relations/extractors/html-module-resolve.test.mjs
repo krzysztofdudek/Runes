@@ -89,6 +89,8 @@ const ROWS = [
   ['a map with an xlink:href', `<svg>${map(toB, ' xlink:href="m.json"')}</svg>`, 'm', unfollowed],
   ['a key with a host that is none', map({ imports: { '//[/a.js': '../b/a.js', m: '../b/a.js' } }), 'm', file('b/a.js')],
   ['what follows a key is an address that is none', map({ imports: { 'm/': '../b/' } }), 'm/http://[', unfollowed],
+  ['a value that is no address of a host', map({ imports: { 'm/': 'https://:x:/' } }), 'm/a.js', unfollowed],
+  ['a host behind a tab', map({ imports: { '/\t/[/a.js': '../b/a.js' } }), '/\t/b/a.js', outside],
   ['a value with a fragment', map({ imports: { m: '../b/a.js#h' } }), 'm', file('b/a.js')],
   ['a key from the start of the site, asked as one', map({ imports: { '/t.js': '../b/a.js' } }), '/t.js', file('b/a.js')],
   ['the same beside a folder of the page as a key', map({ imports: { '/t.js': '../b/a.js', './x/': '../c/' } }), '/t.js', unfollowed],
@@ -183,6 +185,7 @@ describe('HTML: what Vite takes for an import of a page', () => {
     const endings = { 'vite.config.js': 'export default { resolve: { extensions: [".x.js", ".js"] } };', 'app/a.js': '' };
     expect(underVite(endings, './a')).toBe('app/a.js');
     expect(underVite({ ...endings, 'app/a.x.js': '' }, './a')).toBe('unfollowed');
+    expect(underVite({ ...endings, 'lib/index.js': '', 'lib/index.x.js': '' }, '../lib')).toBe('unfollowed');
   });
 
   it('no name of a tsconfig, which Vite does not read', () => {
@@ -206,6 +209,7 @@ describe('HTML: what Vite takes for an import of a page', () => {
     expect(underVite({ 'lib/package.json': '{"type":"module"}', 'lib/index.js': '' }, '../lib')).toBe('lib/index.js');
     expect(underVite({ 'lib/package.json': '{"main":', 'lib/index.js': '' }, '../lib')).toBe('unfollowed');
     expect(underVite({ 'lib/package.json': '{"main":"../../x.js"}', 'lib/index.js': '' }, '../lib')).toBe('unfollowed');
+    expect(underVite({ 'lib/package.json': '{"main":"x"}', 'lib/x/package.json': '{"main":"m.js"}', 'lib/x/index.js': '', 'lib/x/m.js': '' }, '../lib')).toBe('lib/x/index.js');
     expect(underVite({ 'lib.ts': '', 'lib/index.js': '' }, '../lib')).toBe('lib.ts');
     expect(underVite({ 'lib.ts': '', 'lib/index.js': '' }, '../lib/')).toBe('lib/index.js');
     expect(underVite({ 'index.js': '' }, '..')).toBe('index.js');
@@ -229,6 +233,7 @@ describe('HTML: what Vite takes for an import of a page', () => {
     expect(underVite({ 'public/x.svg': '' }, '/x.svg')).toBe('public/x.svg');
     expect(underVite({ 'public/x.svg': '', 'x.svg': '' }, '/x.svg')).toBe('x.svg');
     expect(underVite({ 'public/t.js': '' }, '/public/t.js')).toBe('public/t.js');
+    expect(underVite({ 't.js': '' }, '/../t.js')).toBe('unfollowed');
     expect(underVite({ 'vite.config.js': 'export default { resolve: { alias: { "/src": "/b" } } };', 'b/a.js': '', 'src/a.js': '' }, '/src/a')).toBe('b/a.js');
   });
 });
