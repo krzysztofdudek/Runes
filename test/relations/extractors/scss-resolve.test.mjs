@@ -3,10 +3,12 @@ import { describe, it, expect } from '../../helpers/expect.mjs';
 import { listedFileView } from '@chrisdudek/runes/relations';
 import { resolveScssLoad } from '../../../dist/relations/extractors/scss-resolve.mjs';
 import { makeTsResolveDeps } from '../../../dist/relations/extractors/typescript-resolve.mjs';
+import { makeStyleProject } from '../../../dist/relations/extractors/style-project.mjs';
 
 const ask = (files, specifier, { from = 'd/m.scss', callForm = 'sass-use', manifests = {} } = {}) => {
   const view = listedFileView([...files, ...Object.keys(manifests)], (p) => manifests[p]);
-  return resolveScssLoad({ specifier, fromFile: from, language: 'scss', callForm }, { files: view, packages: makeTsResolveDeps(view) });
+  const packages = makeTsResolveDeps(view);
+  return resolveScssLoad({ specifier, fromFile: from, language: 'scss', callForm }, { files: view, packages, project: makeStyleProject(view, packages) });
 };
 const file = (f) => ({ file: f });
 const split = (...files) => ({ miss: { split: files } });
@@ -74,7 +76,7 @@ rows('a path is a URL', [
   ['#x', ['_x.scss'], unfollowed],
   ['a%', ['a.scss'], unfollowed],
   ['b%2fa', ['b/a.scss'], file('d/b/a.scss')],
-  ['/d/a', ['a.scss'], unfollowed],
+  ['/d/a', ['a.scss'], outside],
 ]);
 
 describe('.import files', () => {
@@ -114,9 +116,67 @@ describe('an address that names no file beside the sheet', () => {
     for (const specifier of ['sass:math', 'hugo:vars', 'http://x/a', 'lib/a', '~other/a', 'pkg:other']) expect(answer(specifier)).toEqual(outside);
   });
   it('is unfollowed for a path, ~/, an unknown bare name and a package of the repository', () => {
-    for (const specifier of ['./a', 'a', 'other/a', '~/a', '@x/base/c', '~@x/base/c', 'pkg:@x/base/c']) expect(answer(specifier)).toEqual(unfollowed);
+    for (const specifier of ['./a', 'a', 'other/a', '~/a', '@x/base/d', '~@x/base/d', 'pkg:@x/base/d']) expect(answer(specifier)).toEqual(unfollowed);
   });
   it('never takes a declared dependency over a file beside the sheet', () => {
     expect(ask(['d/lib.scss'], 'lib', { manifests })).toEqual(file('d/lib.scss'));
+  });
+});
+
+// Vite 8.4.5 has an order of its own for two files at one place; where it takes another file than Sass, there is no edge.
+const VITE = { 'vite.config.ts': 'export default {};' };
+const under = (title, table, options = {}) => rows(title, table, { ...options, manifests: VITE });
+const BESIDE = ['a.scss', 'a.sass', 'a.css', 'a/index.scss', 'a/_index.scss', '_a.scss', '_a.sass', '_a.css'];
+
+under('Vite takes the file Sass takes', [
+  ['a', ['a.scss', 'a.css'], file('d/a.scss')],
+  ['a', ['a.sass', 'a.css'], file('d/a.sass')],
+  ['a', ['a.scss', 'a/_index.scss'], file('d/a.scss')],
+  ['a', ['a.css', 'a/_index.scss'], file('d/a.css')],
+  ['a', ['a.scss', '_a.css'], file('d/a.scss')],
+  ['a', ['_a.scss', '_a.css'], file('d/_a.scss')],
+  ['a', ['a/_index.scss'], file('d/a/_index.scss')],
+  ['a', ['_a.sass'], file('d/_a.sass')],
+  ['a.scss', ['_a.scss'], file('d/_a.scss')],
+]);
+
+under('Vite takes another file', [
+  ['a', ['_a.scss', 'a.css'], split('d/_a.scss', 'd/a.css')],
+  ['a', ['_a.sass', 'a.css'], split('d/_a.sass', 'd/a.css')],
+  ['a', ['_a.scss', 'a/index.css'], split('d/_a.scss', 'd/a/index.css')],
+  ['a', ['_a.scss', 'a/_index.scss'], split('d/_a.scss', 'd/a/_index.scss')],
+  ['a', ['_a.sass', 'a/index.sass'], split('d/_a.sass', 'd/a/index.sass')],
+  ['a', ['_a.css', 'a/_index.css'], split('d/_a.css', 'd/a/_index.css')],
+  ['a', ['a/_index.scss', 'a/index.css'], split('d/a/_index.scss', 'd/a/index.css')],
+  ['a/', ['a/_.scss', 'a/_index.scss'], split('d/a/_.scss', 'd/a/_index.scss')],
+]);
+
+under('.import files mean nothing to Vite', [
+  ['a', ['a.import.scss', 'a.scss'], split('d/a.import.scss', 'd/a.scss')],
+  ['a', ['_a.import.scss', 'a.scss'], split('d/_a.import.scss', 'd/a.scss')],
+  ['a', ['a/_index.import.scss', 'a/_index.scss'], split('d/a/_index.import.scss', 'd/a/_index.scss')],
+  ['a', ['_a.import.scss'], unfollowed],
+], imports);
+
+describe('under Vite, every pair of files at one place', () => {
+  it('gives the file Sass takes, or none', () => {
+    for (const one of BESIDE) {
+      for (const two of BESIDE) {
+        const pair = [`d/${one}`, `d/${two}`];
+        const sass = ask(pair, 'a');
+        const vite = ask(pair, 'a', { manifests: VITE });
+        const first = BESIDE.find((f) => f === one || f === two);
+        if (vite && 'file' in vite) expect([sass, vite.file]).toEqual([vite, `d/${first}`]);
+      }
+    }
+  });
+});
+
+describe('a package under the conditions of its exports', () => {
+  const manifests = (exports) => ({ 'package.json': '{"workspaces":["p/*"]}', 'p/b/package.json': JSON.stringify({ name: 'b', exports }) });
+  const answer = (exports) => ask(['p/b/dev.scss', 'p/b/s.scss'], 'b', { manifests: manifests(exports) });
+  it('gives no edge where a mode of a build tool leads elsewhere', () => {
+    expect(answer({ '.': { development: './dev.scss', sass: './s.scss' } })).toEqual(split('p/b/dev.scss', 'p/b/s.scss'));
+    expect(answer({ '.': { sass: './s.scss', default: './dev.scss' } })).toEqual(file('p/b/s.scss'));
   });
 });

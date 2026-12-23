@@ -84,3 +84,46 @@ describe('a Vite configuration that moves the start of /', () => {
     expect(viteMovesRoot(`export default { ${'a: 1, '.repeat(100_000)}root: 'x' };`)).toBe(true);
   });
 });
+
+describe('the folders Sass searches', () => {
+  const paths = (files, texts, from = 'app/m.scss') => project(files, texts).settingsFor(from).loadPaths;
+  const vitePaths = (list, more = '') => `import path from 'node:path';\nimport { fileURLToPath } from 'node:url';\n${more}export default { css: { preprocessorOptions: { scss: { loadPaths: ${list} } } } };`;
+
+  it('are those a Vite configuration writes out, from its folder', () => {
+    const list = `['./a', 'b', path.resolve(__dirname, 'c'), path.join(__dirname, 'd'), fileURLToPath(new URL('./e', import.meta.url))]`;
+    expect(paths([], { 'w/vite.config.ts': vitePaths(list) }, 'w/m.scss')).toEqual([['w/a', 'w/b', 'w/c', 'w/d', 'w/e']]);
+    expect(paths([], { 'vite.config.ts': vitePaths('dirs', "const dirs = ['x'];\n") })).toEqual([['x']]);
+  });
+  it('are unknown where the list is not written out', () => {
+    for (const list of ['make()', "['a', dir]", "['/usr/x']", "['../x']", "['a', ...more]"]) expect(paths([], { 'vite.config.ts': vitePaths(list) })).toEqual(['unknown']);
+    for (const text of ['export default { css: shared({ loadPaths: [] }) };', 'const scss = { loadPaths: ["a"] };\nexport default { css: { preprocessorOptions: { scss } } };']) {
+      expect(paths([], { 'vite.config.ts': text })).toEqual(['unknown']);
+    }
+  });
+  it('are those of the project of angular.json that holds the sheet, the longest root first', () => {
+    const options = (dir) => ({ build: { options: { stylePreprocessorOptions: { includePaths: [dir] } } } });
+    const text = `// a comment\n${JSON.stringify({ projects: { a: { root: '', architect: options('all') }, b: { root: 'libs/b', targets: options('libs/b/styles') } } }).replace(/}$/, ',}')}`;
+    expect(paths([], { 'angular.json': text }, 'app/m.scss')).toEqual([['all']]);
+    expect(paths([], { 'angular.json': text }, 'libs/b/src/m.scss')).toEqual([['libs/b/styles']]);
+  });
+  it('are those of Rails beside a Gemfile', () => {
+    expect(paths(['r/Gemfile', 'r/app/assets/stylesheets/x.scss'], {}, 'r/app/assets/stylesheets/p/m.scss')).toEqual([['r/app/assets/stylesheets']]);
+    expect(paths(['r/app/assets/stylesheets/x.scss'], {}, 'r/m.scss')).toEqual([]);
+  });
+  it('come from the nearest folder that sets any', () => {
+    expect(paths([], { 'vite.config.ts': vitePaths("['top']"), 'p/vite.config.ts': 'export default {};' }, 'p/m.scss')).toEqual([['top']]);
+    expect(paths([], { 'vite.config.ts': vitePaths("['top']"), 'p/vite.config.ts': vitePaths("['own']") }, 'p/m.scss')).toEqual([['p/own']]);
+  });
+  it('say so once when angular.json does not parse', () => {
+    const view = listedFileView(['angular.json'], () => '{ nope');
+    const said = [];
+    const made = makeStyleProject(view, makeTsResolveDeps(view), (code, file) => said.push([code, file]));
+    expect(made.settingsFor('a.scss').loadPaths).toEqual(['unknown']);
+    made.settingsFor('b.scss').loadPaths;
+    expect(said).toEqual([['config-unreadable', 'angular.json']]);
+  });
+  it('are read from a long configuration', () => {
+    const long = Array.from({ length: 20000 }, (_, i) => `'d${i}'`).join(', ');
+    expect(paths([], { 'vite.config.ts': vitePaths(`[${long}]`) })[0].length).toBe(20000);
+  });
+});
