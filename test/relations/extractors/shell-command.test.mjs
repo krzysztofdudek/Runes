@@ -22,7 +22,7 @@ describe('source and .', () => {
     ['. "$ROOT/lib/x.sh"', ['1 script-part lib/x.sh']],
     ['. "$f"', ['1 computed "$f"']],
     ['source -p lib x.sh\nsource -p', ['1 computed x.sh']],
-    ['source -- -x.sh', ['1 script-process -x.sh']],
+    ['source -- -x.sh\nsource -- -p lib x.sh', ['1 script-process -x.sh', '2 script-process -p']],
     ['source', []],
     ['source <(cat x.sh)', []],
     ['source -x y.sh', []],
@@ -121,6 +121,7 @@ describe('what is no use', () => {
     // A quote nobody closed puts lines into one word.
     ["a/b'\nc\n' d\n$(x)/b'\nc\n' d", []],
     ['$(x)/b\\\nc d\n"$(\nx)/b" d', ['1 computed $(x)/b\\\nc', '3 computed "$(\nx)/b"']],
+    ['python - x.py\nnode - x.js', []],
     ['deno x.js\ncat x.js', []],
     // The `/` stands inside an expansion.
     ['${X:-a/b}$(y)\n$((4/2))$(y)', []],

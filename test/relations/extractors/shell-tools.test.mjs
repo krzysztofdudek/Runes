@@ -25,6 +25,7 @@ describe("ShellCheck's line", () => {
     ['if a; then\n  # shellcheck source=lib/x.sh\n  . "$X"\nfi', [`3 ${both}`]],
     ['# shellcheck source=lib/x.sh\n. "$(dirname "$0")/y.sh"', ['2 script-file y.sh | script-process lib/x.sh']],
     ['# shellcheck source=lib/x.sh\n. "$(git rev-parse --show-toplevel)/y.sh"', ['2 script-root y.sh | script-process lib/x.sh']],
+    ['# shellcheck source=lib/x.sh\nif a; then\n  # shellcheck source=lib/y.sh\n  . "$Y"\n  . "$X"\nfi', ['4 script-process lib/y.sh | computed "$Y"', `5 ${both}`]],
     ['cd sub\n# shellcheck source=lib/x.sh\n. "$X"', ['3 script-process sub/lib/x.sh | computed "$X"']],
     ['# shellcheck disable=SC1090 # source=lib/x.sh\n. "$X"', ['2 computed "$X"']],
     ['# shellcheck source=/dev/null\n. ./y.sh', ['2 script-process y.sh']],

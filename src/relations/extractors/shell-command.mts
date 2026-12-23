@@ -165,7 +165,7 @@ export function calledBy({ words, functions }: ShellCommand, bats: boolean): She
 }
 
 /** The nodes whose text is not written into the word as it stands. */
-const EXPANSIONS = new Set(['command_substitution', 'process_substitution', 'expansion', 'arithmetic_expansion']);
+const EXPANSIONS = new Set(['command_substitution', 'expansion', 'arithmetic_expansion']);
 
 /** What the word writes outside its expansions, in no order. */
 function writtenIn(word: Node): string {
@@ -182,7 +182,7 @@ function writtenIn(word: Node): string {
     }
     cursor.delete();
   }
-  return out.replace(/\\\r?\n/g, '');
+  return out;
 }
 
 /** The file a command word names as a script or a program to run, when it is a path of the project at all. */
