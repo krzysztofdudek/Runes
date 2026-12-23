@@ -956,6 +956,22 @@ describe('a parse the runtime aborts', () => {
     assert.deepEqual(parses, ['x', '']);
   });
 
+  it('a grammar the runtime refuses, loaded first, is no damage: its error reaches the caller as it is, and the other grammars parse', async () => {
+    class RefusingParser {
+      static init() { return Promise.resolve(); }
+      setLanguage(language) { if (language.file.includes('ruby')) throw new Error('Incompatible language version 9'); }
+      parse() { return probed; }
+      reset() {}
+      delete() {}
+    }
+    const h = createParserHost({ runtime: { Parser: RefusingParser, Language: { load: async (file) => ({ file }) } }, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] });
+    const refused = (error) => error.message === 'Incompatible language version 9' && error.code === undefined;
+    await assert.rejects(h.parseFile('a.rb', 'x'), refused);
+    assert.equal(await h.parseFile('a.cs', 'x'), probed);
+    await assert.rejects(h.getParser('.rb'), refused);
+    assert.equal(await h.parseFile('b.cs', 'x'), probed);
+  });
+
   it('a throw that is no abort is still taken for a scanner trap: retried once on a fresh parser, and the host stays usable', async () => {
     const parses = [];
     class TrappingParser {

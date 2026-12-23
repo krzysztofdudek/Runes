@@ -90,6 +90,7 @@ export function createParserHost(options: ParserHostOptions): ParserHost {
   let initialized = false;
   const langCache = new Map<string, Promise<Language>>();
   const loadedLanguages = new Map<string, Language>();
+  let provenLanguage: Language | undefined;
   const parserCache = new Map<string, Parser>();
   const dropped: Parser[] = [];
   const wasmHashCache = new Map<string, string>();
@@ -129,14 +130,13 @@ export function createParserHost(options: ParserHostOptions): ParserHost {
   const failIfAborted = (filePath?: string, skipped?: string): void => {
     if (abortedOn !== undefined) throw abortedError(filePath, skipped);
   };
-  // A trap, a stack overflow inside the WebAssembly code included, unwinds past the lines that give the runtime's stack back, so it can leave the runtime damaged without an abort: every later parse then fails or never returns. The error does not say which side it left the runtime on (a RangeError or a QueryError can come from either), so after any other error one parse of an empty text on a parser of its own asks the runtime. A stack overflow of the probe itself says nothing: the caller's stack may be nearly full.
+  // A trap, a stack overflow inside the WebAssembly code included, unwinds past the lines that give the runtime's stack back, so it can leave the runtime damaged without an abort: every later parse then fails or never returns. The error does not say which side it left the runtime on (a RangeError or a QueryError can come from either), so after any other error one parse of an empty text on a parser of its own asks the runtime. It takes a language a parser has accepted before: the runtime refuses a grammar built for another version of it, and that says nothing about the runtime. A stack overflow of the probe itself says nothing: the caller's stack may be nearly full.
   const isDamaged = (): boolean => {
-    const language = loadedLanguages.values().next().value;
-    if (language === undefined) return false;
+    if (provenLanguage === undefined) return false;
     let probe: Parser | undefined;
     try {
       probe = new runtime.Parser();
-      probe.setLanguage(language);
+      probe.setLanguage(provenLanguage);
       probe.parse('')?.delete();
       probe.delete();
       return false;
@@ -189,6 +189,7 @@ export function createParserHost(options: ParserHostOptions): ParserHost {
       if (isAbort(error)) keep(parser);
       throw error;
     }
+    provenLanguage ??= lang;
     return parser;
   };
 

@@ -44,6 +44,7 @@ export function createParserHost(options) {
     let initialized = false;
     const langCache = new Map();
     const loadedLanguages = new Map();
+    let provenLanguage;
     const parserCache = new Map();
     const dropped = [];
     const wasmHashCache = new Map();
@@ -82,15 +83,14 @@ export function createParserHost(options) {
         if (abortedOn !== undefined)
             throw abortedError(filePath, skipped);
     };
-    // A trap, a stack overflow inside the WebAssembly code included, unwinds past the lines that give the runtime's stack back, so it can leave the runtime damaged without an abort: every later parse then fails or never returns. The error does not say which side it left the runtime on (a RangeError or a QueryError can come from either), so after any other error one parse of an empty text on a parser of its own asks the runtime. A stack overflow of the probe itself says nothing: the caller's stack may be nearly full.
+    // A trap, a stack overflow inside the WebAssembly code included, unwinds past the lines that give the runtime's stack back, so it can leave the runtime damaged without an abort: every later parse then fails or never returns. The error does not say which side it left the runtime on (a RangeError or a QueryError can come from either), so after any other error one parse of an empty text on a parser of its own asks the runtime. It takes a language a parser has accepted before: the runtime refuses a grammar built for another version of it, and that says nothing about the runtime. A stack overflow of the probe itself says nothing: the caller's stack may be nearly full.
     const isDamaged = () => {
-        const language = loadedLanguages.values().next().value;
-        if (language === undefined)
+        if (provenLanguage === undefined)
             return false;
         let probe;
         try {
             probe = new runtime.Parser();
-            probe.setLanguage(language);
+            probe.setLanguage(provenLanguage);
             probe.parse('')?.delete();
             probe.delete();
             return false;
@@ -149,6 +149,7 @@ export function createParserHost(options) {
                 keep(parser);
             throw error;
         }
+        provenLanguage ??= lang;
         return parser;
     };
     const parserFor = async (wasmFile, extension) => {
