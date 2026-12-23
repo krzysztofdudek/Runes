@@ -91,7 +91,7 @@ export function diskFileView(projectRoot, caseExact) {
     const spelled = (p) => exactCase === undefined || exactCase(p);
     const stat = (p) => {
         try {
-            return statSync(at(p));
+            return statSync(at(p), { throwIfNoEntry: false });
         }
         catch {
             return undefined;
