@@ -1,4 +1,4 @@
-// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild`, the C preprocessor, Dart Sass and a CSS tokenizer. `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. Nothing here ships and nothing here runs inside npm test.
+// The corpus gate: public repositories pinned at full commits (corpus/manifest.json), resolved through the public relation API exactly as the catalogue runner resolves a case, and held to two things. `verify` (npm run corpus:edges) compares every resolved reference with the committed golden (corpus/goldens/<id>.edges) and fails on any change that corpus/explained.md does not explain. `oracles` (npm run corpus:oracles) compares the references with the language's own resolver where one can be run: TypeScript's module resolution, Python's PathFinder, a TOML parser against the Cargo manifest reader, `go list`, `dotnet msbuild`, the C preprocessor, Dart Sass, a CSS tokenizer and the index of the Swift compiler (swift-oracle.mjs, `oracles` alone). `gate` (npm run corpus, and the default) is the whole gate: both, over one resolution of each repository, as CI runs it. `update` (npm run corpus:update) rewrites the goldens, and refuses while a change is unexplained. Nothing here ships and nothing here runs inside npm test.
 //
 // Each repository is fetched by its commit alone into `${RUNES_CORPUS_DIR:-~/.cache/runes/corpus}/<id>@<commit>`, never into a checkout. The files resolution sees are the files git tracks at that commit, through a listed file view, so a stray file on disk cannot move an edge. A golden line is `<from>:<line>\t<resolved file>`, one per resolved reference (a reference that resolves to its own file is no edge), sorted by code unit. A Vue or Svelte component is read as the views `embeddedViews` gives, each in its own language, so one path can hold several. Every file is its directory's: the owner the resolver counts ambiguity by is the file's directory, as a consumer that maps one component per directory sees it.
 //
@@ -11,6 +11,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { pythonOracleRoots } from './python-oracle-roots.mjs';
+import { swiftOracle } from './swift-oracle.mjs';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const require = createRequire(import.meta.url);
@@ -103,6 +104,7 @@ const ORACLE_KINDS = new Set([
   'c:false-edge', 'c:unreadable',
   'sass:false-edge', 'sass:recall-loss', 'sass:mismatch',
   'css:missed-address', 'css:extra-address',
+  'swift:false-edge', 'swift:recall-loss', 'swift:mismatch',
 ]);
 
 const EDGE_FORM = '- `<repository>` `<+|->` `<from>:<line>` `<target>`: <reason>';
@@ -245,7 +247,7 @@ const dirOf = (file) => {
 
 const EMBEDS = /\.(?:vue|svelte|html?)$/i;
 // Languages whose files are not read yet: each has its own piece of work, with its own pins and goldens.
-const PASSED_OVER = new Set(['html', 'swift', 'bash', 'zsh']);
+const PASSED_OVER = new Set(['html', 'bash', 'zsh']);
 
 /** What of one file is parsed: the file itself where its language has an extractor, and the views of what it embeds (a component, a page), each in its own language. */
 function piecesOf(relations, file, language, read) {
@@ -1219,11 +1221,16 @@ async function compareOracles(opts, repo, dir, result, runes, head, explained, s
     c: cOracle(dir, repo, result, findings),
     sass: await sassOracle(dir, repo, result, findings),
     css: await cssOracle(result, findings),
+    // The compiler's index takes a build of the whole package, so the gate does not ask it.
+    ...(opts.command === 'oracles' && { swift: await swiftOracle(dir, repo, result, findings, (line) => process.stdout.write(`${line}\n`)) }),
   };
   const parts = [];
+  let failedToAsk = false;
   for (const [name, o] of Object.entries(outcomes)) {
     if (o.skipped !== undefined) {
       skips.push(`${repo.id} ${name}: ${o.skipped}`);
+      // Nothing else holds a Swift edge to the compiler, so a run that could not ask it has not passed.
+      if (name === 'swift') failedToAsk = true;
       parts.push(`${name} SKIPPED`);
     } else if (o.checked > 0) parts.push(`${name} ${o.checked}`);
   }
@@ -1238,7 +1245,7 @@ async function compareOracles(opts, repo, dir, result, runes, head, explained, s
     if (key === undefined) unexplained.push(f);
     else used.add(key);
   }
-  const status = unexplained.length > 0 ? 'FAIL' : 'ok  ';
+  const status = unexplained.length > 0 || failedToAsk ? 'FAIL' : 'ok  ';
   process.stdout.write(`${status} ${head}; checked: ${parts.join(', ') || 'no oracle applies'}; ${findings.length} disagreements, ${findings.length - unexplained.length} explained\n`);
   reportUnexplained(opts.run, repo, 'oracles', unexplained.map((f) => oracleEntry(repo.id, f)));
   // An entry of an oracle that ran here and matched nothing no longer explains anything: one of the answers moved, or the disagreement is gone. A plain run names it, because a toolchain of another machine can see a disagreement this one does not; --strict, which CI runs with every toolchain installed, fails on it.
@@ -1250,7 +1257,7 @@ async function compareOracles(opts, repo, dir, result, runes, head, explained, s
     if (unused.length > 20) process.stdout.write(`    ... and ${unused.length - 20} more\n`);
     if (opts.strict) process.stdout.write('    --strict: an explanation that matches no disagreement fails the run.\n');
   }
-  return unexplained.length === 0 && !(opts.strict && unused.length > 0);
+  return unexplained.length === 0 && !failedToAsk && !(opts.strict && unused.length > 0);
 }
 
 async function main() {
