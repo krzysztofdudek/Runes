@@ -2,8 +2,9 @@
 //
 // Each repository is fetched by its commit alone into `${RUNES_CORPUS_DIR:-~/.cache/runes/corpus}/<id>@<commit>`, never into a checkout. The files resolution sees are the files git tracks at that commit, through a listed file view, so a stray file on disk cannot move an edge. A golden line is `<from>:<line>\t<resolved file>`, one per resolved reference (a reference that resolves to its own file is no edge), sorted by code unit. A Vue or Svelte component is read as the views `embeddedViews` gives, each in its own language, so one path can hold several; a page is read as HTML and, beside it, as the views of its scripts and styles. Every file is its directory's: the owner the resolver counts ambiguity by is the file's directory, as a consumer that maps one component per directory sees it.
 //
-// Usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]
-import { spawnSync } from 'node:child_process';
+// Usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--jobs <n>] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]
+//   --jobs   how many repositories at a time, each in a process of its own (default 1, all in this one); the lines are the same
+import { fork, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import os from 'node:os';
@@ -19,7 +20,7 @@ const require = createRequire(import.meta.url);
 // The Python the Python and Cargo oracles run; RUNES_CORPUS_PYTHON names another one.
 const PYTHON = process.env.RUNES_CORPUS_PYTHON ?? 'python3';
 
-const USAGE = 'usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]';
+const USAGE = 'usage: node scripts/corpus.mjs [gate|verify|update|oracles] [--only <id>[,<id>]] [--tier routine|heavy|all] [--strict] [--jobs <n>] [--runes <dir>] [--manifest <file>] [--goldens <dir>] [--explained <file>] [--cache <dir>]';
 
 /** A reported failure that ends the run with exit code 1 and a message, never a stack. */
 class CorpusError extends Error {}
@@ -32,6 +33,7 @@ function parseCommandLine(argv) {
       only: { type: 'string', multiple: true },
       tier: { type: 'string' },
       strict: { type: 'boolean' },
+      jobs: { type: 'string' },
       runes: { type: 'string' },
       manifest: { type: 'string' },
       goldens: { type: 'string' },
@@ -43,8 +45,11 @@ function parseCommandLine(argv) {
   if (!['gate', 'verify', 'update', 'oracles'].includes(command) || positionals.length > 1) throw new CorpusError(USAGE);
   const tier = values.tier ?? 'routine';
   if (!['routine', 'heavy', 'all'].includes(tier)) throw new CorpusError(`--tier must be routine, heavy or all, not '${tier}'`);
+  const jobs = Number(values.jobs ?? 1);
+  if (!Number.isInteger(jobs) || jobs < 1) throw new CorpusError(`--jobs must be a number of processes, not '${values.jobs}'`);
   return {
     command,
+    jobs,
     only: (values.only ?? []).flatMap((v) => v.split(',')).map((v) => v.trim()).filter((v) => v !== ''),
     tier,
     strict: values.strict === true,
@@ -1269,6 +1274,51 @@ async function compareOracles(opts, repo, dir, result, runes, head, explained, s
   return unexplained.length === 0 && !failedToAsk && !(opts.strict && unused.length > 0);
 }
 
+/** One repository: its lines go to standard output. Returns how many of its comparisons failed, and what was skipped. */
+async function checkRepository(opts, repo, runes, explained) {
+  let failed = 0;
+  const skips = [];
+  const started = Date.now();
+  // The clone by its real path: TypeScript, PathFinder, go list and the preprocessor answer with real paths, so a cache reached through a symbolic link (macOS's temporary directory) or an 8.3 short name (Windows) must not make every in-repository answer look like one outside it.
+  const dir = realpathSync.native(fetchRepository(repo, opts.cache));
+  const result = await resolveRepository(dir, runes);
+  const head = `${repo.id} @${repo.commit.slice(0, 10)}: ${result.parsed} files parsed, ${result.binaries} binary skipped, ${result.lines.length} edges, ${result.diagnostics.length} diagnostics, ${((Date.now() - started) / 1000).toFixed(1)} s`;
+  if (result.failures.length > 0) {
+    process.stdout.write(`FAIL ${head}: ${result.failures.length} extraction or resolution failures\n`);
+    reportUnexplained(opts.run, repo, 'failures', result.failures);
+    return { failed: 1, skips };
+  }
+  // gate: the edges and the oracles over one resolution of the repository.
+  if (opts.command !== 'oracles' && !compareEdges(opts, repo, result, head, explained)) failed++;
+  if ((opts.command === 'oracles' || opts.command === 'gate') && !(await compareOracles(opts, repo, dir, result, runes, head, explained, skips))) failed++;
+  return { failed, skips };
+}
+
+/** Each repository in a process of its own, `opts.jobs` at a time, and their lines in the order of the manifest, as one process prints them. */
+async function checkApart(opts, selected, print) {
+  // The options but --jobs and --only, which every process gets its own of.
+  const shared = [opts.command, '--manifest', opts.manifest, '--goldens', opts.goldens, '--explained', opts.explained, '--cache', opts.cache, '--runes', opts.runes, ...(opts.strict ? ['--strict'] : [])];
+  const outcomes = new Array(selected.length);
+  let next = 0;
+  let printed = 0;
+  await Promise.all(Array.from({ length: Math.min(opts.jobs, selected.length) }, async () => {
+    while (next < selected.length) {
+      const at = next++;
+      const child = fork(fileURLToPath(import.meta.url), [...shared, '--only', selected[at].id], { env: { ...process.env, RUNES_CORPUS_PART: '1' }, stdio: ['ignore', 'pipe', 'pipe', 'ipc'] });
+      let text = '';
+      let answer;
+      for (const stream of [child.stdout, child.stderr]) stream.setEncoding('utf8').on('data', (d) => { text += d; });
+      child.on('message', (m) => { answer = m; });
+      const code = await new Promise((resolve) => { child.on('close', (status, signal) => resolve(status ?? signal)); });
+      // A process that ends without its answer has checked nothing.
+      if (answer === undefined) text += `FAIL ${selected[at].id}: its process ended with ${code} and no answer\n`;
+      outcomes[at] = { failed: 1, skips: [], ...answer, text };
+      while (outcomes[printed] !== undefined) print(outcomes[printed++].text);
+    }
+  }));
+  return outcomes;
+}
+
 async function main() {
   const opts = parseCommandLine(process.argv.slice(2));
   const repos = loadManifest(opts.manifest);
@@ -1277,25 +1327,18 @@ async function main() {
   const runes = await loadRunes(opts.runes);
   const tree = describeTree(runes.dir);
   opts.run = { cache: opts.cache, tree: `${runes.dir}${tree}`, reports: undefined };
-  process.stdout.write(`corpus ${opts.command}: ${selected.length} repositories, Runes ${runes.version} from ${path.relative(process.cwd(), runes.dir) || '.'}${tree}, cache ${opts.cache}\n`);
-  let failed = 0;
-  const skips = [];
-  for (const repo of selected) {
-    const started = Date.now();
-    // The clone by its real path: TypeScript, PathFinder, go list and the preprocessor answer with real paths, so a cache reached through a symbolic link (macOS's temporary directory) or an 8.3 short name (Windows) must not make every in-repository answer look like one outside it.
-    const dir = realpathSync.native(fetchRepository(repo, opts.cache));
-    const result = await resolveRepository(dir, runes);
-    const head = `${repo.id} @${repo.commit.slice(0, 10)}: ${result.parsed} files parsed, ${result.binaries} binary skipped, ${result.lines.length} edges, ${result.diagnostics.length} diagnostics, ${((Date.now() - started) / 1000).toFixed(1)} s`;
-    if (result.failures.length > 0) {
-      failed++;
-      process.stdout.write(`FAIL ${head}: ${result.failures.length} extraction or resolution failures\n`);
-      reportUnexplained(opts.run, repo, 'failures', result.failures);
-      continue;
-    }
-    // gate: the edges and the oracles over one resolution of the repository.
-    if (opts.command !== 'oracles' && !compareEdges(opts, repo, result, head, explained)) failed++;
-    if ((opts.command === 'oracles' || opts.command === 'gate') && !(await compareOracles(opts, repo, dir, result, runes, head, explained, skips))) failed++;
+  if (process.env.RUNES_CORPUS_PART !== undefined && process.send !== undefined) {
+    const outcome = await checkRepository(opts, selected[0], runes, explained);
+    await new Promise((resolve) => { process.send(outcome, resolve); });
+    process.disconnect();
+    return outcome.failed > 0 ? 1 : 0;
   }
+  process.stdout.write(`corpus ${opts.command}: ${selected.length} repositories, Runes ${runes.version} from ${path.relative(process.cwd(), runes.dir) || '.'}${tree}, cache ${opts.cache}\n`);
+  const outcomes = [];
+  if (opts.jobs > 1) outcomes.push(...(await checkApart(opts, selected, (text) => process.stdout.write(text))));
+  else for (const repo of selected) outcomes.push(await checkRepository(opts, repo, runes, explained));
+  let failed = outcomes.reduce((sum, o) => sum + o.failed, 0);
+  const skips = outcomes.flatMap((o) => o.skips);
   if (skips.length > 0) {
     process.stdout.write(`\nSKIPPED, not passed (${skips.length}):\n${skips.map((s) => `  ${s}\n`).join('')}`);
     if (opts.strict) {
