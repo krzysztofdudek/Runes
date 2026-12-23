@@ -1,4 +1,62 @@
+import { cssDropped } from './css-dropped.mjs';
+import { cssAddress } from './css-text.mjs';
+import { lineReader } from './lines.mjs';
+import { single } from './types.mjs';
+/** The functions whose bare strings are addresses, their vendor prefix aside. */
+const STRING_FUNCTIONS = new Set(['src', 'image-set']);
+function functionName(node) {
+    const first = node.firstNamedChild;
+    return first?.type === 'function_name' ? first.text.toLowerCase().replace(/^-\w+-/, '') : '';
+}
+/** The strings that are addresses of `src()` or `image-set()`: its own arguments, not those of a function inside it, as `type()`. */
+function addressStrings(call, name) {
+    if (!STRING_FUNCTIONS.has(name))
+        return [];
+    const list = call.namedChildren.find((child) => child.type === 'arguments' || child.type === 'raw_group');
+    if (list === undefined)
+        return [];
+    const parts = list.namedChildren.filter((child) => child.type !== 'block_comment');
+    if (name === 'image-set')
+        return parts.flatMap((part) => (part.type === 'string' ? [part] : part.type === 'argument' ? part.namedChildren.filter((child) => child.type === 'string') : []));
+    // As in `@import`: one string, then modifiers, with no `var()` among them.
+    const [string, ...modifiers] = parts[0]?.type === 'argument' ? parts[0].namedChildren : parts;
+    return string?.type !== 'string' || modifiers.some((child) => child.type === 'string' || /^var\(/i.test(child.text)) ? [] : [string];
+}
+/** Whether the address names a file at all. Empty, a query or a fragment alone and `data:` do not. */
+const namesAFile = (specifier) => specifier !== '' && !/^(?:[?#]|data:)/i.test(specifier);
+/** A custom property is read where `var()` stands by a browser and where it is set by a bundler, so a relative address in it names no one file. */
+const relative = (specifier) => !/^(?:[a-z][a-z0-9+.-]*:|[/~])/i.test(specifier);
 /** The addresses in values. */
-export function cssUrlUses(_file) {
-    return [];
+export function cssUrlUses(file) {
+    // Which of them Sass leaves where they stand is not read yet.
+    if (file.language !== 'css')
+        return [];
+    const declarations = file.tree.rootNode.descendantsOfType('property_declaration');
+    if (declarations.length === 0)
+        return [];
+    const dropped = cssDropped(file);
+    const lineOf = lineReader(file.content);
+    const out = [];
+    // A declaration may stand inside the value of a custom property, and its addresses are not read twice.
+    const seen = new Set();
+    for (const declaration of declarations) {
+        if (dropped(declaration))
+            continue;
+        const custom = declaration.firstNamedChild?.text.startsWith('--') === true;
+        for (const node of declaration.descendantsOfType(['url', 'call_expression'])) {
+            if (seen.has(node.id))
+                continue;
+            seen.add(node.id);
+            const name = functionName(node);
+            const found = name === 'url'
+                ? [[cssAddress(node, file.language), 'url']]
+                : addressStrings(node, name).map((string) => [cssAddress(string, file.language), 'url-string']);
+            for (const [address, form] of found) {
+                if (address === undefined || !namesAFile(address.specifier))
+                    continue;
+                out.push(single({ kind: 'path', specifier: address.specifier, callForm: custom && relative(address.specifier) ? 'computed' : form }, 'import', lineOf(address)));
+            }
+        }
+    }
+    return out;
 }

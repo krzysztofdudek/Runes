@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: every other use, and of the search what an asset address and a Sass load ask beyond the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
+**(not built yet: every other use, and of the search what a Sass load asks beyond the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import`, `url()`, `src()` and `image-set()` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
@@ -86,7 +86,7 @@ For `'style-import'` and `'style-from'`. The first step that answers ends the se
 2. **The name.** `?` and `#` end it, except a `#` at the start, which step 6 reads. `%20` is a space. A `%` without two hex digits stays as written. A pattern (`*`) is `unfollowed`, and so is an address with a space at its start or end: a browser and webpack take the space off, postcss-import and esbuild do not.
 3. **Beside the sheet.** `./a.css`, `../a.css` and a bare `a.css` are joined to the sheet's folder: that very file, then the name with `.css` added. A path that climbs out of the repository is `outside`.
    - A bare address whose first name is also a package (`@import "ui"`, `@import "ui/a.css"`, `@reference "ui"`): Tailwind takes the package and the others the file. A package of the repository makes it `ambiguous`, a declared dependency `unfollowed`. When the package of the repository has no stylesheet for the address, Tailwind finds nothing and the file stands. When the package names one that is not there, the answer is `unfollowed`, because a build may write it. `tailwindcss` is always the package. `'style-from'` has no such exception.
-   - A bare address that an alias of step 6 takes to another file: `ambiguous`. Vite and esbuild ask the alias first, webpack and the browser the folder. The same holds for a relative address where an alias has a key such as `./part`.
+   - A bare address that an alias of step 6 also takes follows the tool of the folder: Vite asks the alias first and webpack the folder, so under Vite alone the alias wins, under webpack alone the folder, and where both are configured two different files are `ambiguous`. Without either, an alias of `paths` that takes it to another file makes it `ambiguous`. So does any alias in `'style-from'`, and an alias with a key such as `./part` for a relative address.
 4. **A folder.** Its `index.css`, or the stylesheet its `package.json` names in `style` or `main`. When two of them are there and differ: `ambiguous`. The same goes for a field `css`, which webpack alone reads, and for `exports` where neither `style` nor `main` is set, which Vite alone reads. A field that names a stylesheet which is not there makes the address `unfollowed`.
 5. **`/a.css` and `~/a.css`.** From the folder of the nearest Vite or webpack configuration at or above the sheet, and where there is none, from the folder of the nearest `package.json`: the file, the file with `.css`, the folder. Only the bundlers read such an address, so in a folder `style` goes before `main`, and `main` before `index.css`.
    - `/a.css`: Vite takes `public/a.css`, then an alias, then its root. webpack takes its root, then an alias. Without a configuration a file in the root and another in `public/` are `ambiguous`, and one in `public/` alone is `unfollowed`, because the project may not be Vite's.
@@ -105,15 +105,16 @@ A `_` is never added to a CSS name. That is Sass's habit.
 - An alias that cannot be read, such as a regular expression, may take an address that Runes finds beside the sheet or in a package.
 - `postcss-import` with a `resolve` of its own may take any address elsewhere. Runes keeps the file beside the sheet and the package.
 - In a package, esbuild reads `main` and never `style`, postcss-import reads no `exports`, and Tailwind takes `index.css` before `main`. Runes follows Vite and webpack.
+- esbuild takes no condition `style` for a `#` import, where Runes does.
 - webpack 5.114 applies the `paths` of a tsconfig by itself in a TypeScript project, before the packages. Runes reads no `paths` beside a webpack configuration.
 
 ## Which file an asset address names
 
 For `'url'` and `'url-string'`. Steps 1 and 2 as above, then:
 
-1. The exact file beside the sheet, with or without `./`. No ending is added and a folder is never a target. A bare address that an alias takes to another file is `ambiguous`: every bundler asks the alias first, and the browser knows none.
+1. The exact file beside the sheet, with or without `./`. No ending is added and a folder is never a target. A bare address that an alias also takes follows the tool, as in step 3 above. Without a Vite or webpack configuration an alias of `paths` that takes it to another file makes it `ambiguous`.
 2. `/a.png`, `~/a.png`: step 5 above, for the exact file. For `/a.png` webpack asks an alias before its root, as Vite does.
-3. An alias, then a package of the repository: steps 6 and 7 above, for the exact file.
+3. An alias, then a package of the repository: steps 6 and 7 above, for the exact file. The conditions of `exports` are not those of a stylesheet. For a file of a `url()` Vite holds `import`, `browser`, `module`, `default` and the mode of the build, `development` or `production`; webpack with css-loader holds `browser`, `webpack`, `default` and the mode. Neither holds `style`. Each tool of the folder is read in each mode, and without a configuration both tools are. Two different files are `ambiguous`, and a reading that finds no file makes the address `unfollowed`.
 4. Nothing found: `outside` when the first name is a declared dependency, else `unfollowed`.
 
 The target needs no grammar: any file the `FileView` lists can be one.

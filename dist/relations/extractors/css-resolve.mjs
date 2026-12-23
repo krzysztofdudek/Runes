@@ -67,7 +67,7 @@ export function fileLookup(files) {
     };
 }
 /** One answer from every reading that finds something: the file they agree on, or all their files. A reading that leaves the repository, or finds a file Runes cannot see, may lead anywhere. */
-function agreed(readings) {
+export function agreed(readings) {
     const found = readings.filter((reading) => reading !== undefined);
     if (found.length > 0 && found.every((reading) => 'miss' in reading && reading.miss === 'outside'))
         return OUTSIDE;
@@ -127,7 +127,9 @@ function besideOrNamed(name, asked) {
     if (beside !== undefined) {
         if (!('file' in beside))
             return beside;
-        const readings = [beside, alias.answer];
+        // Vite asks an alias before the folder of the sheet and webpack after it. The design settles this for a bare `@import` and `url()`.
+        const byBundler = bare && alias.taken && settings.bundler !== undefined && !isComposed(asked);
+        const readings = byBundler ? [byTool(asked, { vite: () => alias.answer, webpack: () => beside, neither: () => undefined })] : [beside, alias.answer];
         if (mayBePackage !== undefined) {
             const found = packaged(name, asked);
             if (!isOutside(found))
