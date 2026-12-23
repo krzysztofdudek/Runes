@@ -147,7 +147,7 @@ A name that no package can have, such as `"{{ url }}"` or `"<%= x %>"`, is `unfo
 
 An Angular component names its template and its stylesheets. That is written in TypeScript, so the TypeScript reader gives it: `templateUrl`, `styleUrl` and each string of `styleUrls` in the object of a class's `@Component(…)`, from the folder of the component, with `./` or without. `specifier` always starts with `.` or `/`, as for `new URL(…, import.meta.url)`. In Angular Components all 642 `templateUrl` lead to a file and name 639 of its 696 templates. A `styleUrl` that names `a.css` where only `a.scss` exists is `unfollowed`. So is an address that starts with `/`: Angular's command line counts it from the folder of the component, its compiler alone from `rootDirs`, and helpers that write `@Component` for AngularJS from the site.
 
-Stencil's `@Component` writes `styleUrl` and `styleUrls` from the same folder, so its strings give uses too. Its object with a stylesheet for each platform, `styleUrls: { ios: 'a.ios.scss' }`, gives none.
+Stencil's `@Component` writes `styleUrl` and `styleUrls` from the same folder, so its strings give uses too. In its object with a stylesheet for each platform, `styleUrls: { ios: './a.ios.scss', md: './a.md.scss' }`, each plain string gives a use, as in an array.
 
 `templateUrl` anywhere else, such as in a route of AngularJS, counts from the page and gives no use.
 
