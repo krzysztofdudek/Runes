@@ -245,7 +245,7 @@ const dirOf = (file) => {
 
 const EMBEDS = /\.(?:vue|svelte|html?)$/i;
 // Languages whose files are not read yet: each has its own piece of work, with its own pins and goldens.
-const PASSED_OVER = new Set(['html', 'swift', 'bash', 'zsh']);
+const PASSED_OVER = new Set(['html', 'swift']);
 
 /** What of one file is parsed: the file itself where its language has an extractor, and the views of what it embeds (a component, a page), each in its own language. */
 function piecesOf(relations, file, language, read) {
