@@ -1,7 +1,7 @@
 import { walk } from '../../ast/walk.mjs';
 import { walkScoped } from './scope-walk.mjs';
 import { swiftKey } from './swift-facts.mjs';
-import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftStatic, swiftSupers, swiftTypeParameters, swiftTypesNamed } from './swift-syntax.mjs';
+import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftStatic, swiftSupers, swiftTooDeep, swiftTypeParameters, swiftTypesNamed } from './swift-syntax.mjs';
 /** How many times over the text of the file is scanned for the names of damaged types, one inside another. */
 const DAMAGED_TEXT_BUDGET = 4;
 // Any character past ASCII counts as one of a name: Swift allows most of them, emoji among them, and a name too many only keeps a search from an answer.
@@ -131,6 +131,7 @@ export function swiftFileFacts(root, lineOf, count = () => { }) {
         return at === -1 ? Infinity : at + root.startIndex;
     };
     const untilFirstBody = (node) => Math.min(damage.from, firstBodyEnd(node, braceAfter, lineOf, count));
+    let tooDeep = false;
     const file = { unseen: new Set(), certain: damage.stray ? untilFirstBody(root) : damage.from };
     /** A `}` too many moves what a type declares into the type around it, and leaves neither with an error. */
     const certainIn = (node) => (damage.stray || (damage.unbalanced && node.hasError) ? untilFirstBody(node) : Infinity);
@@ -235,6 +236,11 @@ export function swiftFileFacts(root, lineOf, count = () => { }) {
         if (node.type === 'extension_declaration')
             return extend(node, scope);
         const { place, sink } = scope;
+        if (swiftTooDeep(place, node)) {
+            declaredIn(node);
+            tooDeep = true;
+            return false;
+        }
         const kind = DECLARED_KINDS.get(node.type);
         const found = kind === undefined && sink === undefined ? undefined : declaredNames(node, count);
         if (found !== undefined) {
@@ -253,7 +259,7 @@ export function swiftFileFacts(root, lineOf, count = () => { }) {
     for (const { from, to } of lists)
         for (const name of from)
             to.push(name);
-    return { damaged: root.hasError, unseen: [...file.unseen], imports, declarations, extensions };
+    return { damaged: root.hasError || tooDeep, unseen: [...file.unseen], imports, declarations, extensions };
 }
 /** What a `typealias` stands for, by written names. */
 function aliasOf(node) {
