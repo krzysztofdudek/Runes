@@ -1,4 +1,5 @@
 // A specifier with a URL scheme and the address of `new URL(…, import.meta.url)`: what each use comes to.
+import path from 'node:path';
 import { pathToFileURL, fileURLToPath } from 'node:url';
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { makeResolver, makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
@@ -124,7 +125,7 @@ describe('new URL(…, import.meta.url)', () => {
       const url = new URL(address, base);
       url.search = '';
       url.hash = '';
-      expect(fileURLToPath(url)).toBe(`/repo/${expected}`);
+      expect(fileURLToPath(url)).toBe(path.resolve('/repo', expected));
     }
   });
 });

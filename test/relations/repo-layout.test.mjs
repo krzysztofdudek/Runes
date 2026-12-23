@@ -63,10 +63,12 @@ describe('filesNamed', () => {
   });
 
   it('takes a name in another case for another name, on a disk and in a listed view', () => {
-    writeFileSync(path.join(root, 'lib/X.sh'), '');
-    for (const source of [diskFileView(root, false), listedFileView([...FILES, 'lib/X.sh'], () => undefined)]) {
+    // A folder of its own: the disks of macOS and Windows hold one of `lib/x.sh` and `lib/X.sh`, not both.
+    mkdirSync(path.join(root, 'upper'));
+    writeFileSync(path.join(root, 'upper/X.sh'), '');
+    for (const source of [diskFileView(root, false), listedFileView([...FILES, 'upper/X.sh'], () => undefined)]) {
       const layout = layoutOf(source);
-      expect(layout.filesNamed('X.sh')).toEqual(['lib/X.sh']);
+      expect(layout.filesNamed('X.sh')).toEqual(['upper/X.sh']);
       expect(layout.filesNamed('x.sh')).toEqual(FOUND);
     }
   });
