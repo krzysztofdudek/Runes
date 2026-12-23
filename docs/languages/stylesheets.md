@@ -1,6 +1,6 @@
 # Stylesheets: CSS and SCSS
 
-**(not built yet: every other use, and of the search what an asset address and a Sass load ask beyond the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
+**(not built yet: every other use, and of the search what an asset address asks beyond the file beside the sheet.)** The two languages and their grammars are there, so both kinds of file parse. Of the uses of a stylesheet Runes reads `@import` in a `.css` file, and in a `.scss` file what Sass loads (`@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()`). An edge to a stylesheet also comes from TypeScript, JavaScript, Vue and Svelte code.
 
 What Runes reads in a `.css` and a `.scss` file, which file each address leads to, and what a consumer does to get it. Where the browser and the build tools agree on a file, Runes gives an edge. Where they disagree, it gives none and says so.
 
@@ -128,10 +128,10 @@ For `'sass-use'` and `'sass-import'`.
 2. `\` reads as `/`, `?` and `#` end the path, `%61` is decoded.
 3. **Beside the file that loads,** by the lookup below. A path that climbs out of the repository is `outside`.
 4. **An alias** of Vite or webpack, then the lookup from there. One that cannot be read stops nothing.
-5. **A package of the repository,** one `~` or `pkg:` at the start taken off; `~/a` is no package. With `exports`: the first of the conditions `sass`, `style` and `default` in the order of the file, for the path and its spellings with an ending and a `_`; a path it does not list is `unfollowed`. Without: `sass`, `style`, `main` when it names a stylesheet, then the lookup of `index`; for a path, the lookup in the package's folder.
-6. **The load paths** below, in their order. Sass tries them for `./a` and `../a` too.
-7. **`/a`:** from the folder of the nearest Vite or webpack configuration at or above the file. Without one Sass means the root of the disk: `outside`.
-8. **Nothing found.** `outside` for a declared dependency, for a name after `~` or `pkg:` and for an address with any other scheme (`http:`, Hugo's `hugo:`). `unfollowed` for everything else: a path, `~/a`, and a bare name no `package.json` declares.
+5. **A package of the repository,** one `~` or `pkg:` at the start taken off; `~/a` is no package. With `exports`: the first of the conditions `sass`, `style` and `default` in the order of the file, for the path and its spellings with an ending and a `_`; a path it does not list is `unfollowed`. The build tools add the conditions of their mode (`import`, `production`, `development` and the like): where one of them leads to another stylesheet, `ambiguous`. Without `exports`: `sass`, `style`, `main` when it names a stylesheet, then the lookup of `index`; for a path, the lookup in the package's folder. A package of the repository that has no stylesheet for the address ends the search as `unfollowed`.
+6. **The load paths** below, in their order. Sass tries them for `./a` and `../a` too. A name a `package.json` declares as a dependency is `unfollowed` even when a load path holds it: Vite and webpack take the dependency first, and what it holds is not seen. A dependency that is the compiler itself (`sass`, `sass-embedded`, `node-sass`) holds no sheets and takes nothing.
+7. **`/a`:** from the folder of the nearest Vite or webpack configuration at or above the file. Without one Sass means the root of the disk: `outside`. A Vite configuration that sets `root` or `publicDir` leaves it `unfollowed`, as for CSS.
+8. **Nothing found.** `outside` for a declared dependency other than the compiler, for a name after `~` or `pkg:` and for an address with any other scheme (`http:`, Hugo's `hugo:`). `unfollowed` for everything else: a path, `~/a`, a name the compiler's package shares (`sass/utilities`), a name an alias may take, and a bare name no `package.json` declares.
 
 **The lookup at one place `P`:**
 
@@ -214,7 +214,7 @@ A stylesheet declares no keys, so nothing has to be read before it and a consume
 | a relative address in a custom property | an edge would need every `var()` of the repository: three kinds of keys, and a consumer that reads every stylesheet before it answers for one. A consumer that reads only a part of them would get a wrong edge. The 14 projects of the research hold about 100 such addresses, 86 of them in pdf.js |
 | `.pcss`, `.postcss` and `.sss` | their syntax depends on PostCSS plugins in a configuration Runes does not read, or on indentation, and no such file was measured. They can be targets |
 | load paths in `webpack.config.*` and `next.config.*` | the 15 projects of the research hold 31 webpack and 17 Next.js configurations, and none writes such a path out. GitLab computes its own. A missing name is `unfollowed` |
-| load paths of Parcel (`.sassrc`), Jekyll, Hugo, esbuild plugins, `SASS_PATH`, `--load-path` in a script and importers written in JavaScript | each is a format of its own for few addresses. Bulma's 71 come from `--load-path=..` in a script of `docs/package.json`. Gutenberg, Carbon and Nextcloud set paths this way too. A missing name is `unfollowed`, so nothing wrong is said |
+| load paths of Parcel (`.sassrc`), Jekyll, Hugo, esbuild plugins, `SASS_PATH`, `--load-path` in a script and importers written in JavaScript | each is a format of its own for few addresses. Bulma's 71 `sass/…` addresses come from `--load-path=..` in a script of `docs/package.json`, and stay `unfollowed` although Bulma declares `sass`. Gutenberg, Carbon and Nextcloud set paths this way too. A missing name is `unfollowed`, so nothing wrong is said |
 | a keyword or a module reached another way: `@\69mport`, `@us\65`, `sass:meta` forwarded by another file, `meta.apply()` | nobody in the research writes them. They give no use |
 | styles in Astro files, in templates of JavaScript (``css`…` ``) and in `styles` of an Angular component | Runes has no view of the first, and the others are strings of a script |
 | tsconfig `paths` in a Sass load | the research read how Angular does it and did not run it. Such a name is `unfollowed` |
