@@ -1,0 +1,45 @@
+// The cases of the group "modules" of Swift in the catalogue.
+import { describe, it } from '../../helpers/expect.mjs';
+import { runCase } from '../reference-case-runner.mjs';
+
+describe('swift modules: reference cases', () => {
+  it('swift-private-hides-imported-silence', async () => { await runCase('swift-private-hides-imported-silence'); });
+  it('swift-import-own-module-edge', async () => { await runCase('swift-import-own-module-edge'); });
+  it('swift-import-library-outside-silence', async () => { await runCase('swift-import-library-outside-silence'); });
+  it('swift-import-split-module-silence', async () => { await runCase('swift-import-split-module-silence'); });
+  it('swift-import-single-declaration-edge', async () => { await runCase('swift-import-single-declaration-edge'); });
+  it('swift-import-attributes-and-access-edge', async () => { await runCase('swift-import-attributes-and-access-edge'); });
+  it('swift-own-type-before-imported-edge', async () => { await runCase('swift-own-type-before-imported-edge'); });
+  it('swift-same-name-in-unimported-module-edge', async () => { await runCase('swift-same-name-in-unimported-module-edge'); });
+  it('swift-two-imports-same-name-silence', async () => { await runCase('swift-two-imports-same-name-silence'); });
+  it('swift-scoped-import-breaks-tie-edge', async () => { await runCase('swift-scoped-import-breaks-tie-edge'); });
+  it('swift-library-scoped-import-takes-the-name-silence', async () => { await runCase('swift-library-scoped-import-takes-the-name-silence'); });
+  it('swift-module-selector-edge', async () => { await runCase('swift-module-selector-edge'); });
+  it('swift-type-named-as-module-hides-module-edge', async () => { await runCase('swift-type-named-as-module-hides-module-edge'); });
+  it('swift-reexported-module-edge', async () => { await runCase('swift-reexported-module-edge'); });
+  it('swift-module-name-with-hyphen-edge', async () => { await runCase('swift-module-name-with-hyphen-edge'); });
+  it('swift-internal-type-of-other-module-silence', async () => { await runCase('swift-internal-type-of-other-module-silence'); });
+  it('swift-package-explicit-path-target-edge', async () => { await runCase('swift-package-explicit-path-target-edge'); });
+  it('swift-package-excluded-file-silence', async () => { await runCase('swift-package-excluded-file-silence'); });
+  it('swift-package-computed-target-silence', async () => { await runCase('swift-package-computed-target-silence'); });
+  it('swift-scoped-import-does-not-open-module-edge', async () => { await runCase('swift-scoped-import-does-not-open-module-edge'); });
+  it('swift-exported-name-through-other-module-silence', async () => { await runCase('swift-exported-name-through-other-module-silence'); });
+  it('swift-extension-type-of-other-module-hidden-edge', async () => { await runCase('swift-extension-type-of-other-module-hidden-edge'); });
+  it('swift-own-function-hides-imported-type-silence', async () => { await runCase('swift-own-function-hides-imported-type-silence'); });
+  it('swift-two-imports-chosen-by-member-edge', async () => { await runCase('swift-two-imports-chosen-by-member-edge'); });
+  it('swift-two-imports-no-such-member-silence', async () => { await runCase('swift-two-imports-no-such-member-silence'); });
+  it('swift-two-imports-type-position-silence', async () => { await runCase('swift-two-imports-type-position-silence'); });
+  it('swift-module-name-in-two-packages-edge', async () => { await runCase('swift-module-name-in-two-packages-edge'); });
+  it('swift-package-of-the-repository-edge', async () => { await runCase('swift-package-of-the-repository-edge'); });
+  it('swift-package-not-reached-silence', async () => { await runCase('swift-package-not-reached-silence'); });
+  it('swift-no-target-import-and-name-edge', async () => { await runCase('swift-no-target-import-and-name-edge'); });
+  it('swift-no-target-own-name-silence', async () => { await runCase('swift-no-target-own-name-silence'); });
+  it('swift-package-default-folder-source-edge', async () => { await runCase('swift-package-default-folder-source-edge'); });
+  it('swift-package-only-target-takes-folder-edge', async () => { await runCase('swift-package-only-target-takes-folder-edge'); });
+  it('swift-package-sources-list-silence', async () => { await runCase('swift-package-sources-list-silence'); });
+  it('swift-package-inside-package-edge', async () => { await runCase('swift-package-inside-package-edge'); });
+  it('swift-import-c-target-edge', async () => { await runCase('swift-import-c-target-edge'); });
+  it('swift-testable-import-sees-internal-edge', async () => { await runCase('swift-testable-import-sees-internal-edge'); });
+  it('swift-package-access-in-package-edge', async () => { await runCase('swift-package-access-in-package-edge'); });
+  it('swift-library-and-import-same-name-trap', async () => { await runCase('swift-library-and-import-same-name-trap'); });
+});

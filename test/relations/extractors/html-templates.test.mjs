@@ -1,7 +1,7 @@
 // The signs and tags of other tools' templates, beside the catalogue cases: what only looks like one, and that a page full of them is read in steps that grow with its length.
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cpu, withinTextSteps, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, counted, withinTextSteps, withinTreeSteps } from '../../helpers/work.mjs';
 import { htmlExtractor } from '../../../dist/relations/extractors/html.mjs';
 import { isTemplateAddress, templateParts, templateTagUses } from '../../../dist/relations/extractors/html-templates.mjs';
 
@@ -137,15 +137,15 @@ describe('HTML: the tags of other tools that pull in a file', () => {
   }
 
   const BIG = {
-    '50 000 signs': (factor) => '<img src="{{ x }}.png"><p>{% include "a" %} {{ partial "b" . }}</p><div th:replace="c"></div>\n'.repeat(12_500 * factor),
-    'tags nobody closes': (factor) => `${'{% include {{ partial "a" '.repeat(40_000 * factor)}`,
-    'tags that close far away': (factor) => `${'{% include '.repeat(40_000 * factor)}${'x'.repeat(400_000 * factor)}%}${'{% from "a" %}\n'.repeat(10_000 * factor)}`,
+    '12 000 signs': (factor) => '<img src="{{ x }}.png"><p>{% include "a" %} {{ partial "b" . }}</p><div th:replace="c"></div>\n'.repeat(3_200 * factor),
+    'tags nobody closes': (factor) => `${'{% include {{ partial "a" '.repeat(10_000 * factor)}`,
+    'tags that close far away': (factor) => `${'{% include '.repeat(10_000 * factor)}${'x'.repeat(100_000 * factor)}%}${'{% from "a" %}\n'.repeat(2_400 * factor)}`,
   };
   for (const [name, page] of Object.entries(BIG)) {
     it(`a big page is read in linear time: ${name}`, async () => {
       const read = (code) => withParsedFile('x.html', code, (tree) => {
-        const { value, ms } = cpu(() => withinTreeSteps(tree.rootNode, 20 * code.length, () => htmlExtractor.uses(parsedFile('x.html', code, tree, 'html'))));
-        return { value: value.value, ms };
+        const { value, steps } = counted(() => withinTreeSteps(tree.rootNode, 20 * code.length, () => htmlExtractor.uses(parsedFile('x.html', code, tree, 'html'))));
+        return { value: value.value, steps };
       });
       await assertLinear(() => read(page(1 / 8)), () => read(page(1)));
     });

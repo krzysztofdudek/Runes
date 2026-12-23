@@ -1,6 +1,6 @@
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cheapest, cpu, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, counted, SMALL, withinTreeSteps } from '../../helpers/work.mjs';
 import { listedFileView, makeResolvePathToFile } from '@chrisdudek/runes/relations';
 import { cssFromUses } from '../../../dist/relations/extractors/css-from.mjs';
 import { resolveCssToolModule } from '../../../dist/relations/extractors/css-tool-module.mjs';
@@ -161,8 +161,8 @@ describe('a long sheet', () => {
   };
   for (const [name, make] of Object.entries(TEXTS)) {
     it(`is read in linear time: ${name}`, async () => {
-      const run = (n) => read(make(n), (file) => cheapest(() => cpu(() => cssFromUses(file).length)));
-      await assertLinear(() => run(4000 * SMALL), () => run(4000));
+      const run = (n) => read(make(n), (file) => counted(() => cssFromUses(file).length));
+      await assertLinear(() => run(1000 * SMALL), () => run(1000));
     });
     it(`takes no more tree steps than the sheet has characters: ${name}`, async () => {
       const code = make(4000);

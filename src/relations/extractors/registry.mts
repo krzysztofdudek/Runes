@@ -13,6 +13,7 @@ import { rubyExtractor } from './ruby.mjs';
 import { cssExtractor } from './css.mjs';
 import { scssExtractor } from './scss.mjs';
 import { htmlExtractor } from './html.mjs';
+import { swiftExtractor } from './swift.mjs';
 import { shellExtractor } from './shell.mjs';
 
 const EXTRACTORS: DependencyExtractor[] = [
@@ -30,6 +31,7 @@ const EXTRACTORS: DependencyExtractor[] = [
   cssExtractor, // CSS (.css)
   scssExtractor, // SCSS (.scss)
   htmlExtractor, // HTML (.html/.htm)
+  swiftExtractor, // Swift (.swift) — names over the whole repository, resolved as a path
   shellExtractor, // shell scripts (bash, zsh)
 ];
 

@@ -1137,3 +1137,26 @@ describe('a use written in a shell script', () => {
     expect(resolve('B.sh', 'app/a.sh', 'bash', false, undefined, 'script-file')).toBe('app/B.sh');
   });
 });
+
+describe('the types around a use', () => {
+  const hint = { kind: 'path', specifier: 'Order', callForm: 'swift-type', within: 'Card+Found' };
+  const make = (resolvePathToFile) => makeResolver({ ownerIndex: { ownerOf: () => 'o' }, symbolTable: new SymbolTable(), resolvePathToFile });
+
+  it('reach the path function and explainMiss as the seventh argument', () => {
+    const seen = [];
+    const resolve = (...args) => { seen.push(['resolve', args.length, args[6]]); return undefined; };
+    resolve.explainMiss = (...args) => { seen.push(['miss', args.length, args[6]]); return 'unfollowed'; };
+    const r = make(resolve);
+    r.resolve(hint, 'a.swift', 'swift');
+    r.classify(hint, 'a.swift', 'swift');
+    r.resolveFile(hint, 'a.swift', 'swift');
+    expect(r.classifyUse([hint], 'a.swift', 'swift')).toEqual({ kind: 'absent', reason: 'unfollowed' });
+    expect(seen.map(([which]) => which).filter((which, i, all) => all.indexOf(which) === i).sort()).toEqual(['miss', 'resolve']);
+    expect(seen.every(([, length, within]) => length === 7 && within === 'Card+Found')).toBe(true);
+  });
+  it('are not needed by a function that takes six arguments', () => {
+    const r = make((specifier, fromFile, language, isPackage, symbolTable, callForm) => (callForm === 'swift-type' ? 'b.swift' : undefined));
+    expect(r.resolve(hint, 'a.swift', 'swift')).toEqual({ owner: 'o', resolvedFile: 'b.swift' });
+    expect(r.classifyUse([hint], 'a.swift', 'swift')).toEqual({ kind: 'resolved', owner: 'o', resolvedFile: 'b.swift' });
+  });
+});

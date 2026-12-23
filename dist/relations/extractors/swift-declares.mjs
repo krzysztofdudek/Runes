@@ -52,6 +52,22 @@ function damageOf(root, lineOf, count) {
     });
     return out;
 }
+/** The text of a node without its comments and the strings closed on their own line: prose, where a word before a name is no keyword cut short. */
+function withoutProse(node, count) {
+    const text = node.text;
+    let out = '';
+    let from = 0;
+    walk(node, (inner) => {
+        count();
+        const prose = inner.type === 'line_comment' || inner.type === 'block_comment' || (inner.type === 'string_literal' && !inner.hasError && inner.startPosition.row === inner.endPosition.row);
+        if (!prose)
+            return true;
+        out += text.slice(from, inner.startIndex - node.startIndex);
+        from = inner.endIndex - node.startIndex;
+        return false;
+    });
+    return out + text.slice(from);
+}
 /** The names a pattern of `let` or `var` binds, in the order written. */
 function patternNames(pattern, count) {
     const out = [];
@@ -125,17 +141,18 @@ export function swiftFileFacts(root, lineOf, count = () => { }) {
         count(text.length);
         return [...new Set((text.match(NAMES) ?? []).map(bare))];
     };
-    /** What a text may declare, whatever the tree says of it. */
-    const declaredIn = (text) => {
+    /** What the text of a node may declare, whatever the tree says of it. */
+    const declaredIn = (node) => {
+        const text = node.text;
         count(text.length);
         for (const match of text.matchAll(DECLARED_IN_TEXT))
             file.unseen.add(bare(match[1]));
-        for (const match of text.matchAll(AFTER_A_WORD))
+        for (const match of withoutProse(node, count).matchAll(AFTER_A_WORD))
             if (!BEFORE_A_USE.has(match[1]))
                 file.unseen.add(bare(match[2]));
     };
     if (root.hasError)
-        declaredIn(text);
+        declaredIn(root);
     /** An `unseen` of a record, filled in as the names are met and written out at the end. */
     const unseenList = (from) => {
         const to = [];
@@ -174,7 +191,7 @@ export function swiftFileFacts(root, lineOf, count = () => { }) {
     const extend = (node, scope) => {
         const name = swiftExtendedName(node);
         if (name === undefined) {
-            declaredIn(node.text);
+            declaredIn(node);
             return false;
         }
         const body = { unseen: new Set(), members: { list: [], seen: new Set() }, certain: certainIn(node) };

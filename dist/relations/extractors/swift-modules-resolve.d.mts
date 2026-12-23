@@ -18,4 +18,6 @@ export interface SwiftModules {
     filesOf(module: SwiftModule): readonly string[];
     moduleNamed(name: string, file: string): SwiftImport;
 }
+/** Whether `file` is the manifest of a package, for every compiler or for one. */
+export declare const isSwiftManifest: (file: string) => boolean;
 export declare function makeSwiftModules(files: FileSource, report?: DiagnosticSink): SwiftModules;

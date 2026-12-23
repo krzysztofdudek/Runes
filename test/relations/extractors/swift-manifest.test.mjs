@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { parseSwiftManifest } from '../../../dist/relations/extractors/swift-manifest.mjs';
-import { assertLinear, cpu, SMALL } from '../../helpers/work.mjs';
+import { assertLinear, counted, SMALL } from '../../helpers/work.mjs';
 
 const pkg = (targets, extra = '') => `// swift-tools-version:6.0\nimport PackageDescription\n${extra}let package = Package(\n  name: "p",\n  targets: [\n${targets}\n  ]\n)\n`;
 const read = (targets, extra) => parseSwiftManifest(pkg(targets, extra));
@@ -111,13 +111,13 @@ describe('a Swift manifest, row by row', () => {
 
 describe('a large Swift manifest', () => {
   const measure = (text, targets) => () => {
-    const { value, ms } = cpu(() => {
+    const { value, steps } = counted(() => {
       let m;
       for (let i = 0; i < 10; i++) m = parseSwiftManifest(text);
       return m;
     });
     expect(value.targets.length).toBe(targets);
-    return { value, ms };
+    return { value, steps };
   };
   const flat = (n) => pkg(Array.from({ length: n }, (_, i) => `.target(name: "M${i}", dependencies: ["x"], exclude: ["a", "b"]),`).join('\n'));
   const deep = (n) => pkg(`.target(name: "A", swiftSettings: ${'f(['.repeat(n)}${'])'.repeat(n)})`);

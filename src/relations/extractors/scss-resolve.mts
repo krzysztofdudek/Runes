@@ -55,6 +55,8 @@ export function lookupSass(files: FileSource, place: string, folderOnly: boolean
 /** Packages that are the Sass compiler: they hold no sheets, so their name says nothing about an address. */
 const COMPILERS = new Set(['sass', 'sass-embedded', 'node-sass']);
 const CONDITIONS = ['sass', 'style', 'default'];
+/** The conditions the build tools add to Sass's own, each by its mode. */
+const MODES = ['import', 'require', 'module', 'webpack', 'production', 'development'];
 
 /** A folder is named by an address that ends in `/`, `.` or `..`. */
 const endsAsFolder = (name: string): boolean => /(?:^|\/)\.{0,2}$/.test(name);
@@ -123,8 +125,7 @@ function spellings(subpath: string): string[][] {
 function packageAsk(load: Load): StylePackageAsk {
   return {
     conditions: CONDITIONS,
-    // The build tools add these to Sass's own, each by its mode.
-    disputedConditions: ['import', 'require', 'module', 'webpack', 'production', 'development'],
+    disputedConditions: MODES,
     spellings,
     fields: ['sass', 'style', 'main'],
     endings: ['.scss', '.sass', '.css'],
@@ -134,6 +135,20 @@ function packageAsk(load: Load): StylePackageAsk {
       return found === undefined || 'file' in found ? found : found.miss === 'outside' ? undefined : { miss: found.miss };
     },
   };
+}
+
+/** The sheet of a folder that `exports` leads to. Only the build tools read `exports`, so theirs is the answer, and the lookup of Sass has no part in it. undefined: it leads to no folder. */
+function exportedFolder(subpath: string, target: (key: string, conditions?: string[]) => string[], load: Load): StyleAnswer {
+  const { deps, importOnly, settings } = load;
+  const [place] = target(subpath);
+  if (place === undefined || place.endsWith('/') || !deps.files.isDirectory(place)) return undefined;
+  // In one of its modes a build tool goes elsewhere.
+  if (target(subpath, [...CONDITIONS, ...MODES])[0] !== place) return UNFOLLOWED;
+  const known = settings.bundler !== undefined;
+  const taken: Taken[] = [];
+  if (!known || uses(load, 'vite')) taken.push(viteTakes(deps, place, false));
+  if (!known || uses(load, 'webpack')) taken.push(webpackTakes(deps, subpath === '.' ? [place] : spelled(subpath).flatMap((key) => target(key)), importOnly));
+  return agreed(undefined, taken, true);
 }
 
 /** The package of the repository a name leads into. undefined: none has that name. `'nothing'`: it holds no sheet for the address, and the search goes on. */
@@ -147,21 +162,26 @@ function packaged(name: string, load: Load): StyleAnswer | 'nothing' {
   const subpath = split[1];
   const { exports } = pkg.manifest as Record<string, unknown>;
   const listed = exports !== undefined && exports !== null;
-  // Vite stops at a path that `exports` does not list, and webpack goes on.
-  if ('miss' in found) return found.miss !== 'nothing' ? { miss: found.miss } : listed && subpath !== '.' ? UNFOLLOWED : 'nothing';
+  /** The place a key of `exports` leads to under these conditions. */
+  const target = (key: string, conditions = CONDITIONS): string[] => {
+    const match = matchSubpathKey(normalizeExports(exports), key);
+    const to = match === undefined ? undefined : pickStyleTarget(match.value, conditions);
+    const place = to === undefined ? undefined : joinUnder(pkg.dir, to.split('*').join(match!.captured ?? '*'));
+    return place === undefined ? [] : [place];
+  };
+  if ('miss' in found) {
+    const inFolder = listed && typeof found.miss === 'string' ? exportedFolder(subpath, target, load) : undefined;
+    if (inFolder !== undefined) return inFolder;
+    // Vite stops at a path that `exports` does not list, and webpack goes on.
+    return found.miss !== 'nothing' ? { miss: found.miss } : listed && subpath !== '.' ? UNFOLLOWED : 'nothing';
+  }
   // `exports` names the sheet of the package itself, and the lookup has asked the tools for a path in its folder.
   if (listed === (subpath === '.')) return found;
   const known = settings.bundler !== undefined;
   const taken: Taken[] = [];
   if (listed) {
-    const target = (key: string): string[] => {
-      const match = matchSubpathKey(normalizeExports(exports), key);
-      const to = match === undefined ? undefined : pickStyleTarget(match.value, CONDITIONS);
-      const place = to === undefined ? undefined : joinUnder(pkg.dir, to.split('*').join(match!.captured ?? '*'));
-      return place === undefined ? [] : [place];
-    };
     if (!known || uses(load, 'vite')) taken.push(...target(subpath).map((place) => viteTakes(deps, place, false)));
-    if (!known || uses(load, 'webpack')) taken.push(webpackTakes(deps, spelled(subpath).flatMap(target), importOnly));
+    if (!known || uses(load, 'webpack')) taken.push(webpackTakes(deps, spelled(subpath).flatMap((key) => target(key)), importOnly));
   } else {
     if (!known || uses(load, 'vite')) taken.push(viteTakes(deps, pkg.dir, true));
     if (!known || uses(load, 'webpack')) taken.push(webpackTakesInFolder(deps, pkg.dir, importOnly));

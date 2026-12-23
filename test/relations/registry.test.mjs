@@ -56,3 +56,11 @@ describe('the extractor of shell scripts', () => {
     expect(extractor.declarations({ path: 'a.sh', content: '', tree: undefined, language: 'bash' })).toEqual([]);
   });
 });
+
+describe('the extractor of Swift', () => {
+  it('is registered for swift', () => {
+    const extractor = extractorForLanguage('swift');
+    expect([...extractor.languages]).toEqual(['swift']);
+    expect(extractor.rev).toBe(1);
+  });
+});
