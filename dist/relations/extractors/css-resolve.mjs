@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { joinRel } from '../file-view.mjs';
+import { agreed } from './css-less-shared.mjs';
 import { joinUnder, matchSubpathKey, splitPackageSpecifier } from './typescript-resolve.mjs';
 import { matchedTarget, resolveStylePackage, stylesheetOfFolder, targetFile } from './style-package.mjs';
 const UNFOLLOWED = { miss: 'unfollowed' };
@@ -65,27 +66,6 @@ export function fileLookup(files) {
         package: { conditions: ['style', 'default'], spellings: (subpath) => [[subpath]], fields: [], endings: [''], lookup: there },
         bareIsPackage: false,
     };
-}
-/** One answer from every reading that finds something: the file they agree on, or all their files. A reading that leaves the repository, or finds a file Runes cannot see, may lead anywhere. */
-export function agreed(readings) {
-    const found = readings.filter((reading) => reading !== undefined);
-    if (found.length > 0 && found.every((reading) => 'miss' in reading && reading.miss === 'outside'))
-        return OUTSIDE;
-    const files = new Set();
-    for (const reading of found) {
-        if ('file' in reading)
-            files.add(reading.file);
-        else if (typeof reading.miss === 'string')
-            return UNFOLLOWED;
-        else
-            for (const file of reading.miss.split)
-                files.add(file);
-    }
-    if (files.size > 1)
-        return { miss: { split: [...files].sort() } };
-    for (const file of files)
-        return { file };
-    return undefined;
 }
 const isOutside = (answer) => answer !== undefined && 'miss' in answer && answer.miss === 'outside';
 const endsAsFolder = (name) => /(?:^|\/)\.{0,2}$/.test(name);

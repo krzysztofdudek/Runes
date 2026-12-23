@@ -1,5 +1,6 @@
 import path from 'node:path';
 import { joinRel, type FileSource } from '../file-view.mjs';
+import { agreed } from './css-less-shared.mjs';
 import { joinUnder, matchSubpathKey, splitPackageSpecifier, type TsResolveDeps } from './typescript-resolve.mjs';
 import { matchedTarget, resolveStylePackage, stylesheetOfFolder, targetFile, type StyleFound, type StylePackageAsk } from './style-package.mjs';
 import type { StyleProject, StyleSettings, StyleTool } from './style-project.mjs';
@@ -99,21 +100,6 @@ export function fileLookup(files: FileSource): CssLookup {
     package: { conditions: ['style', 'default'], spellings: (subpath) => [[subpath]], fields: [], endings: [''], lookup: there },
     bareIsPackage: false,
   };
-}
-
-/** One answer from every reading that finds something: the file they agree on, or all their files. A reading that leaves the repository, or finds a file Runes cannot see, may lead anywhere. */
-export function agreed(readings: StyleAnswer[]): StyleAnswer {
-  const found = readings.filter((reading) => reading !== undefined);
-  if (found.length > 0 && found.every((reading) => 'miss' in reading && reading.miss === 'outside')) return OUTSIDE;
-  const files = new Set<string>();
-  for (const reading of found) {
-    if ('file' in reading) files.add(reading.file);
-    else if (typeof reading.miss === 'string') return UNFOLLOWED;
-    else for (const file of reading.miss.split) files.add(file);
-  }
-  if (files.size > 1) return { miss: { split: [...files].sort() } };
-  for (const file of files) return { file };
-  return undefined;
 }
 
 const isOutside = (answer: StyleAnswer): boolean => answer !== undefined && 'miss' in answer && answer.miss === 'outside';

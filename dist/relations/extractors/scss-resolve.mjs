@@ -3,7 +3,7 @@ import { joinRel } from '../file-view.mjs';
 import { joinUnder, matchSubpathKey, normalizeExports, splitPackageSpecifier } from './typescript-resolve.mjs';
 import { pickStyleTarget, resolveStylePackage } from './style-package.mjs';
 import { ENDING, partial, viteTakes, webpackTakes, webpackTakesInFolder } from './scss-tools-resolve.mjs';
-import { agreed as together } from './css-resolve.mjs';
+import { agreed as together } from './css-less-shared.mjs';
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 const UNFOLLOWED = { miss: 'unfollowed' };
 const OUTSIDE = { miss: 'outside' };

@@ -4,7 +4,8 @@ import { joinUnder, matchSubpathKey, normalizeExports, splitPackageSpecifier } f
 import { pickStyleTarget, resolveStylePackage, type StylePackageAsk } from './style-package.mjs';
 import { ENDING, partial, viteTakes, webpackTakes, webpackTakesInFolder, type Taken } from './scss-tools-resolve.mjs';
 import type { StyleSettings, StyleTool } from './style-project.mjs';
-import { agreed as together, type StyleResolveDeps } from './css-resolve.mjs';
+import { agreed as together } from './css-less-shared.mjs';
+import type { StyleResolveDeps } from './css-resolve.mjs';
 import type { StyleAnswer, StyleUse } from './types.mjs';
 
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
