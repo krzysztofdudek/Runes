@@ -35,7 +35,7 @@ An extractor never decides whether a path exists, and a resolver never sees a tr
 3. **The proof.** Cases in `reference/relations/<language>/`, run by `test/relations/extractors/<group>-name-resolution-matrix.test.mjs`, and a repository in the corpus.
 4. **The document.** `docs/languages/<name>.md` when the language has rules a consumer must know. `api.md` names it and does not repeat it.
 
-The form a reference is written in travels in `callForm` of a `path` hint. The hint's `specifier` stays the path a person reads in the file, because consumers show it. Shell scripts are the exception (not built yet): there it is the path from where Runes found that it starts.
+The form a reference is written in travels in `callForm` of a `path` hint. The hint's `specifier` stays the path a person reads in the file, because consumers show it. Shell scripts are the exception: there it is the path from where Runes found that it starts.
 
 ## Stylesheets
 
@@ -144,7 +144,7 @@ The law holds these ahead of the code: one new type, and one pattern more in ano
 
 `reader` leaves the two patterns out of its paths, and `reader` and `path-resolver` gain `facts` in their lists. Swift's three resolvers are `path-resolver` by their names. Nobody reaches through `facts` anything their own list refuses, because it uses nothing. `.lawcheck/faults.mjs` plants the mistakes, among them a reader that uses a resolver, a resolver that uses a reader or the symbol table, a record that uses anything and a manifest reader that takes a type of `web-tree-sitter`.
 
-## Shell scripts (not built yet)
+## Shell scripts
 
 [languages/shell.md](languages/shell.md) holds the rules these files carry out. `bash` and `zsh` share a grammar, an extractor and a resolver.
 
@@ -158,7 +158,7 @@ The law holds these ahead of the code: one new type, and one pattern more in ano
 
 **How the start of a path travels.** The extractor works out where a path starts and puts it in `callForm`: `'script-file'`, `'script-root'`, `'script-process'`, `'script-part'`, or `'computed'`, which stylesheets have too. `specifier` is the path from that start. So the resolver sees no tree and no variable, and no consumer has to carry a new field.
 
-**Two candidates, one use.** A ShellCheck line gives the path of the author first and the path of the command second. `load x` of bats gives `x.bash` first and `x` second. The walk over candidates that every language uses picks the first that binds.
+**Two candidates, one use.** A ShellCheck line gives the path of the author first and the path of the command second, or the other way round when the start of the command's path is known. `load x` of bats gives `x.bash` first and `x` second. The walk over candidates that every language uses picks the first that binds.
 
 **Which files end in this path.** `repo-layout.mts` answers `filesNamed(name)`: every file of the project with that last name. It is the one owner of this list. It walks the `FileSource` it is given, once for a resolver and only when the first path asks. `shell-resolve.mts` gets the function from `resolve-path.mts`, as `include-resolve.mts` gets its folders, and compares the ends itself.
 
@@ -185,9 +185,9 @@ What must not reach what, and what breaks when it does. The law in `.lawcheck/` 
 | A file of `src/` imports no other package. | A consumer installs nothing beside Runes. The import would work here, where the development dependencies are, and fail there. |
 | A file in `extractors/` does not use `resolver`, `resolve-path`, `repo-layout` or `index` of `src/relations/`. | One language could change how all of them are resolved. |
 | A language's files do not use another language's. What two share has a file of its own: `lines`, `scope-walk`, `types`, `<a>-<b>-shared`, `jvm-same-package`. | A fix in one language would move the edges of another. |
-| `extractors/registry.mts` and `resolve-path.mts` are the only places that know every language. `resolver.mts` still knows C#, Ruby and Java by name, and takes no new one. `repo-layout.mts` knows C, C++, PHP and Ruby, whose resolvers need facts about the whole repository. Shell scripts will ask it for files by name, which belongs to no language (not built yet). | A new language would be spread over the resolver. |
+| `extractors/registry.mts` and `resolve-path.mts` are the only places that know every language. `resolver.mts` still knows C#, Ruby and Java by name, and takes no new one. `repo-layout.mts` knows C, C++, PHP and Ruby, whose resolvers need facts about the whole repository. Shell scripts ask it for files by name, which belongs to no language. | A new language would be spread over the resolver. |
 
-These hold for the files of stylesheets, HTML and shell scripts. Those of shell scripts are not built yet:
+These hold for the files of stylesheets, HTML and shell scripts.
 
 | Boundary | What breaks without it |
 |---|---|

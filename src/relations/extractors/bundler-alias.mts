@@ -20,7 +20,12 @@ export interface AliasEntry {
   find?: string;
   exact: boolean;
   replacement: AliasAnswer;
+  /** Of an unreadable key that the file writes: the specifiers it could match. Absent where the entry stands for what a configuration may take from elsewhere. Read by a table made `byStart` alone. */
+  may?: AliasMatch[];
 }
+
+/** The specifiers that begin with `start` (in any case under `fold`), or under `anywhere` hold it at any place; under `whole`, `start` itself and what lies below it. An empty `start` without `whole` is every specifier. */
+export interface AliasMatch { start: string; fold: boolean; whole: boolean; anywhere?: boolean }
 
 /**
  * The aliases a bundler configuration defines, read from its text without running it: one list per `alias` property found, each in the order the bundler tries its keys. The configuration is what the file exports, read as {@link configurationObjects} says; `'unknown'` when it exports anything else, so any bare specifier may be mapped, and when the text holds an alias the reader cannot follow: an `alias` anywhere but as a literal object (or, for Vite, a literal array of `{ find, replacement }`) under the `resolve` (Vite also `test`) of a configuration object, or in the options of module-resolver in the `plugins` of one; module-resolver referenced in any other way, with a `root`, `cwd` or `resolvePath` option, or with options it cannot read; or text the token reader cannot balance. A list is one unknown entry when the alias object holds a member that may replace a key the lookup reads (a spread, a computed or escaped key, a method or accessor, a key written twice, or a shorthand of `alias`), and for each configuration object, whether or not it writes an alias, that may take one from something the reader does not see: a member it cannot read; a spread that a key the lookup reads (`resolve` and `test` for Vite, `resolve` for webpack, `plugins` for Babel) does not follow; an `extends` (webpack, Babel); a `resolve` or `test` that is not a literal object, or one whose own members may hide an `alias` (read as the alias object is); a Babel `plugins` that is not a literal array (or one filtered with `.filter(…)`, which only drops plugins) or that spreads another. A value is literal when it is written there or bound by a name the file declares once with it and never assigns again.
@@ -127,6 +132,15 @@ export function readBundlerAliases(text: string, kind: BundlerKind, configDir: s
     resolverOptions.add(i + 2);
   }
 
+  // The keys written at an alias whose list is not taken: what they could match stays true of it.
+  const writtenKeys = (at: number): AliasMatch[] => {
+    const value = tokens[at];
+    const after = value?.v === '{' || value?.v === '[' ? tokens[close[at] + 1]?.v : undefined;
+    if (after !== ',' && after !== '}') return [ANY];
+    const entries = value.v === '{' ? objectEntries(tokens, close, at, env) : kind === 'vite' ? arrayEntries(tokens, close, at, env) : [ANY_KEY];
+    return entries.flatMap((entry) => (entry.find === undefined ? (entry.may ?? [ANY]) : [{ start: entry.find, fold: false, whole: true }]));
+  };
+
   const lists: AliasEntry[][] = [];
   for (let i = 0; i < tokens.length; i++) {
     if (tokens[i].v !== 'alias' || (tokens[i].t !== 'id' && tokens[i].t !== 'str')) continue;
@@ -139,7 +153,7 @@ export function readBundlerAliases(text: string, kind: BundlerKind, configDir: s
     if (kind !== 'babel' && !configs.has(config)) return 'unknown';
     if (kind !== 'babel') covered.add(config);
     if (!readable(owner, ['alias']) || (kind !== 'babel' && unread.has(config))) {
-      lists.push([UNKNOWN_KEY]);
+      lists.push([{ ...UNKNOWN_KEY, may: writtenKeys(i + 2) }]);
       continue;
     }
     const at = i + 2;
@@ -147,7 +161,7 @@ export function readBundlerAliases(text: string, kind: BundlerKind, configDir: s
     const ends = (k: number): boolean => tokens[k]?.v === ',' || tokens[k]?.v === '}';
     if (value?.v === '{' && ends(close[at] + 1)) lists.push(objectEntries(tokens, close, at, env));
     else if (kind === 'vite' && value?.v === '[' && ends(close[at] + 1)) lists.push(arrayEntries(tokens, close, at, env));
-    else lists.push([{ exact: false, replacement: { kind: 'unknown' } }]);
+    else lists.push([ANY_KEY]);
   }
   for (const config of unread) if (!covered.has(config)) lists.push([UNKNOWN_KEY]);
   return lists;
@@ -379,19 +393,32 @@ function addKey(root: KeyNode, key: string, k: number, exact: boolean): void {
   if (!exact) node.loose ??= k;
 }
 
-/** The {@link AliasTable} of alias lists that all apply, one list `'unknown'` where a configuration cannot be read; above {@link MAX_ALIAS_LISTS} lists it answers unknown for every specifier. */
-export function makeAliasTable(lists: Array<AliasEntry[] | 'unknown'>): AliasTable {
+/** More unreadable keys than any configuration writes: the table made `byStart` takes a list with more of them for one that matches anything. */
+const MAX_ALIAS_PATTERNS = 64;
+
+function couldMatch(spec: string, { start, fold, whole, anywhere }: AliasMatch): boolean {
+  if (anywhere) return fold ? spec.toLowerCase().includes(start.toLowerCase()) : spec.includes(start);
+  const head = spec.slice(0, start.length);
+  if (fold ? head.toLowerCase() !== start.toLowerCase() : head !== start) return false;
+  return !whole || spec.length === start.length || spec[start.length] === '/';
+}
+
+/** The {@link AliasTable} of alias lists that all apply, one list `'unknown'` where a configuration cannot be read; above {@link MAX_ALIAS_LISTS} lists it answers unknown for every specifier. An unreadable key matches every specifier, or, `byStart`, those its `may` names. */
+export function makeAliasTable(lists: Array<AliasEntry[] | 'unknown'>, byStart = false): AliasTable {
   const unknown: AliasAnswer = { kind: 'unknown' };
   if (lists.length > MAX_ALIAS_LISTS || lists.includes('unknown')) return { lookup: () => unknown };
   // For each list: a trie of its keys and the first unreadable key. A key is added and a specifier walked by the same UTF-16 code units, the specifier once, so a lookup costs the length of the specifier at most.
   const indexed = (lists as AliasEntry[][]).map((entries) => {
     const root: KeyNode = { label: '', from: 0, to: 0 };
     let firstUnknown = Infinity;
+    const patterns: Array<[number, AliasMatch]> = [];
     entries.forEach((entry, k) => {
-      if (entry.find === undefined) firstUnknown = Math.min(firstUnknown, k);
+      if (entry.find === undefined && byStart) patterns.push(...(entry.may ?? []).map((may): [number, AliasMatch] => [k, may]));
+      else if (entry.find === undefined) firstUnknown = Math.min(firstUnknown, k);
       else addKey(root, entry.find, k, entry.exact);
     });
-    return { entries, root, firstUnknown };
+    if (patterns.length > MAX_ALIAS_PATTERNS) firstUnknown = patterns[0]![0];
+    return { entries, root, firstUnknown, patterns: patterns.length > MAX_ALIAS_PATTERNS ? [] : patterns };
   });
   const answers = new Map<string, AliasAnswer | undefined>();
   return {
@@ -415,7 +442,7 @@ export function makeAliasTable(lists: Array<AliasEntry[] | 'unknown'>): AliasTab
           if (at === spec.length) best = Math.min(best, node.any ?? Infinity);
           else if (spec[at] === '/') best = Math.min(best, node.loose ?? Infinity);
         }
-        const first = Math.min(best, list.firstUnknown);
+        const first = Math.min(best, list.firstUnknown, list.patterns.find(([, may]) => couldMatch(spec, may))?.[0] ?? Infinity);
         found.push(first === Infinity ? undefined : applyBundlerAliases(spec, [list.entries[first]]));
       }
       const answer = combineAliasAnswers(found);
@@ -680,12 +707,48 @@ function declares(tokens: Token[], close: number[], parent: number[], i: number)
 }
 
 const UNKNOWN_KEY: AliasEntry = { exact: false, replacement: { kind: 'unknown' } };
+const ANY: AliasMatch = { start: '', fold: false, whole: false };
+const ANY_KEY: AliasEntry = { ...UNKNOWN_KEY, may: [ANY] };
+const unreadKey = (may: AliasMatch): AliasEntry => ({ ...UNKNOWN_KEY, may: [may] });
+
+/** What a regular expression written as a literal could match, by the plain characters it begins with: after a `^` at the start of the specifier, without one anywhere in it. Without them, or with a second branch beside them, anything. */
+function patternStart(literal: string): AliasMatch {
+  const end = literal.lastIndexOf('/');
+  const body = literal.slice(1, end);
+  const flags = literal.slice(end + 1);
+  const anchored = body[0] === '^';
+  if (flags.includes('m')) return ANY;
+  let depth = 0;
+  let inClass = false;
+  for (let i = 0; i < body.length; i++) {
+    const c = body[i];
+    if (c === '\\') i++;
+    else if (inClass) inClass = c !== ']';
+    else if (c === '[') inClass = true;
+    else if (c === '(') depth++;
+    else if (c === ')') depth--;
+    else if (c === '|' && depth === 0) return ANY;
+  }
+  let start = '';
+  for (let i = anchored ? 1 : 0; i < body.length; i++) {
+    let c = body[i]!;
+    if (c === '\\') {
+      c = body[++i] ?? '';
+      if (/^[A-Za-z0-9]?$/.test(c)) break;
+    } else if ('^$.*+?()[]{}|'.includes(c)) break;
+    const next = body[i + 1];
+    if (next === '?' || next === '*' || next === '{') break;
+    start += c;
+    if (next === '+') break;
+  }
+  return { start, fold: flags.includes('i'), whole: false, anywhere: !anchored };
+}
 
 /** The entries of an object literal `{ key: value, … }`, in order. */
 function objectEntries(tokens: Token[], close: number[], open: number, env: ReadEnv): AliasEntry[] {
   const members = membersOf(tokens, close, open);
   // A spread writes keys before or over the ones after it, so in an alias object it may decide any specifier.
-  if (members === undefined || members.some((m) => m.spread)) return [UNKNOWN_KEY];
+  if (members === undefined || members.some((m) => m.spread)) return [ANY_KEY];
   return members.map((m) => entryOf(m.key, m.shorthand ? { kind: 'unknown' } : replacementOf(tokens, close, m.value, m.end, env), env));
 }
 
@@ -694,20 +757,33 @@ function arrayEntries(tokens: Token[], close: number[], open: number, env: ReadE
   const out: AliasEntry[] = [];
   for (const [start, end] of segments(tokens, close, open)) {
     if (tokens[start].v !== '{' || close[start] !== end - 1) {
-      out.push(UNKNOWN_KEY);
+      out.push(ANY_KEY);
       continue;
     }
     let find: Token | undefined;
     let replacement: AliasAnswer | undefined;
     let readable = true;
+    // What the key could match, when it is a pattern, and whether it cannot be told at all.
+    let pattern: Token | undefined;
+    let untold = false;
     for (const [s, e] of segments(tokens, close, start)) {
       const name = tokens[s].v;
       const keyed = (tokens[s].t === 'id' || tokens[s].t === 'str') && tokens[s + 1]?.v === ':';
       if (keyed && name === 'find' && find === undefined && e === s + 3 && tokens[s + 2].t === 'str') find = tokens[s + 2];
       else if (keyed && name === 'replacement' && replacement === undefined) replacement = replacementOf(tokens, close, s + 2, e, env);
-      else readable = false;
+      else {
+        readable = false;
+        if (keyed && name === 'find' && e === s + 3 && tokens[s + 2].t === 'regex' && pattern === undefined) pattern = tokens[s + 2];
+        else if (name === 'find' || tokens[s].v === '...' || tokens[s].v === '[') untold = true;
+      }
     }
-    out.push(readable && find !== undefined && replacement !== undefined ? entryOf(find.v, replacement, env) : UNKNOWN_KEY);
+    if (readable && find !== undefined && replacement !== undefined) out.push(entryOf(find.v, replacement, env));
+    else if (untold || (find === undefined) === (pattern === undefined)) out.push(ANY_KEY);
+    else if (pattern !== undefined) out.push(unreadKey(patternStart(pattern.v)));
+    else {
+      const read = entryOf(find!.v, { kind: 'unknown' }, env);
+      out.push(read.find === undefined ? read : unreadKey({ start: read.find, fold: false, whole: true }));
+    }
   }
   return out;
 }
@@ -720,9 +796,11 @@ function entryOf(key: string, replacement: AliasAnswer, env: ReadEnv): AliasEntr
     find = find.slice(0, -1);
     exact = true;
   }
-  if (env.kind === 'babel' && (find.startsWith('^') || find.endsWith('$'))) return UNKNOWN_KEY;
-  if (env.kind === 'webpack' && find.includes('*')) return UNKNOWN_KEY;
-  if (find === '' || find.endsWith('/') || find.includes('\\')) return UNKNOWN_KEY;
+  if (env.kind === 'babel' && (find.startsWith('^') || find.endsWith('$'))) return ANY_KEY;
+  if (env.kind === 'webpack' && find.includes('*')) return ANY_KEY;
+  if (find === '' || find.includes('\\')) return ANY_KEY;
+  // Vite may take the `/` off such a key, so the name without it counts too.
+  if (find.endsWith('/')) return unreadKey({ start: find.replace(/(?<!\/)\/+$/, ''), fold: false, whole: true });
   return { find, exact, replacement };
 }
 

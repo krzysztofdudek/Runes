@@ -12,7 +12,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { expect } from '../helpers/expect.mjs';
 import { withParsedFiles, CATALOGUE_ROOT } from '../helpers/tree-sitter.mjs';
-import { getLanguageForExtension, relationLanguageForPath } from '@chrisdudek/runes/grammars';
+import { getLanguageForExtension, grammarExtensionForPath, relationLanguageForPath } from '@chrisdudek/runes/grammars';
 import {
   extractorForLanguage, embeddedViews, buildCsharpProjectScopes, buildCsharpReachability, SymbolTable, makeResolver, resolveDetectedEdges, makeResolvePathToFile, listedFileView,
 } from '@chrisdudek/runes/relations';
@@ -107,7 +107,7 @@ export function loadCaseDoc(id, mdPath) {
     const ext = path.extname(fpath);
     const base = path.posix.basename(fpath);
     // A Vue/Svelte component has no grammar of its own; relation extraction reads its views (embeddedViews), and so does this runner. The language of the component is the one of its first view.
-    const lang = TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base) ? null : (getLanguageForExtension(ext) ?? (COMPONENT_EXTENSIONS.has(ext) ? embeddedViews(fpath, code)[0]?.language ?? 'javascript' : null));
+    const lang = TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base) || CONFIG_BASENAMES.has(base) ? null : (getLanguageForExtension(grammarExtensionForPath(fpath)) ?? (COMPONENT_EXTENSIONS.has(ext) ? embeddedViews(fpath, code)[0]?.language ?? 'javascript' : null));
     if (lang) files.push({ path: fpath, language: lang, code, owner: owner ?? ownerOfPath(fpath) });
     else if (CONFIG_BASENAMES.has(base) || CONFIG_EXTENSIONS.has(ext) || TS_CONFIG_BASENAME.test(base) || PYTHON_MANIFEST_BASENAMES.has(base)) configFiles.push({ path: fpath, code });
     else throw new Error(`reference-case ${id}: no language for extension '${ext}' (${fpath})`);

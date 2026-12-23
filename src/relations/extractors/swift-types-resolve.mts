@@ -7,6 +7,9 @@ import type { SwiftAccess, SwiftDeclaration, SwiftFileFacts, SwiftKind, SwiftMem
 /** What a written name stands for: one type, or why none. */
 export type SwiftBound = { type: SwiftType } | { why: 'outside' | 'unfollowed' } | { why: 'ambiguous'; files: string[] };
 
+/** A supertype from outside as `file` writes it, `''` where the source gives no name. */
+export interface SwiftStranger { written: SwiftWritten | ''; file: string }
+
 /** What the types cannot tell from records alone. */
 export interface SwiftWorld {
   /** The module of a file, undefined for a file in no target. */
@@ -44,6 +47,8 @@ export interface SwiftMemberAnswer {
   ambiguous?: string[];
   /** A supertype from outside may hold the name too, unseen. */
   outside?: true;
+  /** The supertypes from outside that `outside` comes from. */
+  strangers?: SwiftStranger[];
   /** Something unread may hold the name: a damaged body, or a supertype that cannot be told. A search stops here unless `type` or `values` answer. */
   unfollowed?: true;
 }
@@ -57,7 +62,7 @@ export interface SwiftAsk {
 }
 
 /** The types a type stands for: itself, or what an alias leads to, several for `A & B` and for the branches of an `#if`. `library` names those from outside. */
-export interface SwiftRefs { types: SwiftType[]; library: SwiftWritten[]; ambiguous?: string[]; outside?: true; unfollowed?: true }
+export interface SwiftRefs { types: SwiftType[]; library: SwiftWritten[]; ambiguous?: string[]; outside?: true; strangers?: SwiftStranger[]; unfollowed?: true }
 
 /** One type around a place, the innermost first. */
 export interface SwiftAround {
@@ -329,7 +334,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     seen(holders.get(topId(module))?.nested.get(name)?.filter(accept), file);
 
   /** `library`: only those the repository adds something to. */
-  interface Supers { classes: Type[]; protocols: Type[]; library: SwiftWritten[]; outside: boolean; unfollowed: boolean }
+  interface Supers { classes: Type[]; protocols: Type[]; library: SwiftWritten[]; strangers: SwiftStranger[]; outside: boolean; unfollowed: boolean }
 
   /** `bind`, and the types of the same function: a record does not say which of them stand in one function, so a name that may also be another type is not told. */
   const bindIn = (written: SwiftWritten, file: string, within: string): SwiftBound => {
@@ -343,7 +348,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
   const supersOf = (id: string): Supers => {
     const kept = superRefs.get(id);
     if (kept !== undefined) return kept;
-    const out: Supers = { classes: [], protocols: [], library: [], outside: false, unfollowed: false };
+    const out: Supers = { classes: [], protocols: [], library: [], strangers: [], outside: false, unfollowed: false };
     if (askingSupers.has(id)) {
       cuts++;
       return { ...out, unfollowed: true };
@@ -359,12 +364,14 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
         if (bound.why !== 'outside') out.unfollowed = true;
         else {
           out.outside = true;
+          out.strangers.push({ written, file });
           out.library.push(libraryName(written, file));
         }
         continue;
       }
       const refs = deref(bound.type);
       out.library.push(...refs.library);
+      if (refs.strangers !== undefined) (out.strangers ??= []).push(...refs.strangers);
       if (refs.outside) out.outside = true;
       if (refs.unfollowed || refs.ambiguous !== undefined) out.unfollowed = true;
       for (const type of refs.types as Type[]) {
@@ -393,7 +400,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     const was = hidden;
     const types: Type[] = [];
     const library: SwiftWritten[] = [];
-    let outside = false;
+    const strangers: SwiftStranger[] = [];
     let unfollowed = false;
     const ambiguous: string[] = [];
     const aliases = [start];
@@ -406,18 +413,18 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
           if (!types.includes(alias)) types.push(alias);
           continue;
         }
-        if (declaration.alias.length === 0) outside = true;
+        if (declaration.alias.length === 0) strangers.push({ written: '', file });
         for (const written of declaration.alias) {
           steps++;
           const { module, names } = swiftWrittenParts(written);
           if (module === undefined && declaration.params.includes(names[0]!)) {
-            outside = true;
+            strangers.push({ written: '', file });
             continue;
           }
           const bound = bindIn(written, file, within);
           if ('why' in bound) {
             if (bound.why === 'outside') {
-              outside = true;
+              strangers.push({ written, file });
               library.push(libraryName(written, file));
             } else if (bound.why === 'unfollowed') unfollowed = true;
             else if ('files' in bound) ambiguous.push(...bound.files);
@@ -433,7 +440,8 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     hidden = was;
     const out: SwiftRefs = { types, library };
     if (ambiguous.length > 0) out.ambiguous = sorted(ambiguous);
-    if (outside) out.outside = true;
+    const outside = strangers.length > 0;
+    if (outside) Object.assign(out, { outside: true, strangers });
     if (unfollowed || (types.length === 0 && !outside && ambiguous.length === 0)) out.unfollowed = true;
     if (cuts === before) derefs.set(start.id, out);
     return out;
@@ -456,9 +464,10 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     for (const written of unit.selfTypes) {
       steps++;
       const bound = world.bind(written, unit.file, unit.key, api);
-      const refs: SwiftRefs = 'type' in bound ? deref(bound.type) : bound.why === 'outside' ? { types: [], library: [libraryName(written, unit.file)], outside: true } : { types: [], library: [], unfollowed: true };
+      const refs: SwiftRefs = 'type' in bound ? deref(bound.type) : bound.why === 'outside' ? { types: [], library: [libraryName(written, unit.file)], outside: true, strangers: [{ written, file: unit.file }] } : { types: [], library: [], unfollowed: true };
       out.types.push(...refs.types);
       out.library.push(...refs.library);
+      if (refs.strangers !== undefined) (out.strangers ??= []).push(...refs.strangers);
       if (refs.outside) out.outside = true;
       if (refs.unfollowed || refs.ambiguous !== undefined) out.unfollowed = true;
     }
@@ -469,10 +478,11 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
   };
 
   /** Asks `roots` for `name`, each a holder; a holder that has it is not looked past. */
-  const search = (roots: readonly { id: string; protocol: boolean }[], name: string, file: string, ask: SwiftAsk, flags: { outside: boolean; unfollowed: boolean }): SwiftMemberAnswer => {
+  const search = (roots: readonly { id: string; protocol: boolean }[], name: string, file: string, ask: SwiftAsk, flags: { outside: boolean; unfollowed: boolean; strangers?: SwiftStranger[] | undefined }): SwiftMemberAnswer => {
     const types: Type[] = [];
     const values: SwiftValue[] = [];
     let { outside, unfollowed } = flags;
+    const strangers = new Set(flags.strangers);
     let stopped = false;
     const met = new Set<string>();
     const protocols: string[] = [];
@@ -503,6 +513,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
         if (visit(id)) continue;
         const up = supersOf(id);
         outside ||= up.outside;
+        for (const stranger of up.strangers) strangers.add(stranger);
         unfollowed ||= up.unfollowed;
         for (const written of up.library) {
           // A supertype from outside is a class or a protocol. Only an alias can be added to a protocol, so any other type is a member either way.
@@ -520,6 +531,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     if (types.length === 1) out.type = types[0]!;
     else if (types.length > 1) out.ambiguous = sorted(types.flatMap((t) => t.files));
     if (outside) out.outside = true;
+    if (strangers.size > 0) out.strangers = [...strangers];
     if (stopped || (unfollowed && types.length === 0 && values.length === 0)) out.unfollowed = true;
     return out;
   };
@@ -538,7 +550,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     keep(`${type.id}\0${name}\0${file}\0${ask.protocols ? 1 : 0}${ask.values ? 1 : 0}${ask.onType ? 1 : 0}`, name, () => {
       const refs = deref(type);
       const roots = [...(refs.types as Type[]).map((t) => ({ id: t.id, protocol: t.kind === 'protocol' })), ...refs.library.map((written) => ({ id: libraryId(written), protocol: false }))];
-      return search(roots, name, file, ask, { outside: refs.outside === true, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
+      return search(roots, name, file, ask, { outside: refs.outside === true, strangers: refs.strangers, unfollowed: refs.unfollowed === true || refs.ambiguous !== undefined });
     });
 
   const library = (written: SwiftWritten, name: string, file: string, onType = false): SwiftMemberAnswer =>

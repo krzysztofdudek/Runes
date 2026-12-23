@@ -137,6 +137,8 @@ packages/bench/union.ts:2	packages/bench/metabench.ts
 packages/bench/validate-abort-sweep.ts:1	packages/zod/src/index.ts
 packages/bench/validate-vs-safeparse.ts:1	packages/zod/src/index.ts
 packages/bench/validate-vs-safeparse.ts:2	packages/zod/src/v4/core/index.ts
+packages/docs-v3/index.html:143	packages/docs-v3/static/moon.svg
+packages/docs-v3/index.html:223	packages/docs-v3/static/sun.svg
 packages/docs/app/(doc)/[[...slug]]/page.tsx:1	packages/docs/components/copy-markdown-button.tsx
 packages/docs/app/(doc)/[[...slug]]/page.tsx:2	packages/docs/components/heading.tsx
 packages/docs/app/(doc)/[[...slug]]/page.tsx:3	packages/docs/components/tabs.tsx

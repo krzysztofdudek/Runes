@@ -86,6 +86,19 @@ describe('the corpus gate', () => {
     assert.match(r.out, /corpus verify: passed/);
   });
 
+  test('a clone made under other sparse patterns is fetched again, never read as it stands', () => {
+    manifest([{ ...fixture(), sparse: ['/app/'] }]);
+    try {
+      const narrow = corpus('verify');
+      assert.match(narrow.out, /1 files parsed/, narrow.out);
+    } finally {
+      manifest([fixture()]);
+    }
+    const whole = corpus('verify');
+    assert.equal(whole.code, 0, whole.out);
+    assert.match(whole.out, /3 files parsed/);
+  });
+
   test('an edge change the explanations do not cover fails verify and update, naming the file, the line and the target', () => {
     // The golden as an older resolver would have left it: one edge more, one edge fewer.
     writeFileSync(goldenFile(), `# runes corpus golden: fixture at ${commit}\napp/main.js:1\tlib/util.js\napp/main.js:3\tlib/util.js\n`);
@@ -608,20 +621,78 @@ describe('stylesheets, components and pages in the corpus', () => {
     repo = { id: 'styles', url: pathToFileURL(dir).href, commit: git(dir, 'rev-parse', 'HEAD'), tier: 'routine', sass: { starts: ['scss/start.scss'], loadPaths: ['packages'] } };
   });
 
-  test('a component is read as every view it holds, each in its language, and counts as one file; a page is passed over', () => {
+  test('a component is read as every view it holds, each in its language, and counts as one file; a page is read beside it', () => {
     manifest([repo]);
     const r = corpus('update');
     assert.equal(r.code, 0, r.out);
     const golden = readFileSync(join(work, 'goldens', 'styles.edges'), 'utf8').split('\n').filter((l) => l !== '' && !l.startsWith('#'));
-    assert.deepEqual(golden.filter((l) => l.startsWith('ui/')), ['ui/Card.vue:3\tui/a.js', 'ui/Card.vue:6\tui/_part.scss', 'ui/Card.vue:9\tui/dot.svg']);
+    assert.deepEqual(golden.filter((l) => l.startsWith('ui/')), ['ui/Card.vue:3\tui/a.js', 'ui/Card.vue:6\tui/_part.scss', 'ui/Card.vue:9\tui/dot.svg', 'ui/page.html:1\tui/a.js']);
   });
 
   test('the Sass oracle reports a load Dart Sass answers through a load path that Runes has no setting for, and the sheet it leads to, and the CSS oracle agrees with every use', () => {
     manifest([repo]);
     const r = corpus('oracles');
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /checked: .*sass 5, css 2; 2 disagreements/);
+    assert.match(r.out, /checked: .*sass 5, css 2, page 1; 2 disagreements/);
     assert.match(r.out, /UNEXPLAINED - `styles` `sass:recall-loss` `lib\/_deep\.scss:1` `pkg-tokens` `nothing` `packages\/_pkg-tokens\.scss`/);
     assert.match(r.out, /UNEXPLAINED - `styles` `sass:recall-loss` `scss\/start\.scss:0` `packages\/_pkg-tokens\.scss` `not reached` `loaded`/);
+  });
+});
+
+describe('pages in the corpus', () => {
+  const PAGE = [
+    '<base target="_self">',
+    '<link rel="stylesheet" href="site.css">',
+    '<img src="a.png" srcset="b.png 1x, c.png 2x">',
+    '<img src="{{ cover }}">',
+    '<script type="importmap">{"imports":{"lib":"./lib.js"}}</script>',
+    '<script type="module">',
+    'import "lib";',
+    'import "./m.js";',
+    '</script>',
+    '<style>.a { background: url(d.png) }</style>',
+    '<noscript><img src="e.png"></noscript>',
+    '<svg><image href="f.png"/></svg>',
+    '',
+  ].join('\n');
+  let repo;
+  before(() => {
+    work = join(tmp, 'pages-work');
+    mkdirSync(work);
+    const dir = join(tmp, 'pages');
+    mkdirSync(dir);
+    git(dir, 'init', '-q');
+    put(dir, 'web/index.html', PAGE);
+    for (const name of ['a.png', 'b.png', 'c.png', 'd.png', 'e.png', 'f.png']) put(dir, `web/${name}`, 'x');
+    put(dir, 'web/site.css', 'a { b: c }\n');
+    put(dir, 'web/lib.js', 'export default 1;\n');
+    put(dir, 'web/m.js', 'export default 2;\n');
+    put(dir, 'web/old.html', '<select><img src="a.png"></select>\n');
+    git(dir, 'add', '.');
+    git(dir, 'commit', '-q', '-m', 'pages');
+    repo = { id: 'pages', url: pathToFileURL(dir).href, commit: git(dir, 'rev-parse', 'HEAD'), tier: 'routine' };
+  });
+
+  test('a page gives the edges of its elements and of its scripts and styles, a golden line for each, paths only', () => {
+    manifest([repo]);
+    const r = corpus('update');
+    assert.equal(r.code, 0, r.out);
+    const golden = readFileSync(join(work, 'goldens', 'pages.edges'), 'utf8').split('\n').filter((l) => l !== '' && !l.startsWith('#'));
+    assert.deepEqual(golden.filter((l) => l.startsWith('web/index.html:')), [
+      'web/index.html:10\tweb/d.png', 'web/index.html:11\tweb/e.png', 'web/index.html:12\tweb/f.png', 'web/index.html:2\tweb/site.css', 'web/index.html:3\tweb/a.png', 'web/index.html:3\tweb/b.png', 'web/index.html:3\tweb/c.png', 'web/index.html:7\tweb/lib.js', 'web/index.html:8\tweb/m.js',
+    ]);
+  });
+
+  test('the page oracle holds the elements to parse5 both ways and names what it leaves out, and TypeScript judges only a relative path to a whole file name', () => {
+    manifest([repo]);
+    const r = corpus('oracles');
+    assert.match(r.out, /typescript 1 \(left out: of the scripts of pages 1\)/);
+    assert.match(r.out, /page 6 \(left out: an address with a sign of a template 1, an import map 1\)/);
+    // parse5 drops an <img> inside <select>, which a browser of today and Runes keep: a disagreement, and it fails until it is explained.
+    assert.equal(r.code, 1, r.out);
+    assert.match(r.out, /UNEXPLAINED - `pages` `page:extra-file` `web\/old\.html:1` `web\/a\.png` `an edge` `no element loads it`/);
+    writeFileSync(join(work, 'explained.md'), '- `pages` `page:extra-file` `web/old.html:1` `web/a.png` `an edge` `no element loads it`: parse5 drops it\n');
+    const explained = corpus('oracles');
+    assert.equal(explained.code, 0, explained.out);
   });
 });

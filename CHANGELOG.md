@@ -33,7 +33,10 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **Damaged YAML files have other trees.** The reader goes on after a bad line, so a file that lost its lines from there on now has them, and a check may report something in a part it never saw. After a bad line a pair can stand under a wrong key, or have none ([docs/languages/yaml.md](docs/languages/yaml.md)), so a check that asks what stands where asks for an error first. A file that had no error keeps its tree.
 - **Give a parse a time budget.** Pass `progressCallback`; [docs/api.md](docs/api.md), "Stopping a parse", says how. A damaged YAML line can take seconds of processor time, where 1.2.0 stopped at the error at once: about 1 to 3 at 256 KB with many colons, and 5 to 7 at 32 KB of nothing but quotes or aliases. In Swift, tens of thousands of `(` or `#` in a row can take more than 20 s. Each view of a page from `embeddedViews` is as long as the page: 10 scripts in 1 MB took 1 s to parse and read, 200 took 39 s, so limit the length of all views together before you parse pages you do not know.
 - **New edges from pages.** A graph that passed may show new refusals: a `.html` or `.htm` file now depends on the scripts, stylesheets, images and other files it loads. Declare those relations, or change the page.
-<!-- Swift relations, shell relations: what somebody must do goes here. -->
+- **New edges from shell scripts.** A graph that passed may show new refusals: a script now depends on the scripts it loads and on the scripts and programs of the project that it runs. Declare those relations, or change the script.
+- **Expect many more uses without a file.** A tool that lists the uses it could not follow sees that list grow a lot, because most runs of a program in a script answer `unfollowed`: `./configure`, a program the script has just built, a file in a temporary folder.
+- **Pass a `FileView` when you read scripts.** To find a path Runes looks at the names of all files of the project. Without a view it reads every folder from the disk, build output included.
+<!-- Swift relations: what somebody must do goes here. -->
 
 ### Added
 
@@ -45,7 +48,6 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - TypeScript and JavaScript: a use from `new URL(…, import.meta.url)` carries the call form `new-url`. A consumer that passes `callForm` on keeps it.
 - `.css`, `.scss`, `.html`, `.htm`, `.swift` and shell scripts parse, with grammars the package carries: `bash` and `zsh` share one, and the Swift one is 4.9 MB. `.sass`, `.less`, `.pcss`, `.xhtml`, `.shtml`, `.swiftinterface` and `.gyb` still have no language.
 - With the HTML grammar `parser.parse(text, oldTree)` throws and leaves the parser unusable, so parse a page from the start.
-- Runes reads no edges from Swift or from shell scripts yet.
 - `commentTypes` of JSON names `comment`, so a search for comments finds them in JSON files.
 - `LanguageDef.fileNames` lists the files a language owns by their whole name. Ask with `grammarExtensionForPath`; an ending alone does not know them.
 - A language whose row in a parser host's table has no endings is read with that row's grammar, and `grammarDigestForLanguage` answers for it. 1.2.0 went by the ending of the path and gave no digest.
@@ -56,8 +58,10 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - In a Vite project an address of a page that starts with `/` is found in the public folder or the root of the project, and a module script may leave out the ending of its file. Without Vite such an address answers `unfollowed`, because only the server knows where the site starts.
 - `embeddedViews` cuts a page into its scripts, styles and `style` attributes, so their `import`, `@import` and `url()` give edges. An import follows the import map of the page, or Vite's rules in a Vite project. To get these edges, parse each view besides the page and add all the uses up under the path of the page.
 - TypeScript: `templateUrl`, `styleUrl` and `styleUrls` of an Angular or Stencil `@Component` give edges.
-<!-- Swift relations: the entries go here; drop the line above about Swift. -->
-<!-- Shell relations: the entries go here; drop the line above about shell scripts. -->
+<!-- Swift relations: the entries go here. -->
+- Shell scripts give edges: `source` and `.`, `load` of bats, ShellCheck's `source=`, `install=` of a `PKGBUILD`, and the scripts and programs of the project that a script runs. [docs/languages/shell.md](docs/languages/shell.md) has the rules and the known limits.
+- A path in a script with an unknown start, `"$ROOT/lib/x.sh"`, gives an edge when exactly one file of the project ends in it. When several do, the use answers `ambiguous` and names them.
+- A bare name in a script, `. common.sh`, takes the file beside the script or at the root of the project, also when files of that name stand elsewhere. When both places hold one, the use answers `ambiguous`.
 
 ### Changed
 
@@ -85,6 +89,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - `moduleSuffixes` is read: `./b` names `b.ios.ts` under `[".ios", ""]`, also through `paths`, `baseUrl`, a directory index and a package's `main`, `exports` and `imports`. For an `exports`, `imports`, `main` or `types` entry that names a TypeScript or declaration file, TypeScript 6 reports the plain file; Runes follows TypeScript 7, which reports the one with the suffix.
 - `rootDirs` is read: a relative import that names nothing where it points is looked up at the same place under the other directories.
 - `require()` in a JavaScript file (`.js`, `.cjs`, `.mjs`, `.jsx`) takes a file named without an extension as it stands, and tries `.json` after `.js`, for the file and for a directory's index, as Node does. The TypeScript compiler picks a `d/index.js` beside `d.json` here; Runes follows Node, which runs the file. A `d.ts`, `d.tsx` or `d.d.ts` beside `d.json` still comes first, as in 1.2.0.
+- An import in a declaration file, such as `math.d.ts`, no longer goes through the aliases of Vite, webpack or Babel, because no bundler reads that file. 1.2.0 followed the alias, so a built `.d.ts` that imports its own package got an edge to the sources.
 - A number with a plus in its exponent, `1e+10`, is valid JSON and no longer gives an error.
 - Spaces or tabs after a line-ending `\` in a `"""` TOML string are valid and no longer give an error.
 - A YAML file of more than 32,768 lines (16,384 with CRLF) is read to its end; 1.2.0 reported an error for the whole file and its tree mostly stopped at that line. A line indented by 32,768 spaces or more is read too.

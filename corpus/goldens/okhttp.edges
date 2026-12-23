@@ -8983,3 +8983,5 @@ samples/unixdomainsockets/src/main/java/okhttp3/unixdomainsockets/ClientAndServe
 samples/unixdomainsockets/src/main/java/okhttp3/unixdomainsockets/ClientAndServer.java:43	samples/unixdomainsockets/src/main/java/okhttp3/unixdomainsockets/UnixDomainSocketFactory.java
 samples/unixdomainsockets/src/main/java/okhttp3/unixdomainsockets/UnixDomainServerSocketFactory.java:84	samples/unixdomainsockets/src/main/java/okhttp3/unixdomainsockets/TunnelingUnixSocket.java
 samples/unixdomainsockets/src/main/java/okhttp3/unixdomainsockets/UnixDomainSocketFactory.java:36	samples/unixdomainsockets/src/main/java/okhttp3/unixdomainsockets/TunnelingUnixSocket.java
+test_docs.sh:12	gradlew
+test_docs.sh:15	gradlew

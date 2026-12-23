@@ -1,0 +1,28 @@
+#!/bin/bash
+# Checks a committed change as a whole: `npm run check`, `npm run law`, `npm run corpus:edges` and any further command given, one result.
+#   bash scripts/check-change.sh [--landing] [more commands, each in quotes]
+# Where the `lease` queue exists the commands are handed in at once (--landing is its flag); elsewhere they run one after another. Exit 0 only when every run is green. The logs stay in the folder it names.
+cd "$(dirname "$0")/.." || exit 2
+[ -z "$(git status --porcelain)" ] || { echo "commit first:"; git status --short | head; exit 2; }
+landing=; [ "$1" = --landing ] && { landing=--landing; shift; }
+logs=$(mktemp -d "${TMPDIR:-/tmp}/runes-check.XXXXXX") || exit 2
+echo "commit $(git log -1 --format='%h %s')"; echo "logs $logs"
+runs=("npm run check" "npm run law" "npm run corpus:edges" "$@"); pids=(); codes=()
+queue=; command -v lease >/dev/null && queue=1
+for i in "${!runs[@]}"; do
+  read -ra words <<< "${runs[$i]}"
+  if [ "$queue" ]; then
+    lease $landing cpu -- "${words[@]}" > "$logs/$i.log" 2>&1 & pids+=($!)
+  else
+    "${words[@]}" > "$logs/$i.log" 2>&1; codes+=($?)
+  fi
+done
+red=0
+for i in "${!runs[@]}"; do
+  if [ "$queue" ]; then wait "${pids[$i]}"; code=$?; else code=${codes[$i]}; fi
+  [ "$code" = 0 ] || red=1
+  echo; echo "== ${runs[$i]}: $([ "$code" = 0 ] && echo green || echo "RED, exit $code")"
+  grep -aE '^(ℹ|#) (tests|pass|fail|skipped)|^dist/|^corpus verify|planted faults|^lawcheck:' "$logs/$i.log" | head -8
+  [ "$code" = 0 ] || { grep -aE '^\s*(✖|not ok)|^error' "$logs/$i.log" | head -20; tail -15 "$logs/$i.log"; }
+done
+exit $red

@@ -37,8 +37,8 @@ describe('shell: the table under the steps', () => {
   it('a name alone that one file has, beside the script (step 4)', () => {
     expect(answer('common.sh', 'script-process', ['app/common.sh'])).toBe('app/common.sh');
   });
-  it('a name alone that several files have, one of them beside the script', () => {
-    expect(answer('common.sh', 'script-process', ['app/common.sh', 'two/common.sh'])).toEqual({ split: ['app/common.sh', 'two/common.sh'] });
+  it('a name alone that several files have, one of them beside the script (step 4)', () => {
+    expect(answer('common.sh', 'script-process', ['app/common.sh', 'two/common.sh'])).toBe('app/common.sh');
   });
   it('a name alone after an unknown start', () => {
     const asked = [];
@@ -57,15 +57,20 @@ describe('shell: a name alone', () => {
   it('the two places are one file for a script at the root', () => {
     expect(answer('x.sh', 'script-process', ['x.sh'], { from: 'a.sh' })).toBe('x.sh');
   });
-  it('both places hold a file of the name: several files have it', () => {
+  it('both places hold a file of the name: those two, and no other', () => {
     expect(answer('x.sh', 'script-process', ['app/x.sh', 'x.sh'])).toEqual({ split: ['app/x.sh', 'x.sh'] });
+    expect(answer('x.sh', 'script-process', ['app/x.sh', 'two/x.sh', 'x.sh'])).toEqual({ split: ['app/x.sh', 'x.sh'] });
+  });
+  it('lies at the root beside other files of the name', () => {
+    expect(answer('x.sh', 'script-process', ['two/x.sh', 'x.sh'])).toBe('x.sh');
   });
   it('several files have it and none lies in the two places', () => {
     expect(answer('configure', 'script-process', ['one/configure', 'two/configure'])).toEqual({ split: ['one/configure', 'two/configure'] });
   });
   it('x.sh in ten folders and lib/x.sh in one', () => {
     const many = ['app/x.sh', 'lib/x.sh', ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => `d${n}/x.sh`)];
-    expect(answer('x.sh', 'script-process', many)).toEqual({ split: [...many].sort() });
+    expect(answer('x.sh', 'script-process', many)).toBe('app/x.sh');
+    expect(answer('x.sh', 'script-process', many, { from: 'other/a.sh' })).toEqual({ split: [...many].sort() });
     expect(answer('lib/x.sh', 'script-process', many)).toBe('lib/x.sh');
   });
   it('is asked of filesNamed by its last name', () => {
@@ -87,8 +92,8 @@ describe('shell: ../ in front', () => {
     expect(answer('../x.sh', 'script-process', ['deep/x.sh'])).toBe('unfollowed');
     expect(answer('../x.sh', 'script-process', ['app/x.sh'])).toBe('unfollowed');
   });
-  it('the script itself counts among the files of a name', () => {
-    expect(answer('../x.sh', 'script-process', ['lib/ca/x.sh', 'lib/x.sh'], { from: 'lib/ca/x.sh' })).toEqual({ split: ['lib/ca/x.sh', 'lib/x.sh'] });
+  it('takes the file above a script of the same name', () => {
+    expect(answer('../x.sh', 'script-process', ['lib/ca/x.sh', 'lib/x.sh'], { from: 'lib/ca/x.sh' })).toBe('lib/x.sh');
   });
 });
 
@@ -133,6 +138,9 @@ describe('shell: the script itself', () => {
   it('in step 4', () => {
     expect(answer('build.sh', 'script-process', ['app/build.sh'], { from: 'app/build.sh' })).toBe('unfollowed');
   });
+  it('in one of the two places, with another file in the other', () => {
+    expect(answer('build.sh', 'script-process', ['app/build.sh', 'build.sh'], { from: 'app/build.sh' })).toEqual({ split: ['app/build.sh', 'build.sh'] });
+  });
   it('among several files it is listed with them', () => {
     expect(answer('p/build.sh', 'script-part', ['a/p/build.sh', 'b/p/build.sh'], { from: 'a/p/build.sh' })).toEqual({ split: ['a/p/build.sh', 'b/p/build.sh'] });
   });
@@ -143,6 +151,7 @@ describe('shell: which files count', () => {
     expect(answer('lib/x.sh', 'script-part', ['lib/x.sh', 'gen/lib/x.sh'], { excluded: ['gen/lib/x.sh'] })).toBe('lib/x.sh');
     expect(answer('x.sh', 'script-process', ['app/x.sh', 'gen/x.sh'], { excluded: ['gen/x.sh'] })).toBe('app/x.sh');
     expect(answer('x.sh', 'script-process', ['app/x.sh', 'x.sh'], { excluded: ['app/x.sh'] })).toBe('x.sh');
+    expect(answer('x.sh', 'script-process', ['app/x.sh', 'x.sh'], { excluded: ['x.sh'] })).toBe('app/x.sh');
   });
   it('an excluded file is no target of a known start', () => {
     expect(answer('x.sh', 'script-file', ['app/x.sh'], { excluded: ['app/x.sh'] })).toBe('unfollowed');

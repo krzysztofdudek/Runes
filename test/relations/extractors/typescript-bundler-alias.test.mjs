@@ -4,7 +4,13 @@ import { runInNewContext } from 'node:vm';
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { assertLinear, assertRatio, counted, SMALL } from '../../helpers/work.mjs';
 import { makeResolver, makeResolvePathToFile, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
-import { readBundlerAliases, applyBundlerAliases, combineAliasAnswers } from '../../helpers/internal/relations.mjs';
+import { readBundlerAliases as readEntries, applyBundlerAliases, combineAliasAnswers } from '../../helpers/internal/relations.mjs';
+
+// The entries without what an unreadable key could match, which only the reader of pages asks and the tests of that reader hold.
+const readBundlerAliases = (...args) => {
+  const read = readEntries(...args);
+  return read === 'unknown' ? read : read.map((list) => list.map(({ may, ...entry }) => entry));
+};
 
 const resolverOf = (files) => {
   const contents = new Map(Object.entries(files));
@@ -84,6 +90,34 @@ describe('classifyUse — a bare specifier through a bundler alias', () => {
     expect(use(r, 'vue', 'src/ui/a.ts')).toEqual({ kind: 'absent', reason: 'outside' });
     expect(use(r, 'node:fs', 'src/ui/a.ts')).toEqual({ kind: 'absent', reason: 'outside' });
     expect(use(r, 'fs/promises', 'src/ui/a.ts')).toEqual({ kind: 'absent', reason: 'outside' });
+  });
+});
+
+describe('classifyUse — a declaration file reads no bundler alias', () => {
+  const CONFIGS = {
+    vite: ['vite.config.ts', "export default { resolve: { alias: { lib: '/src' } } };"],
+    webpack: ['webpack.config.js', "const path = require('path');\nmodule.exports = { resolve: { alias: { lib: path.resolve(__dirname, 'src') } } };"],
+    babel: ['.babelrc', '{ "plugins": [["module-resolver", { "alias": { "lib": "./src" } }]] }'],
+  };
+  const DECLARATIONS = ['types/a.d.ts', 'types/a.d.mts', 'types/a.d.cts', 'types/a.d.css.ts'];
+
+  it('gives no edge through the alias of Vite, webpack or Babel, and leaves a source file its edge', () => {
+    for (const [tool, [name, text]] of Object.entries(CONFIGS)) {
+      const r = resolverOf({ [name]: text, 'src/index.ts': '', 'types/d.ts': '', 'types/a.md.ts': '', ...Object.fromEntries(DECLARATIONS.map((file) => [file, ''])) });
+      for (const file of DECLARATIONS) expect([tool, file, use(r, 'lib', file)]).toEqual([tool, file, { kind: 'absent', reason: 'outside' }]);
+      for (const file of ['types/d.ts', 'types/a.md.ts']) expect([tool, file, use(r, 'lib', file)]).toEqual([tool, file, { kind: 'resolved', owner: 'src', resolvedFile: 'src/index.ts' }]);
+    }
+  });
+
+  it('keeps the paths of a tsconfig', () => {
+    const r = resolverOf({
+      'tsconfig.json': '{ "compilerOptions": { "paths": { "lib": ["./typed/index"] } } }',
+      'vite.config.ts': CONFIGS.vite[1],
+      'src/index.ts': '',
+      'typed/index.ts': '',
+      'types/a.d.ts': '',
+    });
+    expect(use(r, 'lib', 'types/a.d.ts')).toEqual({ kind: 'resolved', owner: 'typed', resolvedFile: 'typed/index.ts' });
   });
 });
 

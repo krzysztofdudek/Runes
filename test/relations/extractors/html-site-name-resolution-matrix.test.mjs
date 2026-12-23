@@ -27,6 +27,8 @@ describe('HTML: the start of the site and <base href>', () => {
   it('html-root-absolute-vite-without-configuration-edge', () => runCase('html-root-absolute-vite-without-configuration-edge'));
   it('html-second-base-ignored-edge', () => runCase('html-second-base-ignored-edge'));
   it('html-vite-alias-from-site-root-edge', () => runCase('html-vite-alias-from-site-root-edge'));
+  it('html-vite-alias-pattern-takes-what-it-begins-edge', () => runCase('html-vite-alias-pattern-takes-what-it-begins-edge'));
+  it('html-vite-alias-pattern-takes-what-it-holds-edge', () => runCase('html-vite-alias-pattern-takes-what-it-holds-edge'));
   it('html-vite-module-src-without-extension-edge', () => runCase('html-vite-module-src-without-extension-edge'));
   it('html-vite-public-page-stops-at-site-start-edge', () => runCase('html-vite-public-page-stops-at-site-start-edge'));
 });

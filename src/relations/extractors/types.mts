@@ -39,7 +39,7 @@ export type StyleCallForm = 'style-import' | 'style-import-css' | 'style-from' |
 export type SwiftCallForm = 'swift-type' | 'swift-value' | 'swift-key-path' | 'swift-extended' | 'swift-attribute' | 'swift-macro' | 'swift-module' | 'swift-declaration' | 'swift-environment';
 
 /** Every form a `path` hint may name. */
-export type PathCallForm = 'require' | 'import' | 'esm' | 'new-url' | 'page' | 'page-base' | 'page-module' | StyleCallForm | SwiftCallForm;
+export type PathCallForm = 'require' | 'import' | 'esm' | 'new-url' | 'page' | 'page-base' | 'page-module' | StyleCallForm | SwiftCallForm | 'script-file' | 'script-root' | 'script-process' | 'script-part';
 
 /** One address of a stylesheet, as a resolver is asked about it. */
 export interface StyleUse { specifier: string; fromFile: string; language: 'css' | 'scss'; callForm: StyleCallForm }

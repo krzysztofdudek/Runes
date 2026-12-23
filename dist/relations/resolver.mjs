@@ -723,18 +723,24 @@ export function makeResolver(deps) {
             return outcome.kind === 'resolved' && !takesCall(hint, files, language, fromFile) ? { kind: 'absent' } : outcome;
         }
         // Path axis (PHP/Java/TS/JS/Py/Go/Rust/C/C++): resolution maps to AT MOST ONE file,
-        // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The one
-        // exception is Java's miss fallback into the shared JVM namespace, where a duplicate
-        // declaration or a split package IS an ambiguity.
+        // so the path probe itself has no `ambiguous` outcome — only resolved or absent. The two
+        // exceptions are Java's miss fallback into the shared JVM namespace, where a duplicate
+        // declaration or a split package IS an ambiguity, and a shell path that several files fit.
         const file = deps.resolvePathToFile(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
         if (!file) {
             const fallback = jvmOutcome(hint, language, true, fromFile);
             if (fallback !== undefined)
                 return classifyJvm(fallback, told);
-            if (!told)
+            // A shell path that several files fit ends its use: the next reading of it is asked only when this one names nothing.
+            const stops = hint.callForm === 'script-process' || hint.callForm === 'script-part';
+            if (!told && !stops)
                 return { kind: 'absent' };
             const miss = deps.resolvePathToFile.explainMiss?.(hint.specifier, fromFile, language, hint.isPackage, deps.symbolTable, hint.callForm, hint.within);
-            return typeof miss === 'object' ? { kind: 'ambiguous', candidates: [...miss.split], [PASSED]: true } : { kind: 'absent' };
+            if (typeof miss !== 'object')
+                return { kind: 'absent' };
+            if (stops)
+                return told ? { kind: 'ambiguous', candidates: [...miss.split] } : { kind: 'ambiguous' };
+            return { kind: 'ambiguous', candidates: [...miss.split], [PASSED]: true };
         }
         const owner = deps.ownerIndex.ownerOf(file);
         return owner ? { kind: 'resolved', owner, resolvedFile: file } : told ? { kind: 'absent', reason: 'unowned', resolvedFile: file } : { kind: 'absent' };

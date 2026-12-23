@@ -13,6 +13,7 @@ import { cssExtractor } from './css.mjs';
 import { scssExtractor } from './scss.mjs';
 import { htmlExtractor } from './html.mjs';
 import { swiftExtractor } from './swift.mjs';
+import { shellExtractor } from './shell.mjs';
 const EXTRACTORS = [
     typescriptExtractor, // TS / TSX / JS (Phase 1)
     pythonExtractor, // Python (Phase 2)
@@ -29,6 +30,7 @@ const EXTRACTORS = [
     scssExtractor, // SCSS (.scss)
     htmlExtractor, // HTML (.html/.htm)
     swiftExtractor, // Swift (.swift) — names over the whole repository, resolved as a path
+    shellExtractor, // shell scripts (bash, zsh)
 ];
 const byLanguage = new Map();
 for (const e of EXTRACTORS)
