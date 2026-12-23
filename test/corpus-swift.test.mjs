@@ -39,7 +39,7 @@ test('an edge is right when the line refers to something that file declares, wro
     use('Use.swift', 1, 'Use.swift'),
     use('Use.swift', 1, undefined),
   ]);
-  assert.equal(judged.right, 2);
+  assert.equal(judged.right, 3);
   // An extension declares no type: the file with `extension Order` is not where `Order` stands.
   assert.deepEqual(judged.wrong.map((w) => [w.line, w.to, w.name]), [[1, 'More.swift', 'Order'], [3, 'Order.swift', 'String']]);
   assert.deepEqual(judged.byForm.get('swift-type'), { right: 2, wrong: 2, unjudged: 1 });

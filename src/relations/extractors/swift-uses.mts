@@ -170,6 +170,8 @@ export function swiftUses(root: Node, lineOf: LineOf, count: () => void = () => 
     else return;
     if (!CAPITALISED.test(first.name)) return;
     const own = first.name === 'Self';
+    // `Self.self` is `Self` alone.
+    if (own && members[0]?.text === 'self') return;
     if (module === undefined && isBound(first.name, first.node, 'value')) return;
     chain('swift-value', [first, ...uptoValue(members)], module, place, own ? 1 : 0, called && members.length === 0 ? 'construct' : undefined);
   };

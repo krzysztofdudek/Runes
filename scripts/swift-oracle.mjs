@@ -74,6 +74,45 @@ int main(int count, char **args) {
 
 /** Wrong edges that are known limits (docs/languages/swift.md, "Known limits"): by repository, the name written, the file Runes names, the number of edges and why. Another number, or a wrong edge that is not here, fails the run. */
 export const SWIFT_EXCUSED = [
+  { repository: 'swift-nio', name: 'cmsghdr', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 16, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'in_addr', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 1, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'in_port_t', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 2, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'msghdr', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 15, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'sockaddr', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 31, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'sockaddr_in', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 7, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'sockaddr_in6', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 7, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'sockaddr_storage', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 22, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'sockaddr_un', to: 'Sources/NIOPosix/BSDSocketAPIWindows.swift', count: 7, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'ssize_t', to: 'Sources/NIOPosix/Windows.swift', count: 18, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'off_t', to: 'Sources/NIOFS/Internal/System Calls/SystemPackage+Windows.swift', count: 2, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'pthread_key_t', to: 'Sources/NIOFS/Internal/System Calls/SystemPackage+Windows.swift', count: 1, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'timespec', to: 'Sources/NIOFS/Internal/System Calls/SystemPackage+Windows.swift', count: 4, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'off_t', to: 'Sources/_NIOFileSystem/Internal/System Calls/SystemPackage+Windows.swift', count: 2, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'pthread_key_t', to: 'Sources/_NIOFileSystem/Internal/System Calls/SystemPackage+Windows.swift', count: 1, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'timespec', to: 'Sources/_NIOFileSystem/Internal/System Calls/SystemPackage+Windows.swift', count: 4, reason: 'a type of the system, which a file for Windows declares in `#if os(Windows)`' },
+  { repository: 'swift-nio', name: 'DirectoryFileHandle', to: 'Sources/NIOFS/FileHandle.swift', count: 3, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'DirectoryFileHandle', to: 'Sources/NIOFS/FileSystemProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadFileHandle', to: 'Sources/NIOFS/FileHandle.swift', count: 2, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadFileHandle', to: 'Sources/NIOFS/FileHandleProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadFileHandle', to: 'Sources/NIOFS/FileSystemProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadWriteFileHandle', to: 'Sources/NIOFS/FileHandle.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadWriteFileHandle', to: 'Sources/NIOFS/FileHandleProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadWriteFileHandle', to: 'Sources/NIOFS/FileSystemProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'WriteFileHandle', to: 'Sources/NIOFS/FileHandle.swift', count: 3, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'WriteFileHandle', to: 'Sources/NIOFS/FileHandleProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'WriteFileHandle', to: 'Sources/NIOFS/FileSystemProtocol.swift', count: 2, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'DirectoryFileHandle', to: 'Sources/_NIOFileSystem/FileHandle.swift', count: 3, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'DirectoryFileHandle', to: 'Sources/_NIOFileSystem/FileSystemProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadFileHandle', to: 'Sources/_NIOFileSystem/FileHandle.swift', count: 2, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadFileHandle', to: 'Sources/_NIOFileSystem/FileHandleProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadFileHandle', to: 'Sources/_NIOFileSystem/FileSystemProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadWriteFileHandle', to: 'Sources/_NIOFileSystem/FileHandle.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadWriteFileHandle', to: 'Sources/_NIOFileSystem/FileHandleProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'ReadWriteFileHandle', to: 'Sources/_NIOFileSystem/FileSystemProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'WriteFileHandle', to: 'Sources/_NIOFileSystem/FileHandle.swift', count: 3, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'WriteFileHandle', to: 'Sources/_NIOFileSystem/FileHandleProtocol.swift', count: 1, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'WriteFileHandle', to: 'Sources/_NIOFileSystem/FileSystemProtocol.swift', count: 2, reason: 'an alias the compiler writes itself for an associated type' },
+  { repository: 'swift-nio', name: 'Stat', to: 'Sources/NIOFS/Internal/System Calls/CInterop.swift', count: 2, reason: 'an alias the compiler writes itself for an associated type' },
 ];
 
 /** The kinds of the index: `IndexSymbolKind` of indexstore.h. */
@@ -153,7 +192,6 @@ export function judgeSwift(index, references) {
     if (of === undefined) byForm.set(form, (of = { right: 0, wrong: 0, unjudged: 0 }));
     of[what]++;
   };
-  const right = new Set();
   const wrong = new Map();
   const found = new Set();
   for (const r of references) {
@@ -164,7 +202,6 @@ export function judgeSwift(index, references) {
     const site = `${r.from}:${r.line}\t${r.resolved}`;
     if (at.some(({ usr }) => index.declared.get(usr)?.has(r.resolved))) {
       count(callForm, 'right');
-      right.add(site);
       found.add(`${r.from}\t${r.resolved}`);
     } else if (!index.lines.get(r.from)?.has(r.line)) count(callForm, 'unjudged');
     else {
@@ -180,7 +217,8 @@ export function judgeSwift(index, references) {
       if (files !== undefined && !files.has(from)) for (const to of files) pairs.add(`${from}\t${to}`);
     }
   }
-  return { byForm, right: right.size, wrong: [...wrong.values()], pairs: [...pairs].filter((p) => found.has(p)).length, ofPairs: pairs.size };
+  // Right edges as uses, one for each name a line writes.
+  return { byForm, right: [...byForm.values()].reduce((sum, n) => sum + n.right, 0), wrong: [...wrong.values()], pairs: [...pairs].filter((p) => found.has(p)).length, ofPairs: pairs.size };
 }
 
 /** The wrong edges the list excuses, by name, target and number, and the others as findings. A number that no longer holds is a finding too: the list must say what is true. */

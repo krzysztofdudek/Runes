@@ -112,7 +112,7 @@ The line is the line the name starts on. Every form is a `path` hint with one ca
 | a capitalised name that begins an expression: `Order()`, `Order.shared`, `Order.self`, `case Part.list(…)`, `#selector(Order.f)` | `'swift-value'` | the file of the type |
 | the same after `\`: `\Order.id` | `'swift-key-path'` | the file of the type |
 | each further name of a dotted one: `Outer.Inner`, `Order.empty` | as the first | the file that declares it: another extension of the type may. A member no file declares is `Order`'s own. `Order.$total`, the projected value of a property wrapper, is asked as `Order.total` |
-| `Self.x`: `Self.empty`, `Self.Row()`, in the place of a type too | as the first | the file that declares `x`, read as if the name of the type around stood there. `Self` alone gives nothing: in an extension the line of the extension leads to the type already |
+| `Self.x`: `Self.empty`, `Self.Row()`, in the place of a type too | as the first | the file that declares `x`, read as if the name of the type around stood there. `Self` alone gives nothing, and `Self.self` is `Self` alone: in an extension the line of the extension leads to the type already |
 | `extension Order` | `'swift-extended'` | the file of the type |
 | `@Kept`, `@Rows`, `@Disk`, `@Kit.Kept`, `@AddInit` | `'swift-attribute'` | the file of the type, else of the macro |
 | `#stringify(…)`, `#Kit::stringify(…)` | `'swift-macro'` | the file of the macro |

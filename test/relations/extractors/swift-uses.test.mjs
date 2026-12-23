@@ -466,3 +466,7 @@ test('20000 constants of one function are read in proportion to their number, th
   assert.ok(whole.own < 2.2 * half.own && whole.steps < 2.2 * half.steps, `${JSON.stringify(half)} then ${JSON.stringify(whole)}`);
   assert.equal(whole.found, 3 * 20000 + 1);
 });
+
+test('`Self.self` is `Self` alone', async () => {
+  assert.deepEqual(await uses('extension P { func f() { _ = "\\(Self.self)"; _ = Self.self.one; _ = Self.one } }\n'), ['1 extended P', '1 value Self.one in extension P']);
+});
