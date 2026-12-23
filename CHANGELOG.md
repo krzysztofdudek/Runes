@@ -2,7 +2,7 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
-## Unreleased
+## [1.3.1] - 2026-12-23
 
 ### Before you upgrade
 
