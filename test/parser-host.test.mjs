@@ -956,6 +956,38 @@ describe('a parse the runtime aborts', () => {
     assert.deepEqual(parses, ['x', '']);
   });
 
+  it('a probe that finds the stack of the caller full says nothing: the first error reaches the caller, and the host goes on', async () => {
+    let full = false;
+    class DeepParser {
+      static init() { return Promise.resolve(); }
+      setLanguage() {}
+      parse() { if (full) throw new RangeError('Maximum call stack size exceeded'); return probed; }
+      reset() {}
+      delete() {}
+    }
+    const h = createParserHost({ runtime: { Parser: DeepParser, Language: { load: async () => ({}) } }, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] });
+    const mine = new Error('mine');
+    await assert.rejects(h.withParsedFile('a.cs', 'x', () => { full = true; throw mine; }), (error) => error === mine);
+    full = false;
+    assert.equal(await h.parseFile('b.cs', 'y'), probed);
+  });
+
+  it('a damage found after a function threw no error object names what it threw', async () => {
+    let damaged = false;
+    class DamagedParser {
+      static init() { return Promise.resolve(); }
+      setLanguage() {}
+      parse() { if (damaged) throw new WebAssembly.RuntimeError('unreachable'); return probed; }
+      reset() {}
+      delete() {}
+    }
+    for (const thrown of ['a word', undefined, null]) {
+      damaged = false;
+      const h = createParserHost({ runtime: { Parser: DamagedParser, Language: { load: async () => ({}) } }, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] });
+      await assert.rejects(h.withParsedFile('a.cs', 'x', () => { damaged = true; throw thrown; }), (error) => error.code === 'ERUNTIMEABORTED' && error.cause === thrown && error.message.includes(`(${thrown})`));
+    }
+  });
+
   it('a grammar the runtime refuses, loaded first, is no damage: its error reaches the caller as it is, and the other grammars parse', async () => {
     class RefusingParser {
       static init() { return Promise.resolve(); }
