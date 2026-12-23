@@ -1,0 +1,190 @@
+import { swiftKey, swiftWritten } from './swift-facts.mjs';
+export const SWIFT_TOP = { key: [], local: false };
+/** The nodes that hold declarations without making them local. */
+const CONTAINERS = new Set(['source_file', 'member_block', 'enum_member_block', 'conditional_compilation_block', 'if_directive', 'elseif_directive', 'else_directive']);
+/** The declarations whose body holds members and nested types, by node type. */
+export const SWIFT_TYPE_KINDS = new Map([
+    ['struct_declaration', 'struct'],
+    ['class_declaration', 'class'],
+    ['enum_declaration', 'enum'],
+    ['actor_declaration', 'actor'],
+    ['protocol_declaration', 'protocol'],
+]);
+export const swiftName = (node) => {
+    const text = node.text;
+    return text.length > 1 && text.startsWith('`') && text.endsWith('`') ? text.slice(1, -1) : text;
+};
+/** The segments of the place a declaration called `name` has, `node` being the declaration. */
+export function swiftDeclaredAt(place, node, name, lineOf) {
+    return place.local ? [...place.key, { local: lineOf(node) }, name] : [...place.key, name];
+}
+/**
+ * The place the children of `node` stand in, when it differs from the place of `node`: inside a type the type, inside an extension the extension, inside anything that is not a container of declarations code. Both the record and `within` of a use are `swiftKey(place.key)`.
+ */
+export function swiftEnter(place, node, lineOf) {
+    if (SWIFT_TYPE_KINDS.has(node.type)) {
+        const name = node.childForFieldName('name');
+        if (name === null || name.text === '')
+            return { key: place.key, local: true, lost: true };
+        return { key: swiftDeclaredAt(place, node, swiftName(name), lineOf), local: false, ...(place.lost && { lost: true }) };
+    }
+    if (node.type === 'extension_declaration') {
+        const written = swiftExtendedName(node);
+        return written === undefined ? { key: place.key, local: false, lost: true } : { key: [{ extension: written }], local: false };
+    }
+    if (CONTAINERS.has(node.type) || place.local)
+        return undefined;
+    return { ...place, local: true };
+}
+export const swiftWithin = (place) => swiftKey(place.key);
+/** A branch of `#if false` (or `#elseif false`): the compiler reads none of it. */
+export function swiftDeadBranch(node) {
+    if (node.type !== 'if_directive' && node.type !== 'elseif_directive')
+        return false;
+    const condition = node.childForFieldName('condition');
+    return condition !== null && condition.type === 'boolean_literal' && condition.text === 'false';
+}
+/** The children of a node that are of `type`. */
+function parts(node, type) {
+    return node.namedChildren.filter((child) => child !== null && child.type === type);
+}
+/** The names of the attributes of a declaration, without `@` (`testable`, `_exported`). */
+export function swiftAttributes(node) {
+    const out = [];
+    for (const attribute of parts(node, 'attribute')) {
+        const name = attribute.childForFieldName('name');
+        if (name !== null)
+            out.push(name.text);
+    }
+    return out;
+}
+const ACCESS = { public: 'public', open: 'public', package: 'package', internal: 'internal', private: 'private', fileprivate: 'private' };
+/** The access a declaration writes for itself, undefined when it writes none. `private(set)` says only who writes, so it is no access here. */
+export function swiftAccess(node) {
+    for (const modifier of parts(node, 'declaration_modifier')) {
+        const found = ACCESS[modifier.text];
+        if (found !== undefined)
+            return found;
+    }
+    return undefined;
+}
+const SUGAR = { array_type: 'Array', inline_array_type: 'InlineArray', dictionary_type: 'Dictionary', optional_type: 'Optional', implicitly_unwrapped_type: 'Optional' };
+/** One `type_identifier`: its name and, when written, the module before `::`. */
+function identifierPart(node) {
+    const name = node.childForFieldName('name');
+    if (name === null || name.text === '')
+        return undefined;
+    const selector = parts(node, 'module_selector')[0]?.childForFieldName('name');
+    const part = { name: swiftName(name), node: name };
+    return selector ? { module: swiftName(selector), part } : { part };
+}
+/** A type that names one thing by segments: `A`, `M::A.B`, `A<C>.B`; `[C].B` is `Swift.Array.B`. Undefined for any other type. */
+export function swiftTypePath(type) {
+    const members = [];
+    let node = type;
+    while (node !== null && node.type === 'qualified_type') {
+        const member = node.childForFieldName('member');
+        const read = member === null ? undefined : identifierPart(member);
+        if (read === undefined)
+            return undefined;
+        members.push(read.part);
+        node = node.childForFieldName('base');
+    }
+    if (node === null)
+        return undefined;
+    members.reverse();
+    const sugar = SUGAR[node.type];
+    if (sugar !== undefined)
+        return { names: [{ name: 'Swift', node }, { name: sugar, node }, ...members] };
+    if (node.type !== 'type_identifier')
+        return undefined;
+    const first = identifierPart(node);
+    if (first === undefined)
+        return undefined;
+    const names = [first.part, ...members];
+    return first.module === undefined ? { names } : { module: first.module, names };
+}
+const writtenPath = (path) => swiftWritten(path.names.map((p) => p.name), path.module);
+const WRAPPERS = new Set(['composition_type', 'attributed_type', 'existential_type', 'opaque_type']);
+/** The written names a type stands for: each part of `A & B`, what `any`, `some` and attributes wrap; none for a tuple, a function, a metatype or a suppressed `~P`. */
+export function swiftTypesNamed(type) {
+    const out = [];
+    const queue = [type];
+    for (let i = 0; i < queue.length; i++) {
+        const node = queue[i];
+        if (WRAPPERS.has(node.type)) {
+            for (const child of node.namedChildren)
+                if (child !== null && child.type !== 'attribute')
+                    queue.push(child);
+            continue;
+        }
+        const path = swiftTypePath(node);
+        if (path !== undefined)
+            out.push(writtenPath(path));
+    }
+    return out;
+}
+/** The written name of the type an `extension` extends, undefined when it names no one type. */
+export function swiftExtendedName(node) {
+    const type = node.childForFieldName('type');
+    if (type === null)
+        return undefined;
+    const path = swiftTypePath(type);
+    return path === undefined ? undefined : writtenPath(path);
+}
+/** What a type declaration or an extension inherits from: the list after the colon, and in a protocol `where Self: P`. */
+export function swiftSupers(node) {
+    const out = [];
+    for (const clause of parts(node, 'inheritance_clause')) {
+        for (const type of clause.namedChildren)
+            if (type !== null)
+                out.push(...swiftTypesNamed(type));
+    }
+    if (node.type !== 'protocol_declaration' && node.type !== 'associatedtype_declaration')
+        return out;
+    for (const clause of parts(node, 'generic_where_clause')) {
+        for (const requirement of parts(clause, 'generic_requirement')) {
+            const left = requirement.childForFieldName('left');
+            const right = requirement.childForFieldName('right');
+            if (left?.text === 'Self' && right !== null && right !== undefined && requirement.children.some((c) => c?.type === ':'))
+                out.push(...swiftTypesNamed(right));
+        }
+    }
+    return out;
+}
+/** The type parameters a declaration writes. */
+export function swiftTypeParameters(node) {
+    const out = [];
+    for (const clause of parts(node, 'generic_parameter_clause')) {
+        for (const parameter of parts(clause, 'generic_parameter')) {
+            const name = parameter.childForFieldName('name');
+            if (name !== null && name.text !== '')
+                out.push(swiftName(name));
+        }
+    }
+    return out;
+}
+const IMPORT_KINDS = new Set(['struct', 'class', 'enum', 'protocol', 'typealias', 'func', 'let', 'var']);
+/** An `import`: its path, the kind it asks for, and its attributes. */
+export function swiftImport(node) {
+    const path = node.childForFieldName('path');
+    if (path === null)
+        return undefined;
+    let module;
+    const names = [];
+    for (const child of path.namedChildren) {
+        if (child === null)
+            continue;
+        if (child.type === 'module_selector')
+            module = swiftName(child.childForFieldName('name') ?? child);
+        else
+            names.push(swiftName(child));
+    }
+    if (names.length === 0 || names.some((n) => n === ''))
+        return undefined;
+    const out = { path: swiftWritten(names, module), attributes: swiftAttributes(node) };
+    const kind = node.children.find((c) => c !== null && !c.isNamed && IMPORT_KINDS.has(c.type));
+    if (kind)
+        out.kind = kind.type;
+    return out;
+}
