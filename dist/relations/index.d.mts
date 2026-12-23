@@ -8,7 +8,7 @@
 export { RUNES_VERSION as version } from '../version.mjs';
 export type { DepKind, TargetHint, SymbolSetMember, DetectedDep, DeclaredSymbol, ParsedFile, DependencyExtractor } from './extractors/types.mjs';
 export { extractorForLanguage } from './extractors/registry.mjs';
-export { sfcScriptView, type SfcScriptView } from './extractors/typescript.mjs';
+export { sfcScriptView, type SfcScriptView, embeddedViews, type EmbeddedView } from './embedded-views.mjs';
 export { parsePsr4 } from './extractors/php-resolve.mjs';
 export { includeUses } from './extractors/c-cpp-shared.mjs';
 export { csharpExtractor, extractCsharpRefs, assembleCsharpCandidates, type CsharpExtract, type CsharpRefDescriptor, type CsharpUsesOptions } from './extractors/csharp.mjs';

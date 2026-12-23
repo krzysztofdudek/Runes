@@ -8,4 +8,5 @@ describe('MATRIX — the template and the stylesheets of an Angular component', 
   it('ts-template-url-outside-component-silence', () => runCase('ts-template-url-outside-component-silence'));
   it('ts-angular-style-url-edge', () => runCase('ts-angular-style-url-edge'));
   it('ts-angular-style-url-other-ending-silence', () => runCase('ts-angular-style-url-other-ending-silence'));
+  it('ts-stencil-style-modes-edge', () => runCase('ts-stencil-style-modes-edge'));
 });

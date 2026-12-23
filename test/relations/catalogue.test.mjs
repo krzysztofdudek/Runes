@@ -13,7 +13,7 @@ const cases = listCases();
 const PER_LANGUAGE = {
   c: 8,
   cpp: 32,
-  css: 120,
+  css: 126,
   csharp: 320,
   go: 25,
   html: 82,
@@ -24,8 +24,8 @@ const PER_LANGUAGE = {
   python: 104,
   ruby: 38,
   rust: 207,
-  scss: 89,
-  typescript: 191,
+  scss: 91,
+  typescript: 192,
 };
 
 test('the catalogue holds these cases of each language', () => {
