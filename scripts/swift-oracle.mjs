@@ -1,6 +1,6 @@
 // The Swift oracle of the corpus gate: the compiler's own index. The package of a pinned repository is built in the Swift image with `--enable-index-store`, and every edge of a Swift file is held to what the index says of its line. Run by `corpus:oracles` alone: the build takes minutes and needs Docker and the network.
 //
-// An edge is right when something the compiler refers to on that line is declared in the file Runes names. A line the index holds nothing of (a branch this platform does not compile, a file no built target holds) is not judged. Any other edge is wrong. `import M` names a module and not a file, so it is not judged here.
+// An edge is right when the file Runes names declares what the compiler refers to on that line by the name written, or, where no file declares that name (`Order.self`), something else on the line. A line the index holds nothing of (a branch this platform does not compile, a file no built target holds) is not judged. Any other edge is wrong. `import M` names a module and not a file, so it is not judged here.
 import { spawnSync } from 'node:child_process';
 import { cpSync, createReadStream, existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
@@ -162,7 +162,7 @@ export async function readSwiftIndex(dump) {
   const declared = new Map();
   const refs = new Map();
   for await (const text of createInterface({ input: createReadStream(dump, 'utf8'), crlfDelay: Infinity })) {
-    const [file, line, roles, kind, usr] = text.split('\t');
+    const [file, line, roles, kind, usr, name] = text.split('\t');
     if (usr === undefined) continue;
     let held = lines.get(file);
     if (held === undefined) lines.set(file, (held = new Set()));
@@ -176,7 +176,7 @@ export async function readSwiftIndex(dump) {
       const key = `${file}:${line}`;
       let at = refs.get(key);
       if (at === undefined) refs.set(key, (at = []));
-      at.push({ usr, type: WRITTEN_TYPES.has(Number(kind)) && !(Number(roles) & IMPLICIT) });
+      at.push({ usr, name: (name ?? '').replace(/\(.*$/, '').replace(/^\w+:/, ''), type: WRITTEN_TYPES.has(Number(kind)) && !(Number(roles) & IMPLICIT) });
     }
   }
   return { lines, declared, refs };
@@ -200,13 +200,16 @@ export function judgeSwift(index, references) {
     if (callForm === 'swift-module') continue;
     const at = index.refs.get(`${r.from}:${r.line}`) ?? [];
     const site = `${r.from}:${r.line}\t${r.resolved}`;
-    if (at.some(({ usr }) => index.declared.get(usr)?.has(r.resolved))) {
+    const name = lastName(specifier);
+    // A line that names `Order` holds a declaration of its file also where `Order.total` stands in another one, so what the index says of the name itself decides. An initializer is the type's own.
+    const named = name === 'init' ? [] : at.filter((a) => a.name === name && index.declared.has(a.usr));
+    if ((named.length > 0 ? named : at).some(({ usr }) => index.declared.get(usr)?.has(r.resolved))) {
       count(callForm, 'right');
       found.add(`${r.from}\t${r.resolved}`);
     } else if (!index.lines.get(r.from)?.has(r.line)) count(callForm, 'unjudged');
     else {
       count(callForm, 'wrong');
-      wrong.set(`${site}\t${specifier}`, { from: r.from, line: r.line, to: r.resolved, specifier, name: lastName(specifier) });
+      wrong.set(`${site}\t${specifier}`, { from: r.from, line: r.line, to: r.resolved, specifier, name });
     }
   }
   const pairs = new Set();
@@ -243,13 +246,15 @@ export async function swiftOracle(repoDir, repo, result, findings, print) {
   const built = swiftIndex(repoDir, repo.swift);
   if (built.skipped !== undefined) return built;
   try {
-    const judged = judgeSwift(await readSwiftIndex(built.dump), result.references);
+    const index = await readSwiftIndex(built.dump);
+    if (index.lines.size === 0) return { skipped: `the index of ${SWIFT_IMAGE} holds nothing of ${repo.id}` };
+    const judged = judgeSwift(index, result.references);
     const excused = excuseSwift(repo.id, judged.wrong, SWIFT_EXCUSED);
     findings.push(...excused.findings);
     for (const [what, least, got] of [['right edges', repo.swift.right, judged.right], ['pairs of files', repo.swift.pairs, judged.pairs]]) {
       if (least !== undefined && got < least) findings.push({ oracle: 'swift', kind: 'recall-loss', from: repo.id, line: 0, subject: what, runes: String(got), answer: `at least ${least}` });
     }
-    print(`    swift ${repo.id}: ${judged.right} right, ${judged.wrong.length} wrong (${excused.excused} excused), pairs of files that write a type's name ${judged.pairs} of ${judged.ofPairs}`);
+    print(`    swift ${repo.id}: ${judged.right} right, ${judged.wrong.length} wrong (${excused.excused} excused), ${[...judged.byForm.values()].reduce((sum, n) => sum + n.unjudged, 0)} not judged, pairs of files that write a type's name ${judged.pairs} of ${judged.ofPairs}`);
     for (const [form, n] of [...judged.byForm].sort()) print(`    swift ${repo.id} ${form}: ${n.right} right, ${n.wrong} wrong, ${n.unjudged} not judged`);
     return { checked: [...judged.byForm.values()].reduce((sum, n) => sum + n.right + n.wrong, 0) };
   } finally {
