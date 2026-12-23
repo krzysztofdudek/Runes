@@ -605,7 +605,7 @@ describe('stylesheets, components and pages in the corpus', () => {
     put(dir, 'css/dot.svg', '<svg/>\n');
     git(dir, 'add', '.');
     git(dir, 'commit', '-q', '-m', 'styles');
-    repo = { id: 'styles', url: pathToFileURL(dir).href, commit: git(dir, 'rev-parse', 'HEAD'), tier: 'routine', css: true, sass: { starts: ['scss/start.scss'], loadPaths: ['packages'] } };
+    repo = { id: 'styles', url: pathToFileURL(dir).href, commit: git(dir, 'rev-parse', 'HEAD'), tier: 'routine', sass: { starts: ['scss/start.scss'], loadPaths: ['packages'] } };
   });
 
   test('a component is read as every view it holds, each in its language, and counts as one file; a page is passed over', () => {
@@ -616,11 +616,12 @@ describe('stylesheets, components and pages in the corpus', () => {
     assert.deepEqual(golden.filter((l) => l.startsWith('ui/')), ['ui/Card.vue:3\tui/a.js', 'ui/Card.vue:6\tui/_part.scss', 'ui/Card.vue:9\tui/dot.svg']);
   });
 
-  test('the Sass oracle reports a file Dart Sass loads through a load path that Runes has no setting for, and the CSS oracle agrees with every use', () => {
+  test('the Sass oracle reports a load Dart Sass answers through a load path that Runes has no setting for, and the sheet it leads to, and the CSS oracle agrees with every use', () => {
     manifest([repo]);
     const r = corpus('oracles');
     assert.equal(r.code, 1, r.out);
-    assert.match(r.out, /checked: .*sass 2, css 2; 1 disagreements/);
+    assert.match(r.out, /checked: .*sass 5, css 2; 2 disagreements/);
+    assert.match(r.out, /UNEXPLAINED - `styles` `sass:recall-loss` `lib\/_deep\.scss:1` `pkg-tokens` `nothing` `packages\/_pkg-tokens\.scss`/);
     assert.match(r.out, /UNEXPLAINED - `styles` `sass:recall-loss` `scss\/start\.scss:0` `packages\/_pkg-tokens\.scss` `not reached` `loaded`/);
   });
 });

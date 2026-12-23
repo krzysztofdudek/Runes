@@ -51,6 +51,7 @@ packages/screenshots/get-stories-tree.js:5	test-helpers/get-stories.js
 packages/screenshots/screenshots-ci.js:3	packages/screenshots/screenshots.js
 packages/screenshots/screenshots-local.js:2	packages/screenshots/screenshots.js
 packages/screenshots/testplane/test.mjs:5	packages/screenshots/testplane/actions.js
+rollup.config.js:9	packages/rollup-css-plugin/css-plugin.js
 scripts/console-errors.test.js:14	src/old-browsers-message/old-browsers-message.ts
 scripts/console-errors.test.js:4	test-helpers/get-stories.js
 scripts/console-errors.test.js:6	src/loader/loader-core.ts
