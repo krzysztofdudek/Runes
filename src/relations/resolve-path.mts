@@ -17,8 +17,10 @@ import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { resolvePageImport } from './extractors/html-module-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
 import { resolvePageAddress, resolvePageStyleAddress, type PageAnswer, type PageResolveDeps, type PageUse } from './extractors/html-resolve.mjs';
+import { isSwiftManifest, makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
+import { makeSwiftRecordLookup, type SwiftLookup } from './extractors/swift-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded, type FileSource, type FileView } from './file-view.mjs';
-import { makeDiagnosticSink, reportUnreadable, strictJsonFailure, type DiagnosticSink, type RelationDiagnostic } from './diagnostics.mjs';
+import { makeDiagnosticSink, MODULE_UNKNOWN, reportUnreadable, strictJsonFailure, type DiagnosticSink, type RelationDiagnostic } from './diagnostics.mjs';
 
 /** What `makeResolvePathToFile` takes besides the root and the owner and exclusion lookups. Every field is optional; a minor release may add more. */
 export interface ResolvePathOptions {
@@ -64,8 +66,8 @@ export function makeResolvePathToFile(
   ownerOf?: (repoRelPosix: string) => string | undefined,
   isExcluded?: (repoRelPosix: string) => boolean,
   options?: ResolvePathOptions,
-): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => string | undefined) & {
-  explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
+): ((specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string) => string | undefined) & {
+  explainMiss: (specifier: string, fromFile: string, language: string, isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string) => 'outside' | 'unfollowed' | { split: string[] } | undefined;
 } {
   // Every read goes through one of two sources, and with a view given they are the same one. On the disk they differ in a single manner: a candidate probe exists only under the name its directory lists (on a case-insensitive file system existsSync would also find lib/root.rs as lib/Root.rs, issue 482), while a configuration read or a repository walk takes the file system's own rule.
   const probe: FileSource = options?.files ?? diskFileView(projectRoot, true);
@@ -199,6 +201,53 @@ export function makeResolvePathToFile(
   };
   const pageAnswer = (specifier: string, fromFile: string, callForm: PageUse['callForm'] | 'computed'): PageAnswer =>
     callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);
+  const swiftModules = makeSwiftModules(plain, report);
+  const swiftLookups = new WeakMap<SymbolTable, { declarations: number; lookup: SwiftLookup }>();
+  // Folder → the project that stands there, or null. A project is what only Xcode, XcodeGen or Tuist reads.
+  const projects = new Map<string, string | null>();
+  const projectIn = (dir: string): string | null => {
+    let found = projects.get(dir);
+    if (found === undefined) {
+      const here = (plain.list(dir) ?? []).filter(({ name, kind }) => (kind === 'dir' ? name.endsWith('.xcodeproj') : name === 'project.yml' || (name === 'Project.swift' && plain.read(joinRel(dir, name))?.includes('ProjectDescription') === true))).map(({ name }) => name).sort();
+      // The other projects of a folder are made from its project.yml.
+      const name = here.includes('project.yml') ? 'project.yml' : here[0];
+      projects.set(dir, (found = name === undefined ? null : joinRel(dir, name)));
+    }
+    return found;
+  };
+  const reportUnknownModule = (fromFile: string): void => {
+    // No target holds the manifest of a package, whose own files are in modules all the same.
+    if (report === undefined || isSwiftManifest(fromFile) || swiftModules.moduleOf(fromFile) !== undefined) return;
+    for (let dir = fromFile; dir !== ''; ) {
+      dir = dir.slice(0, Math.max(dir.lastIndexOf('/'), 0));
+      const project = projectIn(dir);
+      if (project === null) continue;
+      report(MODULE_UNKNOWN, project, `${project}: its Swift files are in modules no Package.swift names, so a name they declare for one another is not followed`);
+      return;
+    }
+  };
+  // The records of every Swift file are put together once for each state of the table. One owner of all files a name may lead to names the first of them; two name none.
+  const swiftAnswer = (specifier: string, fromFile: string, symbolTable: SymbolTable | undefined, callForm: PathCallForm | undefined, within: string | undefined): { file: string } | { miss: 'outside' | 'unfollowed' | { split: string[] } } | undefined => {
+    if (symbolTable === undefined) return undefined;
+    reportUnknownModule(fromFile);
+    const declarations = declarationCount(symbolTable);
+    let kept = swiftLookups.get(symbolTable);
+    if (kept?.declarations !== declarations) {
+      kept = { declarations, lookup: makeSwiftRecordLookup(symbolTable.valuesOf('swift', 'file'), swiftModules) };
+      swiftLookups.set(symbolTable, kept);
+    }
+    // The lookup keeps the names it was asked for, and a name cut from the text of a file keeps the whole text in memory, so it is handed a copy.
+    const answer = kept.lookup.resolve(JSON.parse(JSON.stringify(specifier)) as string, callForm ?? '', fromFile, within ?? '');
+    if (typeof answer === 'string') return { miss: answer };
+    const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false));
+    const owned = files.flatMap((file) => {
+      const owner = ownerOf?.(file);
+      return owner === undefined ? [] : [{ file, owner }];
+    });
+    if (new Set(owned.map((o) => o.owner)).size > 1) return { miss: { split: files } };
+    const file = owned[0]?.file ?? files[0];
+    return file === undefined ? undefined : { file };
+  };
   // A script of a page follows the browser or Vite, not TypeScript. null: the rules of TypeScript hold.
   const pageImport = (specifier: string, fromFile: string, callForm: TsCallForm | undefined): PageAnswer | null => {
     if (!/\.html?$/i.test(fromFile)) return null;
@@ -206,7 +255,11 @@ export function makeResolvePathToFile(
     // In a script of a page `import.meta.url` is the address a `<base href>` sets.
     return specifier.startsWith('.') ? resolvePageStyleAddress(specifier, fromFile, pageDeps) : null;
   };
-  const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined): string | undefined => {
+  const resolvePathToFile = (specifier: string, fromFile: string, language: string, isPackage = false, symbolTable: SymbolTable | undefined = undefined, callForm: PathCallForm | undefined = undefined, within: string | undefined = undefined): string | undefined => {
+    if (language === 'swift') {
+      const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
+      return answer !== undefined && 'file' in answer ? answer.file : undefined;
+    }
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
       const answer = pageImport(specifier, fromFile, callForm as TsCallForm | undefined);
       if (answer !== null) return answer !== undefined && 'file' in answer ? answer.file : undefined;
@@ -286,7 +339,11 @@ export function makeResolvePathToFile(
     return undefined;
   };
   // Why a path bound no file, for the resolver's `classifyUse`: asked only after the function above answered undefined for the same arguments.
-  const explainMiss = (specifier: string, fromFile: string, language: string, _isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm): 'outside' | 'unfollowed' | { split: string[] } | undefined => {
+  const explainMiss = (specifier: string, fromFile: string, language: string, _isPackage?: boolean, symbolTable?: SymbolTable, callForm?: PathCallForm, within?: string): 'outside' | 'unfollowed' | { split: string[] } | undefined => {
+    if (language === 'swift') {
+      const answer = swiftAnswer(specifier, fromFile, symbolTable, callForm, within);
+      return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
+    }
     if (language === 'typescript' || language === 'tsx' || language === 'javascript') {
       const answer = pageImport(specifier, fromFile, callForm as TsCallForm | undefined);
       if (answer !== null) return answer !== undefined && 'miss' in answer ? answer.miss : undefined;
