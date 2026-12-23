@@ -71,6 +71,8 @@ export interface SwiftAround {
     params: Set<string>;
     /** The extended type when it comes from outside, without the module: `Swift.Array` and `Array` are one. */
     library?: SwiftWritten;
+    /** What `Self` must be in the extension. */
+    self?: SwiftRefs;
     /** The type, or the extended type, cannot be told. */
     unfollowed?: true;
 }

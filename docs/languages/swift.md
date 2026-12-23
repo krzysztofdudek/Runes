@@ -1,6 +1,6 @@
 # Swift
 
-**(not built yet: the whole page.)** Runes 1.2.0 answers `null` for `.swift` and reads nothing from it.
+**(not built yet: every part of this page but [The language](#the-language).)** Runes 1.2.0 answers `null` for `.swift` and reads nothing from it.
 
 A Swift file names no other file. It names types, and in a working module one file declares each of them. Runes follows those names, in the order the compiler looks them up. Where the source does not say which file a name comes from, Runes gives no edge and says why.
 
@@ -150,6 +150,7 @@ What is declared in a function holds in its whole block. For a type and a functi
 For a name `N` in a file `F` of the module `M`. The first step that answers ends the search.
 
 1. **The enclosing types, from the inside.** For each: a type parameter called `N`, of the type or of the extended type; then `N` in the type, in any of its extensions, in its superclasses and, inside a protocol or in an expression, in the protocols it adopts, each through its aliases and through every part of `A & B`. An `extension A.B` opens `B` and not `A`. The list after the colon does not see the type's own members, and does see those of an extension around it. The type parameters and the `where` of a type that is no protocol are read the same way.
+   - In `extension P where Self: Q` the names of `Q` count too, in that extension alone: those of each part of `Q & R`, of an alias, of a class, and of what they inherit. They come with those of `P` and before the module. An associated type of either comes before an alias, and a class before both; two aliases are `ambiguous`. For `Self.N` a class comes after an associated type. `Q` itself is looked up in `P` first. `Self == S`, `Element: Q` and a `where` on a method open nothing.
    - A supertype from outside may hold an `N` nobody can see. The search goes on outward and binds what it finds.
    - An extension of a type inside another type also sees the type parameters of the outer one: in `extension Box.Inner` those of `Box`.
    - `extension [Order]`, `[K: V]` and `Order?` extend `Swift.Array`, `Swift.Dictionary` and `Swift.Optional`. For a type of a library the name with the module and the name alone are one type, unless the repository declares a type of that name the file sees.
@@ -191,7 +192,8 @@ A file with an `ERROR` or a missing token may declare less than it says, or in a
 ## Known limits
 
 - **A damaged file whose own names are cut.** `struct Ord` for `struct Order` declares `Ord`, and nothing says that `Order` was there. And a brace missing in the first type of a type leaves the first type after it inside that one.
-- **What `Self` must be in one extension.** In `extension P where Self: Q` the compiler finds the names of `Q` before those of the module. The record does not say it, so Runes finds the module's `Foo` where the extension means the `Foo` of `Q`. In 12 packages 13 of 2,038 extensions are written so.
+- **A name through what a type parameter or an associated type must be.** In `extension P where Element: Q` a bare name is not looked up in `Q`, but `Element.Foo` is. Runes leads `Element.Foo` to the file of `Element`. So it does with `Self.Foo` in `extension P where Self == S`, where the compiler reads `Foo` in `S`.
+- **One name as two aliases of protocols.** Where a protocol and one it inherits both have an alias `Foo` and they differ, the compiler refuses the bare `Foo`, and for `Self.Foo` it goes by the names of the protocols. Runes takes the nearer.
 - **A type nested in a type of a library.** In `class Panel: NSView` a bare `Style` may be `NSView.Style`. Runes binds it to the repository's own `Style` when there is one, and the edge is then wrong. So it is in an extension of a library's type: in `extension SymbolGraph.Symbol` a bare `Snippet` is the library's `SymbolGraph.Symbol.Snippet`. It takes three things at once: a supertype or an extended type from outside, one name, and a use without a dot. swift-docc has it twice in 22,065 edges, and silence there would take 308 right ones away. Kotlin has the same limit.
 - **How the types of a library inherit from each other.** An alias the repository adds in `extension Sequence` is found in `Sequence` and in the types that name it as a supertype, and not in `extension Collection`. Nor does the source say whether a supertype from outside is a class or a protocol. An alias added to it is taken for a member of a protocol, so in the place of a type a `Mark` at the top of the module comes before it.
 - **A name that a library and a module of the repository both give.** A file imports SwiftUI and `Kit`, and both have a public `Color`. In the place of a type the compiler refuses the bare name. In an expression it takes the one that fits, so `Color.red` may be SwiftUI's, and Runes leads to `Kit`.

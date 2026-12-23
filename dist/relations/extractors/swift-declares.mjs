@@ -1,7 +1,7 @@
 import { walk } from '../../ast/walk.mjs';
 import { walkScoped } from './scope-walk.mjs';
 import { swiftKey } from './swift-facts.mjs';
-import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSupers, swiftTypeParameters, swiftTypesNamed } from './swift-syntax.mjs';
+import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftSupers, swiftTypeParameters, swiftTypesNamed } from './swift-syntax.mjs';
 /** How many times over the text of the file is scanned for the names of damaged types, one inside another. */
 const DAMAGED_TEXT_BUDGET = 4;
 // Any character past ASCII counts as one of a name: Swift allows most of them, emoji among them, and a name too many only keeps a search from an answer.
@@ -184,7 +184,7 @@ export function swiftFileFacts(root, lineOf, count = () => { }) {
         if (node.hasError)
             for (const found of namesOf(node))
                 body.unseen.add(found);
-        extensions.push({ name, supers: swiftSupers(node), members: body.members.list, unseen: unseenList(body.unseen) });
+        extensions.push({ name, selfTypes: swiftSelfTypes(node), supers: swiftSupers(node), members: body.members.list, unseen: unseenList(body.unseen) });
         return { place: swiftEnter(scope.place, node, lineOf), sink: body };
     };
     /** A function, a variable or a case that stands directly in a body. */

@@ -1,7 +1,7 @@
 /**
  * What one Swift file states, as the text of one key: `declarations()` writes `file\t<record>` and the resolver reads it back (docs/architecture.md, "Swift"). The one place that knows the text.
  *
- * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
+ * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, the same with what `Self` must be in that extension (`extension P where Q R`), or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
  */
 
 export type SwiftKind = 'struct' | 'class' | 'enum' | 'actor' | 'protocol' | 'typealias' | 'associatedtype' | 'macro' | 'func' | 'value';
@@ -30,6 +30,8 @@ export interface SwiftDeclaration {
 /** One `extension`: the types declared in it are declarations of the file, under the segment `extension <name>`. */
 export interface SwiftExtension {
   name: SwiftWritten;
+  /** What `where Self: Q` names, each part of `Q & R` by itself. Its names are seen in this extension alone, so the segment of the extension holds it too. */
+  selfTypes: SwiftWritten[];
   supers: SwiftWritten[];
   members: SwiftMember[];
   unseen: string[];
@@ -80,15 +82,22 @@ export function swiftWrittenParts(written: SwiftWritten): { module?: string; nam
   return parts.length === 1 ? { names } : { module: unescapeName(parts[0]!), names };
 }
 
-export type SwiftSegment = string | { extension: SwiftWritten } | { local: number };
+export type SwiftSegment = string | { extension: SwiftWritten; selfTypes?: readonly SwiftWritten[] } | { local: number };
+
+export const swiftExtensionSegment = ({ name, selfTypes }: Pick<SwiftExtension, 'name' | 'selfTypes'>): SwiftSegment => (selfTypes.length === 0 ? { extension: name } : { extension: name, selfTypes });
+
+const extensionText = ({ extension, selfTypes = [] }: { extension: SwiftWritten; selfTypes?: readonly SwiftWritten[] }): string => ['extension', extension, ...(selfTypes.length === 0 ? [] : ['where', ...selfTypes])].join(' ');
 
 export function swiftKey(segments: readonly SwiftSegment[]): string {
-  return segments.map((s) => (typeof s === 'string' ? escapeName(s) : 'local' in s ? `local ${s.local}` : `extension ${s.extension}`)).join('+');
+  return segments.map((s) => (typeof s === 'string' ? escapeName(s) : 'local' in s ? `local ${s.local}` : extensionText(s))).join('+');
 }
 
 export function swiftKeySegments(key: string): SwiftSegment[] {
   return cut(key, '+').map((s): SwiftSegment => {
-    if (s.startsWith('extension ')) return { extension: s.slice('extension '.length) };
+    if (s.startsWith('extension ')) {
+      const [, name, , ...selfTypes] = cut(s, ' ');
+      return swiftExtensionSegment({ name: name!, selfTypes });
+    }
     if (s.startsWith('local ')) return { local: Number(s.slice('local '.length)) };
     return unescapeName(s);
   });
@@ -120,7 +129,7 @@ export function encodeSwiftFacts(facts: SwiftFileFacts): string {
     facts.unseen,
     facts.imports.map((i) => packed([i.path, i.kind ?? 0, i.attributes])),
     facts.declarations.map((d) => packed([d.key, KINDS[KIND_NAMES.indexOf(d.kind)]! + ACCESS[ACCESS_NAMES.indexOf(d.access)]!, d.members.map(encodeMember), d.supers, d.params, d.alias, d.unseen])),
-    facts.extensions.map((e) => packed([e.name, e.members.map(encodeMember), e.supers, e.unseen])),
+    facts.extensions.map((e) => packed([e.name, e.members.map(encodeMember), e.supers, e.unseen, e.selfTypes])),
   ]));
 }
 
@@ -144,7 +153,7 @@ const allWritten = (value: unknown): SwiftWritten[] => list(value).map(written);
 const declared = (value: unknown): string => {
   const read = text(value);
   const segments = swiftKeySegments(read);
-  for (const [at, s] of segments.entries()) if (typeof s !== 'string' && 'extension' in s && written(s.extension) && at > 0) fail();
+  for (const [at, s] of segments.entries()) if (typeof s !== 'string' && 'extension' in s && (at > 0 || ![s.extension, ...(s.selfTypes ?? [])].every(written))) fail();
   return typeof segments[segments.length - 1] === 'string' && !segments.some((s) => typeof s === 'string' && noName(s)) && swiftKey(segments) === read ? read : fail();
 };
 const tuple = (value: unknown, most: number): unknown[] => (Array.isArray(value) && value.length >= 1 && value.length <= most ? value : fail());
@@ -166,8 +175,8 @@ function declaration(value: unknown): SwiftDeclaration {
 }
 
 function extension(value: unknown): SwiftExtension {
-  const [name, members, supers, unseen] = tuple(value, 4);
-  return { name: written(name), supers: allWritten(supers), members: list(members).map(member), unseen: texts(unseen) };
+  const [name, members, supers, unseen, selfTypes] = tuple(value, 5);
+  return { name: written(name), selfTypes: allWritten(selfTypes), supers: allWritten(supers), members: list(members).map(member), unseen: texts(unseen) };
 }
 
 function imported(value: unknown): SwiftImport {

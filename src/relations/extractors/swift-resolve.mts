@@ -5,7 +5,7 @@
  */
 import { swiftWritten, swiftWrittenParts, type SwiftFileFacts, type SwiftWritten } from './swift-facts.mjs';
 import type { SwiftModule, SwiftModules } from './swift-modules-resolve.mjs';
-import { makeSwiftTypes, type SwiftBound, type SwiftMemberAnswer, type SwiftType, type SwiftTypes, type SwiftWorld } from './swift-types-resolve.mjs';
+import { makeSwiftTypes, type SwiftAround, type SwiftAsk, type SwiftBound, type SwiftMemberAnswer, type SwiftType, type SwiftTypes, type SwiftWorld } from './swift-types-resolve.mjs';
 
 export type SwiftAnswer = { files: string[] } | { ambiguous: string[] } | 'outside' | 'unfollowed';
 
@@ -200,6 +200,23 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
     },
   };
 
+  const holds = (a: SwiftMemberAnswer): boolean => a.type !== undefined || a.ambiguous !== undefined || a.values.length > 0 || a.unfollowed === true;
+
+  /**
+   * The answers that count for `name` at one level. Where an extension says what `Self` must be, the extended type and the protocols are asked together, and an associated type of any of them comes before an alias. A class it must be comes before them all for a bare name; for a name of `Self` it comes after an associated type, and beside an alias it is not told.
+   */
+  const answersAt = (types: SwiftTypes, level: SwiftAround, name: string, file: string, ask: SwiftAsk, ofSelf: boolean): readonly SwiftMemberAnswer[] => {
+    const { self } = level;
+    const own = level.library === undefined ? level.types.map((type) => types.member(type, name, file, ask)) : [types.library(level.library, name, file)];
+    if (self === undefined) return own;
+    const inClasses = self.types.filter((type) => type.kind !== 'protocol').map((type) => types.member(type, name, file, { ...ask, protocols: false }));
+    if (!ofSelf && inClasses.some(holds)) return inClasses;
+    const all = [...own, ...self.types.map((type) => types.member(type, name, file, ask)), ...self.library.map((written) => types.library(written, name, file))];
+    const associated = all.filter((a) => a.type?.kind === 'associatedtype');
+    const several = all.filter((a) => a.ambiguous !== undefined);
+    return associated.length > 0 ? associated : several.length > 0 ? several : all;
+  };
+
   /** The files of a module hold nothing the repository has: it may declare anything. */
   const isEmpty = (id: string): boolean => modules.filesOf(byId.get(id)!).length === 0;
   /** Whether something unread of a module may declare `name` at its top. */
@@ -294,14 +311,15 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
       for (const level of levels) {
         if (level.params.has(name)) return OUTSIDE;
         if (level.unfollowed) return UNFOLLOWED;
-        const answers = level.library === undefined
-          ? level.types.map((type) => types.member(type, name, file, { protocols: expression, values: expression }))
-          : [types.library(level.library, name, file)];
+        const answers = answersAt(types, level, name, file, { protocols: expression, values: expression }, false);
         const found = merged(answers, expression);
-        if (found !== undefined) return found;
-        if (!LIBRARY_PARAMETERS.has(name)) continue;
+        const parameter = LIBRARY_PARAMETERS.has(name);
+        // The library's own type of the name may come before the one of a type `Self` must be.
+        if (found !== undefined) return parameter && level.library !== undefined && level.self !== undefined ? UNFOLLOWED : found;
+        if (level.self?.unfollowed) return UNFOLLOWED;
+        if (!parameter) continue;
         if (level.library !== undefined) return OUTSIDE;
-        shadowed ||= answers.some((a) => a.outside);
+        shadowed ||= level.self?.outside === true || answers.some((a) => a.outside);
       }
 
       const top = types.top(own, name, file);
@@ -315,7 +333,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
 
       if (!expression) {
         for (const level of levels) {
-          const last = merged(level.types.map((type) => types.member(type, name, file, { protocols: true, values: false })), false);
+          const last = merged([...level.types, ...(level.self?.types ?? [])].map((type) => types.member(type, name, file, { protocols: true, values: false })), false);
           if (last !== undefined) return last;
         }
       }
@@ -396,6 +414,15 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
   function throughSelf(types: SwiftTypes, names: readonly string[], within: string, asked: Asked): Found {
     const level = types.around(asked.file, within)[0];
     if (level === undefined || names.length === 1) return OUTSIDE;
+    const { self } = level;
+    if (self !== undefined) {
+      const answers = answersAt(types, level, names[1]!, asked.file, { protocols: true, values: asked.expression }, true);
+      const found = merged(answers, false);
+      if (found !== undefined) return 'type' in found ? follow(types, found.type, names.slice(2), asked) : found;
+      const values = answers.flatMap((a) => a.values);
+      if (values.length > 0) return names.length === 2 ? { files: sorted(values.map((v) => v.file)) } : UNFOLLOWED;
+      if (self.unfollowed) return UNFOLLOWED;
+    }
     if (level.library !== undefined) return added(types, [...swiftWrittenParts(level.library).names, ...names.slice(1)], asked) ?? OUTSIDE;
     const each = level.types.map((type) => follow(types, type, names.slice(1), asked));
     const found = each.flatMap((f) => ('type' in f ? f.type.files : 'why' in f ? [] : f.files));

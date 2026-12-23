@@ -3,7 +3,7 @@
  */
 import type { Node } from 'web-tree-sitter';
 import type { LineOf } from './lines.mjs';
-import { swiftKey, swiftWritten } from './swift-facts.mjs';
+import { swiftExtensionSegment, swiftKey, swiftWritten } from './swift-facts.mjs';
 import type { SwiftAccess, SwiftImport, SwiftImportKind, SwiftSegment, SwiftWritten } from './swift-facts.mjs';
 
 /** One segment of a written type, with the node that writes it, so that a use gets its line. */
@@ -50,7 +50,7 @@ export function swiftEnter(place: SwiftPlace, node: Node, lineOf: LineOf): Swift
   }
   if (node.type === 'extension_declaration') {
     const written = swiftExtendedName(node);
-    return written === undefined ? { key: place.key, local: false, lost: true } : { key: [{ extension: written }], local: false };
+    return written === undefined ? { key: place.key, local: false, lost: true } : { key: [swiftExtensionSegment({ name: written, selfTypes: swiftSelfTypes(node) })], local: false };
   }
   if (CONTAINERS.has(node.type) || place.local) return undefined;
   return { ...place, local: true };
@@ -163,21 +163,25 @@ export function swiftExtendedName(node: Node): SwiftWritten | undefined {
   return path === undefined ? undefined : writtenPath(path);
 }
 
+/** What `where Self: Q` says `Self` must be. `Self == S` is none: the compiler looks no name up in `S` for it. */
+export function swiftSelfTypes(node: Node): SwiftWritten[] {
+  const out: SwiftWritten[] = [];
+  for (const clause of parts(node, 'generic_where_clause')) {
+    for (const requirement of parts(clause, 'generic_requirement')) {
+      const right = requirement.childForFieldName('right');
+      if (requirement.childForFieldName('left')?.text === 'Self' && right && requirement.children.some((c) => c?.type === ':')) out.push(...swiftTypesNamed(right));
+    }
+  }
+  return out;
+}
+
 /** What a type declaration or an extension inherits from: the list after the colon, and in a protocol `where Self: P`. */
 export function swiftSupers(node: Node): SwiftWritten[] {
   const out: SwiftWritten[] = [];
   for (const clause of parts(node, 'inheritance_clause')) {
     for (const type of clause.namedChildren) if (type !== null) out.push(...swiftTypesNamed(type));
   }
-  if (node.type !== 'protocol_declaration') return out;
-  for (const clause of parts(node, 'generic_where_clause')) {
-    for (const requirement of parts(clause, 'generic_requirement')) {
-      const left = requirement.childForFieldName('left');
-      const right = requirement.childForFieldName('right');
-      if (left?.text === 'Self' && right) out.push(...swiftTypesNamed(right));
-    }
-  }
-  return out;
+  return node.type === 'protocol_declaration' ? [...out, ...swiftSelfTypes(node)] : out;
 }
 
 /** The type parameters a declaration writes. */

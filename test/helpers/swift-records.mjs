@@ -6,7 +6,7 @@ const member = (access) => (item) => typeof item === 'string' ? { name: item, ki
 export const decl = (key, kind = 'struct', more = {}) => ({
   key, kind, access: 'internal', alias: [], supers: [], params: [], unseen: [], ...more, members: (more.members ?? []).map(member(more.access ?? 'internal')),
 });
-export const ext = (name, more = {}) => ({ name, supers: [], unseen: [], ...more, members: (more.members ?? []).map(member('internal')) });
+export const ext = (name, more = {}) => ({ name, selfTypes: [], supers: [], unseen: [], ...more, members: (more.members ?? []).map(member('internal')) });
 export const record = (declarations = [], extensions = [], more = {}) => ({ damaged: false, unseen: [], imports: [], declarations, extensions, ...more });
 
 /** `Sources/App/a/X.swift` is in the module `App`; any other path is in none. `access` says how a file imports a module: by default as its record writes it. */
