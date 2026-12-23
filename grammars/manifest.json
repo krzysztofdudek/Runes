@@ -338,7 +338,7 @@
       "wasmFile": "tree-sitter-kotlin.wasm",
       "repo": "https://github.com/tree-sitter-grammars/tree-sitter-kotlin",
       "commit": "77dd60ea0a9003ce062c9728a513ffe1aaff8c82",
-      "version": "1.1.0",
+      "version": "1.1.0 + the end of a file after an annotation",
       "cli": "0.27.2",
       "abi": 14,
       "license": {
@@ -349,10 +349,13 @@
         "kind": "source",
         "dir": ".",
         "generate": false,
-        "optimizedLexer": true
+        "optimizedLexer": true,
+        "patches": [
+          "patches/tree-sitter-kotlin-end-of-file.patch"
+        ]
       },
       "sha256": {
-        "wasm": "69544256aa073599a801280515ae1546714387d9f27d80fe6d32f7113985dfad",
+        "wasm": "d558c2ef69809a4fb2eb04c5dde5064861902aeb79f452f6c2a80a0d26e7381a",
         "nodeTypes": "0f21509031ad37902dc05d5828f178fed3545c466ffcf38ef30d969cb64e8e9d"
       }
     },

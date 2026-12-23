@@ -56,6 +56,10 @@ describe('words that run another command', () => {
     ['sudo --user root --preserve-env=HOME ./x.sh', ['1 script-process x.sh']],
     ['sudo --user=root -C 3 -p "pw: " -r role -t type -T 5 ./x.sh', ['1 script-process x.sh']],
     ['sudo -s ./x.sh', ['1 script-process x.sh']],
+    // The option waits for its value, as in a file somebody is typing.
+    ['sudo -u\n./x.sh', ['2 script-process x.sh']],
+    ['sudo --user\n./x.sh', ['2 script-process x.sh']],
+    ['ls | xargs -n\n./x.sh', ['2 script-process x.sh']],
     // Behind `--` sudo looks for a program named `A=1`.
     ['sudo -- A=1 ./x.sh', []],
     ['sudo -l ./x.sh\nsudo -e ./x.sh\nsudo -v\nsudo -h host ./x.sh\nsudo -i ./x.sh\nsudo -D /d ./x.sh\nsudo -R /d ./x.sh\nsudo --nonsense ./x.sh\nsudo -U u ./x.sh\nsudo --other-user=u ./x.sh', []],
