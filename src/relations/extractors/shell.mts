@@ -4,7 +4,7 @@ import { commandUse } from './shell-command.mjs';
 import { installUses, isSource, loadUse, sourceLines, sourcePath } from './shell-tools.mjs';
 import type { DependencyExtractor, DetectedDep, ParsedFile, TargetHint } from './types.mjs';
 import { lineReader } from './lines.mjs';
-import { absolute, dirnameOf, folderAfter, NOTHING, SCRIPT_FOLDER, shellValue, UNKNOWN, wordValue, type ShellPath, type ShellValue, type WordContext } from './shell-path.mjs';
+import { absolute, dirnameOf, folderAfter, NOTHING, SCRIPT_FOLDER, shellValue, trimEnd, UNKNOWN, wordValue, type ShellPath, type ShellValue, type WordContext } from './shell-path.mjs';
 
 /**
  * A walk of a script in the order it runs, keeping the values of its variables and the current folder, and handing out every command it meets. What a command uses is not decided here.
@@ -87,7 +87,7 @@ function substitutionsIn(nodes: readonly Node[]): Node[] {
 }
 
 /** The word without the `\r` of a Windows line end. */
-const written = (node: Node): string => node.text.replace(/\r+$/, '');
+const written = (node: Node): string => trimEnd(node.text, '\r');
 
 /** The name of a command as the shell looks it up: quotes and backslashes aside. */
 const bare = (text: string): string => text.replace(/["'\\\r]/g, '');

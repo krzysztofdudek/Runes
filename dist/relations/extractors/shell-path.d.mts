@@ -20,6 +20,8 @@ export declare const UNKNOWN: ShellValue;
 export declare const NOTHING: ShellValue;
 export declare const EMPTY: ShellValue;
 export declare const SCRIPT_FOLDER: ShellValue;
+/** The text without the `char` that ends it, down to `keep` characters. A regular expression anchored at the end reads a long run of `char` in the middle once from each of its places. */
+export declare function trimEnd(text: string, char: string, keep?: number): string;
 /** One value glued behind another. */
 export declare function glue(a: ShellValue, b: ShellValue): ShellValue;
 /** The value as the shell reads it in `folder`: a relative text goes under it. */

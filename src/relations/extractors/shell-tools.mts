@@ -17,6 +17,15 @@ interface Directive {
 const SHELLCHECK = /^#\s*shellcheck\s/;
 const SOURCE = /\ssource=(?:"([^"]*)"|'([^']*)'|(\S+))/;
 
+/** A comment up to the `#` of a remark on its last line. `/\s#.*$/` reads the rest of the line again from each `#` of it when a carriage return follows. */
+function withoutRemark(comment: string): string {
+  let line = comment.length;
+  while (line > 0 && !'\n\r\u2028\u2029'.includes(comment[line - 1]!)) line--;
+  const from = Math.max(0, line - 1);
+  const at = comment.slice(from).search(/\s#/);
+  return at < 0 ? comment : comment.slice(0, from + at);
+}
+
 /** Every `source=` line with the command directly below it, in one pass over the tree. Comment lines of a block count as one. */
 function directivesIn(root: Node, content: string): Directive[] {
   const out: Directive[] = [];
@@ -34,7 +43,7 @@ function directivesIn(root: Node, content: string): Directive[] {
     } else if (/^[ \t\uFEFF]*$/.test(content.slice(content.lastIndexOf('\n', start - 1) + 1, start))) {
       if (pending !== undefined && row !== pending.row + 1) pending = undefined;
       // A second `#` begins a remark.
-      const text = cursor.nodeText.replace(/\s#.*$/, '');
+      const text = withoutRemark(cursor.nodeText);
       const found = SHELLCHECK.test(text) ? SOURCE.exec(text) : null;
       const source = found === null ? undefined : (found[1] ?? found[2] ?? found[3]!);
       // `/dev/null` speaks to ShellCheck alone.

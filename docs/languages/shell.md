@@ -156,7 +156,7 @@ A path put together from two values that each have a start, `$A/$B/lib/x.sh` or 
 
 In zsh and ksh `$0` inside a function is the name of the function, so there it is unknown. ksh keeps the script's name in a function written `f() { … }`, and Runes does not tell the two apart. In a `.bats` file `$0` and `BASH_SOURCE` are unknown everywhere, because bats runs a copy of the test from a folder of its own. zsh reads `$D:h`, `$D[1]`, `$=D`, `$~D`, `$^D` and `$+D` without braces, and those are nothing to go by.
 
-What another program prints is nothing to go by, also when a variable carries it. `brew --prefix`, `nix-build` and `bazel info` name folders outside the project: of 63 such paths in the trial, one led to a file of the project.
+A value or a folder longer than 4,096 characters, the longest path Linux takes, is nothing to go by, so a script that doubles one with every line costs no more than its text. What another program prints is nothing to go by, also when a variable carries it. `brew --prefix`, `nix-build` and `bazel info` name folders outside the project: of 63 such paths in the trial, one led to a file of the project.
 
 **A variable** has the value the script gave it last, read from top to bottom.
 

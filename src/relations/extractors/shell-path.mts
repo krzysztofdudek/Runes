@@ -30,12 +30,23 @@ export const SCRIPT_FOLDER = shellValue('script');
 
 const isFolder = (v: ShellValue): boolean => v.base === 'home' || v.base === 'start' || v.base === 'script' || v.base === 'root';
 
+/** The longest path a machine takes (PATH_MAX of Linux). A longer value is no path, and a script can double one with every line. */
+const LONGEST = 4096;
+
+/** The text without the `char` that ends it, down to `keep` characters. A regular expression anchored at the end reads a long run of `char` in the middle once from each of its places. */
+export function trimEnd(text: string, char: string, keep = 0): string {
+  let end = text.length;
+  while (end > keep && text[end - 1] === char) end--;
+  return text.slice(0, end);
+}
+
 /** One value glued behind another. */
 export function glue(a: ShellValue, b: ShellValue): ShellValue {
   if (a.base === 'nothing' || b.base === 'nothing') return NOTHING;
   if (a.base === 'text' && a.text === '') return b;
   if (b.base !== 'text') return NOTHING;
   if (b.text === '') return a;
+  if (a.text.length + b.text.length > LONGEST) return NOTHING;
   if (a.base === 'file' || (isFolder(a) && a.text === '' && !b.text.startsWith('/'))) return NOTHING;
   return shellValue(a.base, a.text + b.text, a.up);
 }
@@ -57,6 +68,7 @@ function tidy(v: ShellValue): ShellValue {
 /** `rel` read from the folder. */
 function inFolder(folder: ShellValue, rel: string): ShellValue {
   if (folder.base === 'nothing' || folder.base === 'file') return NOTHING;
+  if (folder.text.length + rel.length > LONGEST) return NOTHING;
   if (folder.base === 'text') return shellValue('text', folder.text === '' || folder.text === '.' ? rel : `${folder.text}/${rel}`);
   return shellValue(folder.base, `${folder.text}/${rel}`, folder.up);
 }
@@ -85,7 +97,7 @@ export function dirnameOf(v: ShellValue): ShellValue {
   if (v.base === 'nothing') return v;
   if (v.base === 'file') return SCRIPT_FOLDER;
   if (v.base === 'text') return shellValue('text', path.posix.dirname(v.text));
-  const text = v.text.replace(/(?<=.)\/+$/, '');
+  const text = trimEnd(v.text, '/', 1);
   if (text === '' || text === '/') return isFolder(v) ? shellValue(v.base, '', v.up + 1) : v;
   const cut = text.lastIndexOf('/');
   return shellValue(v.base, cut < 0 ? '' : text.slice(0, cut), v.up);
