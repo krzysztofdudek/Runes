@@ -27,8 +27,8 @@ const HEAP_MIB = 1536;
 const RSS_BYTES = 3 * 2 ** 30;
 /** What loading a file or running one of its tests with no fault may take: it ends what would never end. */
 const HOSTING_MS = 30 * 60_000;
-/** The time a fault may take beside what its tests take without it: far above the noise of a busy computer. */
-const limitOf = (ms) => (Number(process.env.RUNES_FAULTS_LIMIT_MS) || 10_000) + 10 * ms;
+/** The time a test may take with a fault on, by what it takes without: above the noise of a busy computer, and counted for each test alone, so a fault that never ends is not waited for as long as the whole file may take. */
+const limitOf = (ms) => (Number(process.env.RUNES_FAULTS_LIMIT_MS) || 10_000) + 4 * ms;
 
 class RoundError extends Error {}
 
@@ -102,6 +102,7 @@ function host(file, fault, fresh) {
   child.on('error', () => {});
   child.on('exit', () => { running.delete(child); ended = true; put({ died: true }); });
   return {
+    kill: () => { kill(child); },
     get ended() { return ended; },
     async ask(message, ms) {
       if (message !== undefined) child.send(message, () => {});
@@ -201,7 +202,7 @@ async function round() {
   const busy = new Set();
 
   /** Tries each fault of one hosted file with its quick tests, in the process `h`. */
-  const tryFile = async (file, loading, measured, h) => {
+  const tryFile = async (file, load, loading, measured, h) => {
     const total = measured.reduce((sum, t) => sum + t.ms, 0);
     const here = new Map();
     for (const t of measured) for (const id of t.reached) {
@@ -210,10 +211,11 @@ async function round() {
       here.get(id).push(t);
     }
     // What runs while the file loads has run before a fault can be switched on, so only the second pass can ask.
-    for (const id of loading) reaching.get(id)?.push({ file, ms: total, tests: measured.map((t) => t.index) });
+    const listed = (tests) => tests.map(({ index, ms }) => ({ index, ms }));
+    for (const id of loading) reaching.get(id)?.push({ file, load, ms: total, tests: listed(measured) });
     for (const [id, tests] of here) {
       tests.sort((a, b) => a.ms - b.ms);
-      reaching.get(id).push({ file, ms: tests.reduce((sum, t) => sum + t.ms, 0), tests: tests.map((t) => t.index) });
+      reaching.get(id).push({ file, load, ms: tests.reduce((sum, t) => sum + t.ms, 0), tests: listed(tests) });
     }
     const left = [...here].map(([id, tests]) => [id, tests.filter((t) => t.again && t.ms < QUICK_MS)]).filter(([, tests]) => tests.length > 0);
     while (left.length > 0) {
@@ -243,8 +245,10 @@ async function round() {
   const open = [];
   const measureFile = async (job) => {
     job.hosts++;
+    const begun = performance.now();
     let h = host(job.file);
     const first = await h.ask(undefined, HOSTING_MS);
+    job.load ??= performance.now() - begun;
     if (first.count === undefined) job.unhosted ??= first.unhosted ?? 'its process ended';
     job.count ??= first.count;
     while (job.unhosted === undefined && job.next < job.count) {
@@ -254,7 +258,7 @@ async function round() {
     }
     if (--job.hosts === 0) {
       open.splice(open.indexOf(job), 1);
-      if (job.unhosted === undefined) h = await tryFile(job.file, new Set(first.loading), job.measured, h);
+      if (job.unhosted === undefined) h = await tryFile(job.file, job.load, new Set(first.loading), job.measured, h);
       else {
         const run = await whole(job.file);
         if (!run.green) {
@@ -282,20 +286,37 @@ async function round() {
 
   const again = performance.now();
   const tasks = mine.filter((f) => !caught.has(f.id)).flatMap((f) => reaching.get(f.id).map((where) => ({ id: f.id, ...where }))).sort((a, b) => a.ms - b.ms);
-  await pool(tasks.map(({ id, file, ms, tests }) => async () => {
+  /** The processes at work on each fault: once one catches it the others need not end. */
+  const trying = new Map();
+  const isCaught = (id, how) => {
+    caught.set(id, how);
+    for (const h of trying.get(id) ?? []) h.kill();
+  };
+  /** Runs the tests of one file in a process of their own, each within its own limit, up to the first red one. */
+  const alone = async (file, id, load, tests) => {
+    const h = host(file, id, tests.map((t) => t.index));
+    if (!trying.has(id)) trying.set(id, new Set());
+    trying.get(id).add(h);
+    let answer = await h.ask(undefined, limitOf(load));
+    while (answer.running !== undefined) answer = await h.ask(undefined, limitOf(tests[answer.running].ms));
+    trying.get(id).delete(h);
+    return answer;
+  };
+  await pool(tasks.map(({ id, file, load, ms, tests }) => async () => {
     if (caught.has(id)) return;
     if (tests === undefined) {
       const run = await whole(file, id, limitOf(ms));
-      if (!run.green) caught.set(id, { by: file, late: run.late });
+      if (!run.green) isCaught(id, { by: file, late: run.late });
       return;
     }
-    const answer = await host(file, id, tests).ask(undefined, limitOf(ms));
-    if (answer.late || answer.died) caught.set(id, { by: file, late: true });
+    const answer = await alone(file, id, load, tests);
+    if (caught.has(id)) return;
+    if (answer.late || answer.died) isCaught(id, { by: file, late: true });
     else if (answer.index !== undefined) {
       // Green once more with no fault: a test that is red now and then catches nothing.
-      const control = await host(file, undefined, [answer.index]).ask(undefined, limitOf(ms));
-      if (!control.died && !control.late && control.caught === undefined) caught.set(id, { by: `${file}: ${answer.caught}` });
-    } else if (answer.caught !== undefined) caught.set(id, { by: `${file}: ${answer.caught}` });
+      const control = await alone(file, undefined, load, tests.filter((t) => t.index === answer.index));
+      if (!control.died && !control.late && control.caught === undefined) isCaught(id, { by: `${file}: ${answer.caught}` });
+    } else if (answer.caught !== undefined) isCaught(id, { by: `${file}: ${answer.caught}` });
   }));
   console.log(`second pass, a process for each of the others: ${tasks.length} runs of a test file, ${seconds(again)}`);
 

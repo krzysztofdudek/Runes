@@ -59,9 +59,12 @@ async function why(t) {
   return stray === undefined ? undefined : String(stray?.message ?? stray);
 }
 
-/** The first of the tests that is red with the fault on, or undefined. */
-async function firstRed(indexes) {
-  for (const i of indexes) if ((await why(tests[i])) !== undefined) return i;
+/** The first of the tests that is red with the fault on, or undefined. `starting` is told each one before it runs. */
+async function firstRed(indexes, starting = () => {}) {
+  for (const [at, i] of indexes.entries()) {
+    await starting(at);
+    if ((await why(tests[i])) !== undefined) return i;
+  }
   return undefined;
 }
 
@@ -73,7 +76,7 @@ if (fresh !== undefined) {
     await say({ caught: 'loading the file' });
     process.exit(0);
   }
-  const red = await firstRed(fresh);
+  const red = await firstRed(fresh, (running) => say({ running }));
   await say({ caught: red === undefined ? undefined : testName(tests[red]), index: red });
   process.exit(0);
 }

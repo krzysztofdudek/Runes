@@ -86,6 +86,9 @@ jobs:
     concurrency:
       group: runes-${{ (github.ref_type == 'tag' || inputs.all_systems) && github.run_id || 'all' }}-test-22-${{ matrix.shard }}
       queue: max
+    # The relation tests write tens of thousands of small files, and a temporary folder in memory takes a fifth off their time.
+    env:
+      TMPDIR: /dev/shm
     steps:
       - &checkout
         uses: actions/checkout@v7
@@ -132,6 +135,8 @@ jobs:
     concurrency:
       group: runes-${{ (github.ref_type == 'tag' || inputs.all_systems) && github.run_id || 'all' }}-test-24-${{ matrix.shard }}
       queue: max
+    env:
+      TMPDIR: /dev/shm
     steps:
       - *checkout
       - uses: actions/setup-node@v7

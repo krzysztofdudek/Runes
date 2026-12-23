@@ -6,5 +6,8 @@ export function longestFirst(files, times) {
   return [...files].sort((a, b) => (known(a) === known(b) ? depth(b) - depth(a) || (a < b ? 1 : -1) : known(b) - known(a)));
 }
 
-/** The k-th of n parts: every n-th file of the order without times, so the files that are likely long are spread over the parts. */
-export const partOf = (files, k, n) => longestFirst(files, {}).filter((_, i) => i % n === k - 1);
+/** The k-th of n parts. The order without times is dealt out back and forth (1 2 2 1 for two parts), because long files of one language stand together in it, and strict turns gave one part most of them. */
+export const partOf = (files, k, n) => longestFirst(files, {}).filter((_, i) => {
+  const at = i % n;
+  return (Math.floor(i / n) % 2 === 0 ? at : n - 1 - at) === k - 1;
+});

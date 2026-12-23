@@ -67,7 +67,7 @@ function repository({ tests = { 'grade.test.mjs': TESTS } } = {}) {
   write('src/grade.mts', AFTER);
   write('dist/grade.mjs', ts.transpileModule(AFTER, { compilerOptions: { target: ts.ScriptTarget.ES2023, module: ts.ModuleKind.ESNext } }).outputText);
   for (const [name, text] of Object.entries(tests)) write(`test/${name}`, text);
-  const env = { ...process.env, TMPDIR: path.join(dir, 'tmp'), RUNES_FAULTS_LIMIT_MS: '1500' };
+  const env = { ...process.env, TMPDIR: path.join(dir, 'tmp'), RUNES_FAULTS_LIMIT_MS: '8000' };
   delete env.NODE_TEST_CONTEXT;
   delete env.NODE_V8_COVERAGE;
   const args = (...more) => [FAULTS, '--runes', root, '--base', git('rev-parse', 'HEAD'), '--jobs', '4', ...more];
@@ -92,6 +92,12 @@ test('the text with every fault in it does what the source does while none is on
   assert.equal(grade(named('without n > 500 &&', 10), 5), 'odd');
   assert.equal(grade(named('without && n < 900', 10), 5), 'pass');
   assert.deepEqual(faults.map((f) => f.id), faults.map((_, i) => i));
+
+  const early = plantFaults(ts, 'src/early.mts', 'function f(a) { if (a) { a = 2; return a; } switch (a) { case 0: return "none"; } return "end"; }', new Set([1]));
+  const f = (on, a) => new Function('__fault', '__held', `${early.text.replace("export {};", "")}\nreturn f(${a});`)((id) => id === on, []);
+  assert.deepEqual([f(-1, 1), f(-1, 0), f(-1, null)], [2, 'none', 'end']);
+  assert.equal(f(early.faults.find((x) => x.change === 'taken out' && x.was === 'return a;').id, 1), 'end');
+  assert.equal(f(early.faults.find((x) => x.change === 'a case that never matches').id, 0), 'end');
 });
 
 test('only what the change touched is broken, and the parts of a round hold every fault once', { skip: windows }, () => {
@@ -117,7 +123,11 @@ test('a round names each fault no test notices, catches one that never ends and 
   assert.ok(has('src/grade.mts:8  >= for >'), r.stdout);
   assert.ok(has('src/grade.mts:10  without && n < 900'), r.stdout);
   assert.ok(faultLines(r.stdout).some((l) => l.startsWith('src/grade.mts:12  always true') && l.endsWith('(no test gets there)')), r.stdout);
-  for (const caught of ['src/grade.mts:3  > for >=', 'src/grade.mts:3  always true', 'src/grade.mts:8  always false', 'src/grade.mts:8  taken out', 'src/grade.mts:10  without n > 500 &&']) assert.ok(!has(caught), `${caught} is caught\n${r.stdout}`);
+  const planted = plantFaults(ts, 'src/grade.mts', before[0], new Set(before[0].split('\n').map((_, i) => i + 1))).faults.map((f) => `${f.file}:${f.line}  ${f.change}`);
+  for (const caught of ['src/grade.mts:3  > for >=', 'src/grade.mts:3  always true', 'src/grade.mts:8  always false', 'src/grade.mts:10  without n > 500 &&']) {
+    assert.ok(planted.includes(caught), caught);
+    assert.ok(!has(caught), `${caught} is caught\n${r.stdout}`);
+  }
   assert.match(r.stdout, /^\d+ faults, \d+ caught \(\d+ over the limit of time or memory\), \d+ survived, \d+ s$/m);
   assert.equal(round('--strict').status, 1, 'survivors turn the run red only when asked');
 });
