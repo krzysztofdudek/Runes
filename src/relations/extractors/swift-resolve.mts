@@ -342,6 +342,8 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
       const values = answer.outside ? answer.values.filter((v) => v.kind !== 'func') : answer.values;
       if (values.length > 0) return last ? { files: sorted(values.map((v) => v.file)) } : UNFOLLOWED;
       if (answer.values.length > 0 || answer.unfollowed) return UNFOLLOWED;
+      // An extension in a damaged file may declare it.
+      if ([type.module, moduleOf(file)].some((id) => unread(types, id, name, file))) return UNFOLLOWED;
       // A member no file declares is the type's own. For what a supertype or an extension names, it is not the type.
       if (use && last) return { type };
       return answer.outside ? OUTSIDE : UNFOLLOWED;

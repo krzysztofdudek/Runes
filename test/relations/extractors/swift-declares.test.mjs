@@ -296,6 +296,7 @@ test('a closing brace too many: what reads as declared by the file may stand in 
   const code = 'let a = 1\nstruct A {\n  func f() { } }\n  struct Style {}\n  var v: Int { 0 }\n}\nstruct Z {}\n';
   const f = await facts(code);
   assert.deepEqual(shown(f.declarations), ['a value internal', 'A struct internal f:func:internal']);
+  assert.deepEqual((await facts(`${'\n'.repeat(300)}${code}`)).declarations, f.declarations, 'blank lines before the first word');
   for (const name of ['Style', 'v', 'Z']) assert.ok(f.unseen.includes(name), name);
   assert.equal(await beside(code, 'Style'), 'unfollowed');
   assert.deepEqual(await beside(code, 'A'), { files: ['Sources/App/Damaged.swift'] });
@@ -332,6 +333,33 @@ test('an extension without an error keeps its types after an error of the file',
   const f = await facts('%%%\nextension A { struct In {}; func g() {} }\n');
   assert.deepEqual(shown(f.declarations), ['extension A+In struct internal']);
   assert.deepEqual(members(f.extensions[0].members), ['g:func:internal']);
+});
+
+test('after a closing brace too many in a type of a type, the types that follow are certain of neither', async () => {
+  const f = await facts('struct A {\n  struct One {\n    func f() { } }\n    struct Two {}\n  }\n  struct Three {}\n}\n');
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A', 'A+One']);
+  for (const name of ['Two', 'Three']) assert.ok(f.unseen.includes(name), name);
+});
+
+test('after a closing brace too few a type may read as part of the one beside it', async () => {
+  const f = await facts('struct A {\n  enum One { case a }\n  struct Two { func f() { }\n  struct Three {}\n}\nstruct B {}\n');
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A', 'A+One']);
+  for (const name of ['Two', 'Three', 'B']) assert.ok(f.unseen.includes(name) && f.declarations[0].unseen.includes(name), name);
+  const sound = await facts('extension Q { struct One { var a: Int { 0 } }; struct Two {} }\nstruct A {\n  func f() {\n}\n');
+  assert.deepEqual(sound.declarations.map((d) => d.key), ['extension Q+One', 'extension Q+Two', 'A']);
+});
+
+test('an error with its braces in order leaves the types of the body in their place', async () => {
+  const f = await facts('struct A {\n  func f() { mutate { &b } }\n  struct N {}\n}\nstruct B {}\n');
+  assert.equal(f.damaged, true);
+  assert.deepEqual(f.declarations.map((d) => d.key), ['A', 'A+N']);
+});
+
+test('a name after a keyword cut short is possible, one that is only used is not, and a name need not be of letters', async () => {
+  const f = await facts('let a = 1\nclas Third: Base {\n  func f() {}\n}\nprot Named where Self: Q {}\nextension Used { func g(_ x: any Other) -> Bool { x is Third } }\nstruct 🚀 {}\n%%\n');
+  assert.equal(f.damaged, true);
+  for (const name of ['Third', 'Named', '🚀']) assert.ok(f.unseen.includes(name), name);
+  for (const name of ['Used', 'Other', 'Base', 'Bool', 'Q']) assert.ok(!f.unseen.includes(name), name);
 });
 
 test('a string nobody closed hides no declaration', async () => {
@@ -404,6 +432,13 @@ test('5000 closures one inside another are read without recursion, in proportion
   const half = await counted(nest(2500));
   const whole = await counted(nest(5000));
   assert.deepEqual(whole.record.declarations.map((d) => d.key), ['f', 'local 2+X']);
+  assert.ok(whole.steps < 2.2 * half.steps, `${half.steps} then ${whole.steps}`);
+});
+
+test('types one inside another in a file with a brace too many cost work in proportion to their number', async () => {
+  const nest = (n) => `${'struct A { '.repeat(n)}${'} '.repeat(n)}}\n`;
+  const half = await counted(nest(1000));
+  const whole = await counted(nest(2000));
   assert.ok(whole.steps < 2.2 * half.steps, `${half.steps} then ${whole.steps}`);
 });
 

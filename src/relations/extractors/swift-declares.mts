@@ -5,9 +5,9 @@
  *
  * ACCESS is the one that holds: what the declaration writes, else what its extension writes, its protocol or, for a case, its `enum` has, else `internal`.
  *
- * DAMAGE. What the file declares at its top after the first error is only possible, with everything inside it: after an error a member of a type can read as a declaration of the file. So is what a type or an extension with an error declares after that error. It is not declared, and its name goes to the `unseen` of the file. A type or an extension with an error holds every name of its text in its own `unseen`. That text is scanned once for each damaged type around it, so the types inside damaged types share a budget of a few times the file, and a type past it is not recorded.
+ * DAMAGE. What the file declares at its top after the first error is only possible, with everything inside it: after an error a member of a type can read as a declaration of the file. It is not declared, and its name goes to the `unseen` of the file. A type or an extension with an error holds every name of its text in its own `unseen`. That text is scanned once for each damaged type around it, so the types inside damaged types share a budget of a few times the file, and a type past it is not recorded.
  *
- * The parser tells of a brace or a quote too few or too many only where they stop fitting, long after the place. After a `}` too few the next declarations of the file read as parts of the one before, and after a `"""` too few as the text of a string, so in a damaged file each name that follows a declaring keyword anywhere in the text is `unseen`. After a `}` too many the rest of a type reads as declarations of the file, up to a `}` that closes nothing, so where there is one only what stands ahead of the end of the first body is certain.
+ * The parser tells of a brace or a quote too few or too many only where they stop fitting, long after the place. After a `}` too few the next declarations read as parts of the one before, and after a `"""` too few as the text of a string, so in a damaged file each name that follows a declaring keyword anywhere in the text is `unseen`. After a `}` too many the rest of a type reads as declarations of the file, up to a `}` that closes nothing. So where the braces of a damaged body do not fit, or a `}` at the top closes nothing, only what stands ahead of the end of the first body in it is certain.
  */
 import type { Node } from 'web-tree-sitter';
 import { walk } from '../../ast/walk.mjs';
@@ -23,8 +23,14 @@ export type SwiftCount = (steps?: number) => void;
 /** How many times over the text of the file is scanned for the names of damaged types, one inside another. */
 const DAMAGED_TEXT_BUDGET = 4;
 
-const NAMES = /`[^`\n]+`|[\p{L}_][\p{L}\p{M}\p{N}_]*/gu;
-const DECLARED_IN_TEXT = /(?<![\p{L}\p{N}_])(?:struct|class|enum|actor|protocol|typealias|associatedtype|macro|func|let|var)\s+(`[^`\n]+`|[\p{L}_][\p{L}\p{M}\p{N}_]*)/gu;
+// Any character past ASCII counts as one of a name: Swift allows most of them, emoji among them, and a name too many only keeps a search from an answer.
+const NAME = '(?:`[^`\\n]+`|[A-Za-z_\\u{80}-\\u{10ffff}][\\w\\u{80}-\\u{10ffff}]*)';
+const NAMES = new RegExp(NAME, 'gu');
+const DECLARED_IN_TEXT = new RegExp(`(?<![\\w\\u{80}-\\u{10ffff}])(?:struct|class|enum|actor|protocol|typealias|associatedtype|macro|func|let|var)\\s+(${NAME})`, 'gu');
+/** A name with what follows the name of a type, after a word: the word may be a keyword cut short. */
+const AFTER_A_WORD = new RegExp(`(?<![\\w@.\\u{80}-\\u{10ffff}])([a-z]+)[ \\t]+(${NAME})(?=[ \\t]*(?:[:<{=]|where\\b))`, 'gu');
+/** The whole words a type is written after, not declared. */
+const BEFORE_A_USE: ReadonlySet<string> = new Set('any as await borrowing case catch consuming else extension for guard if import in inout is isolated repeat return sending some switch throw throws try where while'.split(' '));
 
 const bare = (name: string): string => (name.length > 2 && name.startsWith('`') ? name.slice(1, -1) : name);
 
@@ -39,8 +45,8 @@ interface Sink {
   inherited?: SwiftAccess;
   /** The access of the cases, in an `enum`. */
   cases?: SwiftAccess;
-  /** The body has an error: what it declares after the first error of the file may belong elsewhere. */
-  damaged: boolean;
+  /** Where what the body declares stops being certain: what starts later may belong elsewhere. */
+  certain: number;
 }
 
 interface Scope {
@@ -49,37 +55,46 @@ interface Scope {
   sink?: Sink | undefined;
 }
 
-/** The end of the first declaration or statement of the file that has a body, below the containers of declarations. */
-function firstBodyEnd(root: Node, lineOf: LineOf, count: SwiftCount): number {
+/** The end of the first declaration or statement with a body in a type, an extension or the file. */
+function firstBodyEnd(around: Node, braceAfter: (index: number) => number, lineOf: LineOf, count: SwiftCount): number {
   let end = Infinity;
-  walk(root, (node) => {
+  walk(around, (node) => {
     count();
-    if (end !== Infinity) return false;
-    if (node.id === root.id || swiftEnter(SWIFT_TOP, node, lineOf) === undefined) return true;
-    if (node.text.includes('{')) end = node.endIndex;
+    if (end !== Infinity || !node.isNamed) return false;
+    if (node.id === around.id || swiftEnter(SWIFT_TOP, node, lineOf) === undefined) return true;
+    if (braceAfter(node.startIndex) < node.endIndex) end = node.endIndex;
     return false;
   });
   return end;
 }
 
-/** Where what a damaged file declares stops being certain. */
-function certainUntil(root: Node, lineOf: LineOf, count: SwiftCount): number {
-  let from = Infinity;
-  let open = 0;
-  let stray = false;
+interface Damage {
+  /** Where the first error or missing token starts. */
+  from: number;
+  /** A brace is missing, or an error holds one without its other half. */
+  unbalanced: boolean;
+  /** A `}` at the top closes nothing. */
+  stray: boolean;
+}
+
+function damageOf(root: Node, lineOf: LineOf, count: SwiftCount): Damage {
+  const out: Damage = { from: Infinity, unbalanced: false, stray: false };
+  let openAtTop = 0;
   walkScoped<'top' | 'inside'>(root, 'top', (node, at) => {
     count();
     if (node.type !== 'ERROR' && !node.isMissing) return node.hasError && (at === 'top' && swiftEnter(SWIFT_TOP, node, lineOf) === undefined ? 'top' : 'inside');
-    from = Math.min(from, node.startIndex);
-    if (at === 'top') {
-      for (const child of node.children) {
-        if (child?.type === '{') open++;
-        else if (child?.type === '}' && --open < 0) stray = true;
-      }
+    out.from = Math.min(out.from, node.startIndex);
+    if (node.type === '}') out.unbalanced = true;
+    let open = 0;
+    for (const child of node.children) {
+      const step = child?.type === '{' ? 1 : child?.type === '}' ? -1 : 0;
+      open += step;
+      if (at === 'top' && (openAtTop += step) < 0) out.stray = true;
     }
+    if (open !== 0) out.unbalanced = true;
     return false;
   });
-  return stray ? Math.min(from, firstBodyEnd(root, lineOf, count)) : from;
+  return out;
 }
 
 /** The names a pattern of `let` or `var` binds, in the order written. */
@@ -130,8 +145,16 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
   const declarations: SwiftDeclaration[] = [];
   const extensions: SwiftExtension[] = [];
   const lists: { from: Set<string>; to: string[] }[] = [];
-  const file: Sink = { unseen: new Set(), damaged: root.hasError };
-  const certain = root.hasError ? certainUntil(root, lineOf, count) : Infinity;
+    const damage: Damage = root.hasError ? damageOf(root, lineOf, count) : { from: Infinity, unbalanced: false, stray: false };
+  const text = root.hasError ? root.text : '';
+  const braceAfter = (index: number): number => {
+    const at = text.indexOf('{', index - root.startIndex);
+    return at === -1 ? Infinity : at + root.startIndex;
+  };
+  const untilFirstBody = (node: Node): number => Math.min(damage.from, firstBodyEnd(node, braceAfter, lineOf, count));
+  const file: Sink = { unseen: new Set(), certain: damage.stray ? untilFirstBody(root) : damage.from };
+  /** A `}` too many moves what a type declares into the type around it, and leaves neither with an error. */
+  const certainIn = (node: Node): number => (damage.stray || (damage.unbalanced && node.hasError) ? untilFirstBody(node) : Infinity);
   const values = new Set<string>();
   let budget = DAMAGED_TEXT_BUDGET * root.endIndex;
 
@@ -144,8 +167,9 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
   const declaredIn = (text: string): void => {
     count(text.length);
     for (const match of text.matchAll(DECLARED_IN_TEXT)) file.unseen.add(bare(match[1]!));
+    for (const match of text.matchAll(AFTER_A_WORD)) if (!BEFORE_A_USE.has(match[1]!)) file.unseen.add(bare(match[2]!));
   };
-  if (root.hasError) declaredIn(root.text);
+  if (root.hasError) declaredIn(text);
 
   /** An `unseen` of a record, filled in as the names are met and written out at the end. */
   const unseenList = (from: Set<string>): string[] => {
@@ -158,7 +182,7 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
   const declare = (node: Node, kind: SwiftKind, name: string, { place, sink }: Scope): Scope | false => {
     const isType = SWIFT_TYPE_KINDS.has(node.type);
     const access = swiftAccess(node) ?? sink?.inherited ?? 'internal';
-    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() }, damaged: node.hasError };
+    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() }, certain: certainIn(node) };
     if (isType && node.hasError) {
       budget -= node.endIndex - node.startIndex;
       if (budget < 0) return false;
@@ -186,7 +210,7 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
       declaredIn(node.text);
       return false;
     }
-    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() }, damaged: node.hasError };
+    const body: Sink = { unseen: new Set(), members: { list: [], seen: new Set() }, certain: certainIn(node) };
     const access = swiftAccess(node);
     if (access !== undefined) body.inherited = access;
     if (node.hasError) for (const found of namesOf(node)) body.unseen.add(found);
@@ -223,7 +247,7 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
     const kind = DECLARED_KINDS.get(node.type);
     const found = kind === undefined && sink === undefined ? undefined : declaredNames(node, count);
     if (found !== undefined) {
-      if (sink?.damaged && certain <= nameStart(node)) {
+      if (sink !== undefined && sink.certain <= nameStart(node)) {
         for (const name of found.names) file.unseen.add(name);
         return false;
       }

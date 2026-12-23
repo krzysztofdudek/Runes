@@ -448,7 +448,8 @@ function putTogether(records, world, passes) {
                 const key = swiftKey(segments.slice(0, length));
                 if (typeof segment === 'string') {
                     const types = atKey.get(`${file}\0${key}`) ?? [];
-                    out.push({ key, types, params: paramsOf(types) });
+                    // A damaged file does not record a type that is only possible: its members and supertypes are unknown.
+                    out.push({ key, types, params: paramsOf(types), ...(types.length === 0 && { unfollowed: true }) });
                     continue;
                 }
                 const unit = units.get(`${file}\0${key}`);
