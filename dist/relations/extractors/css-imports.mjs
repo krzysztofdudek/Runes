@@ -6,6 +6,8 @@ import { single } from './types.mjs';
 const COMMENTS = new Set(['block_comment', 'inline_comment']);
 /** What may stand after an address of `@import` before the item ends. */
 const BEFORE_ITEM_END = /(?:\s+|\/\*[\s\S]*?\*\/|\/\/[^\r\n]*)*/y;
+/** An `@import` that Vite moves back to the partial it stands in. Vite finds it by this text before Sass runs: the first address of a list, `.css` at its end and nothing but spaces before it. */
+const MOVED_BY_VITE = /@import\s+(?:(?:url\()?(?:'[^']+\.css'|"[^"]+\.css")|url\([^'"\s)]+\.css)/y;
 /** The items of one `@import` of a `.scss` sheet, each judged by itself: `url()`, an address that ends in `.css` or names another host, and anything after the address, also what the grammar puts outside the statement, make it plain CSS. */
 export function sassImportItems(statement, content) {
     const items = [[]];
@@ -63,6 +65,10 @@ export function cssImportUses(file) {
     const names = valueNames(file);
     const lineOf = lineReader(file.content);
     const out = [];
+    const movedByVite = (statement, { specifier, startIndex }) => {
+        MOVED_BY_VITE.lastIndex = statement.startIndex;
+        return specifier.endsWith('.css') && MOVED_BY_VITE.test(file.content) && startIndex < MOVED_BY_VITE.lastIndex;
+    };
     for (const statement of statements) {
         if (dropped?.(statement) === true)
             continue;
@@ -73,7 +79,7 @@ export function cssImportUses(file) {
             const address = importAddress(first, file.language);
             if (address === undefined || !namesAFile(address) || valueNamed(names, address.specifier))
                 continue;
-            out.push(single({ kind: 'path', specifier: address.specifier, callForm: address.computed ? 'computed' : 'style-import' }, 'import', lineOf(address)));
+            out.push(single({ kind: 'path', specifier: address.specifier, callForm: address.computed ? 'computed' : sass && movedByVite(statement, address) ? 'style-import-css' : 'style-import' }, 'import', lineOf(address)));
         }
     }
     return out;

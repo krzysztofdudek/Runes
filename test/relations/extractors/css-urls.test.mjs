@@ -44,7 +44,19 @@ describe('the addresses in values', () => {
 
   it('reads a .scss file wherever the tree shows a value, and works nothing out', async () => {
     const uses = await read('// n\n.a { b: { c: url(a.png) } d: url($p); e: url("#{$q}"); f: url("data:x,#{$r}"); }\n$v: url(v.png);\n@function f() { @return url(r.png); }\n@supports (x: url(s.png)) {}', (file) => cssUrlUses(file), 'a/x.scss', 'scss');
-    expect(uses.map((use) => `${use.line} ${use.candidates[0].callForm} ${use.candidates[0].specifier}`)).toEqual(['2 url a.png', '2 computed $p', '2 computed #{$q}']);
+    expect(uses.map((use) => `${use.line} ${use.candidates[0].callForm} ${use.candidates[0].specifier}`)).toEqual(['2 url a.png', '2 computed $p', '2 computed #{$q}', '3 url-value v.png', '4 url-value r.png']);
+  });
+
+  const forms = async (code) => (await read(code, (file) => cssUrlUses(file), 'a/x.scss', 'scss')).map((use) => `${use.candidates[0].callForm} ${use.candidates[0].specifier}`);
+  it('reads every place where Sass holds a value beside a property', async () => {
+    expect(await forms('$x: url(a) 0 0, image-set(url(b) 1x, "c" 1x);\n$m: (k: url(d), l: (n: url("e"))) !default;')).toEqual(['url-value a', 'url-string c', 'url-value-nested b', 'url-value d', 'url-value e']);
+    expect(await forms('@mixin m($u: url(a)) { b: $u; $l: url(b); @content(url(c)); }\n@function f($u: url(d)) { @if $u { @return (k: url(e)); } @return none; }')).toEqual(['url-value a', 'url-value b', 'url-value-nested c', 'url-value d', 'url-value e']);
+    expect(await forms('.a { @include m(url(a), $u: url(b)) { c: url(c); } @include n(url(d)) using ($v: url(e)) { f: url(f); } }')).toEqual(['url-value-nested a', 'url-value b', 'url c', 'url-value-nested d', 'url-value e', 'url f']);
+    expect(await forms('@use "x" with ($u: url(a), $v: $w);\n@forward "y" with ($u: url(b) !default);\n@each $k, $u in (a: url(c)) { .b { d: url(d); } }')).toEqual(['url-value a', 'url-value b', 'url-value c', 'url d']);
+    expect(await forms('@debug url(a); @warn url(b); @if $x == url(c) { }\n$y: "url(d)"; // $z: url(e)\n$n: url(#f) url(data:g);')).toEqual([]);
+  });
+  it('tells the texts apart by which a tool of Sass finds a url()', async () => {
+    expect(await forms('.a { b:url(a),url( "b" ) /**/url(c); d: f(url(d)); e: URL(e) url("f" /* g */) url("h\\"i") url("j\\2e k"); }')).toEqual(['url a', 'url b', 'url-nested c', 'url-nested d', 'url-string e', 'url-string f', 'url-string h"i', 'url j.k']);
   });
 
   const TEXTS = {

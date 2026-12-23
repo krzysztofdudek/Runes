@@ -31,6 +31,29 @@ describe('the folder a relative address is read from', () => {
     expect(of(['next.config.cjs'])).toBe(false);
     for (const form of ['url-string', 'style-import', 'style-from', 'style-tool']) expect(of(['vite.config.ts'], form)).toBe(false);
   });
+  const builder = (name) => ({ 'angular.json': JSON.stringify({ projects: { x: { projectType: 'application', architect: { build: { builder: name, options: { browser: 'src/main.ts' } } } } } }) });
+  it('differs by the form of the address and by the tool', () => {
+    const forms = (texts, fromFile) => ['url', 'url-nested', 'url-value', 'url-value-nested', 'style-import-css'].filter((callForm) => project([fromFile], texts).readFromOwnFolder({ fromFile, language: 'scss', callForm }));
+    const TOOLS = [
+      [{ 'vite.config.ts': '' }, ['url', 'url-nested', 'url-value', 'url-value-nested', 'style-import-css']],
+      [{ 'next.config.mjs': '' }, ['url', 'url-nested']],
+      [builder('@angular/build:application'), ['url', 'url-value']],
+      [builder('@angular-devkit/build-angular:browser-esbuild'), ['url', 'url-value']],
+      [builder('@angular-devkit/build-angular:browser'), ['url', 'url-nested']],
+      [{ 'webpack.config.js': '' }, []],
+      [{ 'vite.config.ts': '', ...builder('@angular/build:application') }, ['url', 'url-value']],
+      [{ 'vite.config.ts': '', 'next.config.mjs': '' }, ['url', 'url-nested']],
+    ];
+    for (const [texts, expected] of TOOLS) expect([Object.keys(texts), forms(texts, 's/_a.scss')]).toEqual([Object.keys(texts), expected]);
+  });
+  it('is not known for a value Sass maps to another file, in a sheet of its own too', () => {
+    const of = (texts, callForm) => project(['s/a.scss'], texts).readFromOwnFolder({ fromFile: 's/a.scss', language: 'scss', callForm });
+    for (const texts of [{ 'next.config.mjs': '' }, builder('@angular-devkit/build-angular:browser'), { 'webpack.config.js': "use: ['resolve-url-loader']" }]) {
+      for (const form of ['url-value', 'url-value-nested']) expect(of(texts, form)).toBe(false);
+      for (const form of ['url', 'url-nested', 'url-string', 'style-import-css']) expect(of(texts, form)).toBe(true);
+    }
+    for (const texts of [{}, { 'webpack.config.js': '' }, { 'vite.config.ts': '' }, builder('@angular/build:application')]) expect(of(texts, 'url-value')).toBe(true);
+  });
   it('is not that of a partial on a load path of Vite', () => {
     const on = (paths) => project(['p/s/_a.scss', 'vite.config.ts'], { 'vite.config.ts': vite(`css: { preprocessorOptions: { scss: { loadPaths: ${paths} } } }`) }).readFromOwnFolder({ fromFile: 'p/s/_a.scss', language: 'scss', callForm: 'url' });
     expect(on('["./p"]')).toBe(false);

@@ -38,6 +38,37 @@ describe('an address of composes and @value', () => {
   });
 });
 
+describe('an address of a Sass partial that may count from the sheet that loads it', () => {
+  const partial = (files, texts, specifier, callForm = 'url') => {
+    const view = listedFileView([...files, ...Object.keys(texts)], (path) => texts[path] ?? '');
+    const packages = makeTsResolveDeps(view);
+    return (callForm.startsWith('style-') ? resolveCssPath : (use, deps) => resolveCssAddress(use, deps, fileLookup(view)))({ specifier, fromFile: 'a/_x.scss', language: 'scss', callForm }, { files: view, packages, project: makeStyleProject(view, packages) });
+  };
+  const ui = { 'p/ui/package.json': '{"name":"ui"}', 'package.json': '{"name":"r","dependencies":{"far":"1"}}' };
+  it('is found when it does not count from a file at all', () => {
+    const files = ['p/ui/b.css', 'b.css', 'x/b.css', 'a/b.css'];
+    for (const form of ['url', 'url-string', 'style-import', 'style-from']) {
+      expect(partial(files, ui, '/b.css', form)).toEqual(file('b.css'));
+      expect(partial(files, ui, 'ui/b.css', form)).toEqual(file('p/ui/b.css'));
+      expect(partial(files, ui, '~ui/b.css', form)).toEqual(file('p/ui/b.css'));
+      expect(partial(files, { ...ui, ...webpack({ '@': 'x' }) }, '@/b.css', form)).toEqual(file('x/b.css'));
+    }
+  });
+  it('is not when a file beside the partial says that one may stand beside the other sheet', () => {
+    const files = ['p/ui/b.css', 'a/ui/b.css'];
+    for (const name of ['ui/b.css', '~ui/b.css']) for (const form of ['url-string', 'style-import', 'style-from']) expect(partial(files, ui, name, form)).toEqual(UNFOLLOWED);
+    expect(partial([...files, 'x/b.css'], webpack({ ui: 'x' }), 'ui/b.css')).toEqual(UNFOLLOWED);
+    // Next.js moves a url(), but not one with a ~.
+    expect(partial(files, { ...ui, 'next.config.mjs': '' }, 'ui/b.css')).toEqual(file('a/ui/b.css'));
+    expect(partial(files, { ...ui, 'next.config.mjs': '' }, '~ui/b.css')).toEqual(UNFOLLOWED);
+  });
+  it('is never followed when it is relative, or a name nothing here holds', () => {
+    for (const name of ['./b.css', '../a/b.css', '../../../b.css', 'b.css', 'none/b.css', '~none/b.css']) for (const form of ['url', 'style-import', 'style-from']) expect([name, form, partial(['a/b.css'], ui, name, form)]).toEqual([name, form, UNFOLLOWED]);
+    expect(partial([], { 'package.json': '{"imports":{"#b.css":"./b.css"}}', 'b.css': '' }, '#b.css', 'style-import')).toEqual(UNFOLLOWED);
+    expect(partial([], ui, 'far/b.css', 'style-import')).toEqual(OUTSIDE);
+  });
+});
+
 describe('an address with ~', () => {
   const files = ['src/b.css', 'other/b.css'];
   it('is an alias for it as written to Vite, and the name after it to webpack', () => {

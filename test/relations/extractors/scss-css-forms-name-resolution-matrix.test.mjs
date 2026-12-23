@@ -60,4 +60,46 @@ describe('SCSS: the addresses Sass leaves in its output', () => {
   it('scss-url-on-load-path-under-vite-silence', async () => {
     await runCase('scss-url-on-load-path-under-vite-silence');
   });
+  it('scss-url-in-variable-under-vite-edge', async () => {
+    await runCase('scss-url-in-variable-under-vite-edge');
+  });
+  it('scss-url-in-map-under-vite-edge', async () => {
+    await runCase('scss-url-in-map-under-vite-edge');
+  });
+  it('scss-url-in-return-under-vite-edge', async () => {
+    await runCase('scss-url-in-return-under-vite-edge');
+  });
+  it('scss-url-in-include-under-vite-edge', async () => {
+    await runCase('scss-url-in-include-under-vite-edge');
+  });
+  it('scss-url-in-parameter-default-under-vite-edge', async () => {
+    await runCase('scss-url-in-parameter-default-under-vite-edge');
+  });
+  it('scss-url-in-variable-own-file-edge', async () => {
+    await runCase('scss-url-in-variable-own-file-edge');
+  });
+  it('scss-url-in-variable-under-next-silence', async () => {
+    await runCase('scss-url-in-variable-under-next-silence');
+  });
+  it('scss-url-root-absolute-in-partial-edge', async () => {
+    await runCase('scss-url-root-absolute-in-partial-edge');
+  });
+  it('scss-url-package-in-partial-edge', async () => {
+    await runCase('scss-url-package-in-partial-edge');
+  });
+  it('scss-url-package-beside-folder-in-partial-silence', async () => {
+    await runCase('scss-url-package-beside-folder-in-partial-silence');
+  });
+  it('scss-url-alias-in-partial-edge', async () => {
+    await runCase('scss-url-alias-in-partial-edge');
+  });
+  it('scss-import-css-in-partial-under-vite-edge', async () => {
+    await runCase('scss-import-css-in-partial-under-vite-edge');
+  });
+  it('scss-import-css-second-in-partial-under-vite-silence', async () => {
+    await runCase('scss-import-css-second-in-partial-under-vite-silence');
+  });
+  it('scss-import-css-in-partial-beside-next-silence', async () => {
+    await runCase('scss-import-css-in-partial-beside-next-silence');
+  });
 });
