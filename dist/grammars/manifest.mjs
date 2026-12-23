@@ -8,6 +8,7 @@ const COMMIT = /^[0-9a-f]{40}$/;
 const LANGUAGE = /^[a-z][a-z0-9_-]*$/;
 const WASM_FILE = /^[A-Za-z0-9_.-]+\.wasm$/;
 const PATCH = /^patches\/[A-Za-z0-9_.-]+\.patch$/;
+const LICENSE_FILE = /^(?!.*(^|\/)\.\.(\/|$))licenses\/[A-Za-z0-9_./@-]+$/;
 const HTTPS = /^https:\/\/\S+$/;
 const REL_PATH = /^(?!\/)(?!.*(^|\/)\.\.(\/|$))[A-Za-z0-9_./@-]+$/;
 const isObj = (v) => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -53,7 +54,7 @@ export function validateGrammarManifest(value) {
             errors.push(`${at}: not an object`);
             return;
         }
-        onlyKeys(g, ['language', 'wasmFile', 'repo', 'commit', 'version', 'cli', 'abi', 'source', 'sha256', 'note'], at, errors);
+        onlyKeys(g, ['language', 'wasmFile', 'repo', 'commit', 'version', 'cli', 'abi', 'source', 'sha256', 'note', 'license'], at, errors);
         if (typeof g.language !== 'string' || !LANGUAGE.test(g.language))
             errors.push(`${at}.language: invalid`);
         else if (languages.has(g.language))
@@ -99,11 +100,15 @@ export function validateGrammarManifest(value) {
                 errors.push(`${at}.commit: required for a github-release source`);
         }
         else if (s.kind === 'source') {
-            onlyKeys(s, ['kind', 'dir', 'generate', 'patches', 'deps'], `${at}.source`, errors);
+            onlyKeys(s, ['kind', 'dir', 'generate', 'sparseTable', 'patches', 'deps'], `${at}.source`, errors);
             if (typeof s.dir !== 'string' || !REL_PATH.test(s.dir))
                 errors.push(`${at}.source.dir: expected a relative path inside the repository`);
             if (typeof s.generate !== 'boolean')
                 errors.push(`${at}.source.generate: expected a boolean`);
+            if (s.sparseTable !== undefined && typeof s.sparseTable !== 'boolean')
+                errors.push(`${at}.source.sparseTable: expected a boolean`);
+            else if (s.sparseTable === true && s.generate !== true)
+                errors.push(`${at}.source.sparseTable: needs generate, which writes the parser.c it changes`);
             if (g.repo === undefined)
                 errors.push(`${at}.repo: required for a source build`);
             if (g.commit === undefined)
@@ -141,6 +146,18 @@ export function validateGrammarManifest(value) {
         }
         else
             errors.push(`${at}.source.kind: expected npm, github-release or source`);
+        const l = g.license;
+        if (l !== undefined) {
+            if (!isObj(l))
+                errors.push(`${at}.license: expected spdx and file`);
+            else {
+                onlyKeys(l, ['spdx', 'file'], `${at}.license`, errors);
+                if (!isStr(l.spdx))
+                    errors.push(`${at}.license.spdx: missing`);
+                if (typeof l.file !== 'string' || !LICENSE_FILE.test(l.file))
+                    errors.push(`${at}.license.file: expected a path under licenses/`);
+            }
+        }
         const h = g.sha256;
         if (!isObj(h))
             errors.push(`${at}.sha256: missing`);
