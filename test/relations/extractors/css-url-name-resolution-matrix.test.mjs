@@ -43,4 +43,7 @@ describe('CSS name resolution: images and fonts', () => {
   it('css-url-vite-alias-edge', () => runCase('css-url-vite-alias-edge'));
   it('css-url-with-var-silence', () => runCase('css-url-with-var-silence'));
   it('css-url-workspace-package-asset-edge', () => runCase('css-url-workspace-package-asset-edge'));
+  it('css-url-value-name-silence', async () => {
+    await runCase('css-url-value-name-silence');
+  });
 });

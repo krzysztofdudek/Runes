@@ -30,6 +30,23 @@ export interface StyleProject {
 }
 
 const PARTIAL = /(?:^|\/)_[^/]*\.scss$/;
+/** A tool, as far as it decides from which file an address of a Sass sheet counts. `-mapped`: it goes by Sass's source map, as `resolve-url-loader` does. */
+type SheetTool = 'vite' | 'webpack' | 'webpack-mapped' | 'next-mapped' | 'angular' | 'angular-mapped';
+/** Their configurations. Next.js reads no `next.config.cjs`. */
+const SHEET_TOOL_FILES: ReadonlyArray<readonly [string, (text: string) => SheetTool]> = [
+  ...BUNDLER_CONFIG_FILES.flatMap(([name, kind]) => (kind === 'babel' ? [] : [[name, (text: string) => (kind === 'webpack' && text.includes('resolve-url') ? 'webpack-mapped' : kind)] as const])),
+  ...['js', 'mjs', 'ts', 'mts'].map((ext) => [`next.config.${ext}`, () => 'next-mapped'] as const),
+  // The older builder of Angular is webpack with resolve-url-loader.
+  ['angular.json', (text) => (/:(?:application|browser-esbuild)"/.test(text) && !/:(?:webpack-)?browser"/.test(text) ? 'angular' : 'angular-mapped')],
+];
+/** The tools that move an address of each form back to the partial it stands in (asked of Vite 8.4.5, Next.js 16 with webpack and with Turbopack, and Angular 21). */
+const MOVED: Readonly<Record<string, readonly SheetTool[]>> = {
+  url: ['vite', 'next-mapped', 'angular', 'angular-mapped'],
+  'url-nested': ['vite', 'next-mapped', 'angular-mapped'],
+  'url-value': ['vite', 'angular'],
+  'url-value-nested': ['vite'],
+  'style-import-css': ['vite'],
+};
 const TOOL_FILES = BUNDLER_CONFIG_FILES.filter(([, kind]) => kind !== 'babel');
 const POSTCSS_FILES = ['postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs', 'postcss.config.ts', 'postcss.config.cts', 'postcss.config.mts', '.postcssrc', '.postcssrc.json', '.postcssrc.yml', '.postcssrc.yaml', '.postcssrc.js', '.postcssrc.cjs', '.postcssrc.mjs', '.postcssrc.ts'];
 // Loose on purpose: a configuration read as giving a path where it gives none only turns `outside` into `unfollowed`.
@@ -121,7 +138,7 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
     const stylesheets = joinRel(dir, 'app/assets/stylesheets');
     found = {
       vite,
-      angular: files.isFile(workspace) ? angularProjects(files.read(workspace), dir, workspace, report) : [],
+      angular: files.isFile(workspace) ? angularProjects(configurationText(workspace), dir, workspace, report) : [],
       ...(files.isFile(joinRel(dir, 'Gemfile')) && files.isDirectory(stylesheets) ? { rails: stylesheets } : {}),
     };
     sources.set(dir, found);
@@ -163,6 +180,22 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
     return { bundler: { dir, tools: [...lists.keys()], movesRoot }, table, byTool };
   });
 
+  /** The tools of the nearest folder that configures any. */
+  const sheetToolsFor = nearest<readonly SheetTool[]>((dir) => {
+    const found = SHEET_TOOL_FILES.flatMap(([name, toolOf]) => {
+      const file = joinRel(dir, name);
+      return files.isFile(file) ? [toolOf(configurationText(file) ?? '')] : [];
+    });
+    return found.length === 0 ? undefined : found;
+  });
+  const ownFolder = (fromFile: string, callForm: string): boolean => {
+    const tools = sheetToolsFor(fromFile);
+    // Sass maps a value that is an argument, a variable or a result of a function to another file even where the sheet is compiled by itself.
+    if (!PARTIAL.test(fromFile)) return !callForm.startsWith('url-value') || tools?.some((tool) => tool.endsWith('-mapped')) !== true;
+    const movers = MOVED[callForm];
+    return movers !== undefined && tools?.every((tool) => movers.includes(tool)) === true && !onViteLoadPath(fromFile);
+  };
+
   const postcssFor = nearest<boolean>((dir) => {
     const texts: string[] = [];
     for (const name of POSTCSS_FILES) {
@@ -192,6 +225,13 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
     return own && targets.length > 0 ? { kind: 'path', path: targets[0]! } : undefined;
   };
 
+  /** Vite moves back the addresses of the files its own importer resolves, and Sass alone reads a load path: a partial there may be read from the starting sheet. */
+  const viteLoadPathsFor = nearest<LoadPathSources['vite']>((dir) => {
+    const { vite } = sourcesAt(dir);
+    return vite.length > 0 ? vite : undefined;
+  });
+  const onViteLoadPath = (fromFile: string): boolean => (viteLoadPathsFor(fromFile) ?? []).some((list) => list === 'unknown' || list.some((folder) => folder === '' || fromFile.startsWith(`${folder}/`)));
+
   return {
     settingsFor: (fromFile) => {
       const tools = toolsFor(fromFile);
@@ -205,6 +245,7 @@ export function makeStyleProject(files: FileSource, packages: TsResolveDeps, rep
         postcssPaths: postcssFor(fromFile) === true,
       };
     },
-    readFromOwnFolder: ({ fromFile, language }) => language !== 'scss' || !PARTIAL.test(fromFile),
+    // Sass moves no address. A sheet that can be compiled by itself is read from its own folder; a partial only where every tool moves the address back.
+    readFromOwnFolder: ({ fromFile, language, callForm }) => language !== 'scss' || !fromFile.endsWith('.scss') || ownFolder(fromFile, callForm),
   };
 }

@@ -47,8 +47,17 @@ describe('@import as a browser takes it', () => {
   ];
   for (const [name, code, expected] of CASES) it(name, async () => expect(await uses(code)).toEqual(expected));
 
-  it('is left to the reader of Sass in a .scss file', async () => {
-    expect(await read('@import "a.css";', (file) => cssExtractor.uses(file), 'a/x.scss', 'scss')).toEqual([]);
+  it('takes from a .scss file what Sass leaves at the top of the sheet', async () => {
+    const code = '.x {}\n@import "a.css", "b", url(c), "d" screen;\n@Import "e.css";\n.a { @import url(f); }\n@media screen { @import "g.css"; }\n@import "#{$h}.css", url($i);';
+    const uses = await read(code, (file) => cssExtractor.uses(file), 'a/x.scss', 'scss');
+    expect(uses.map((use) => `${use.line} ${use.candidates[0].callForm} ${use.candidates[0].specifier}`)).toEqual(['2 style-import-css a.css', '2 style-import c', '2 style-import d', '6 computed #{$h}.css', '6 computed $i']);
+  });
+  it('tells an @import that Vite moves back to a partial from the others', async () => {
+    const forms = async (code) => (await read(code, (file) => cssExtractor.uses(file), 'a/_x.scss', 'scss')).map((use) => `${use.candidates[0].callForm} ${use.candidates[0].specifier}`);
+    for (const code of ['"b.css"', "'b.css' screen", 'url(b.css)', 'url(b.css ) layer(x)', 'url("b.css") /* c */', '\n  "b.css"', '"b.css", "c"']) expect([code, (await forms(`@import ${code};`))[0]]).toEqual([code, 'style-import-css b.css']);
+    for (const code of [' url( "b.css")', ' /* c */ "b.css"', '"b.css"', ' URL(b.css)', ' src("b.css")', ' "d", "b.css"']) expect([code, (await forms(`@import${code};`)).pop().replace('sass-import d', '')]).toEqual([code, 'style-import b.css']);
+    for (const address of ['b.css?x=1', 'b.css#x', 'b.scss', 'b.CSS']) expect(await forms(`@import url("${address}");`)).toEqual([`style-import ${address}`]);
+    expect(await forms('@import url(c.css), url(b.css);\n@reference "b.css";')).toEqual(['style-import-css c.css', 'style-import b.css', 'style-import b.css']);
   });
 });
 
