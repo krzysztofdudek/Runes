@@ -84,7 +84,8 @@ function loads(element, attributes, context) {
         case 'link': {
             const rel = word(attributes, 'rel').split(/[\t\n\f\r ]+/);
             const type = word(attributes, 'type').split(';')[0].trim();
-            const stylesheet = rel.includes('stylesheet') && (type === '' || type === 'text/css');
+            // Less in the browser loads the sheets it marks in these two ways itself.
+            const stylesheet = rel.includes('stylesheet/less') || (rel.includes('stylesheet') && (type === '' || type === 'text/css' || type === 'text/less' || type === 'text/x-less'));
             const href = stylesheet || rel.some((each) => LOADS.has(each)) ? at('href') : [];
             return page([...href, ...(rel.includes('preload') ? all('imagesrcset') : [])]);
         }
@@ -223,7 +224,7 @@ function elementUses(file, parts) {
 }
 export const htmlExtractor = {
     languages: new Set(['html']),
-    rev: 1,
+    rev: 2,
     declarations: () => [],
     uses: (file) => {
         const parts = templateParts(file.content);

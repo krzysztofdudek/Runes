@@ -31,16 +31,17 @@ test('a file that is no component has no view', () => {
   assert.deepEqual(views(STYLE, 'r/page.ts'), []);
 });
 
-test('only css, postcss, scss and no lang give a view', () => {
-  for (const [lang, language] of [['css', 'css'], ['postcss', 'css'], ['scss', 'scss']]) assert.deepEqual(views(`<style lang="${lang}">a{}</style>`).map((v) => v.language), [language]);
-  for (const attributes of ['lang="less"', 'lang="stylus"', 'lang="sass"', 'lang="SCSS"', 'lang=""', 'lang', 'lang="less" lang="scss"']) assert.deepEqual(views(`<style ${attributes}>a{}</style>`), [], attributes);
-  assert.deepEqual(views('<style type="text/less">a{}</style>', 'r/Card.svelte'), []);
+test('only css, postcss, scss, less and no lang give a view', () => {
+  for (const [lang, language] of [['css', 'css'], ['postcss', 'css'], ['scss', 'scss'], ['less', 'less']]) assert.deepEqual(views(`<style lang="${lang}">a{}</style>`).map((v) => v.language), [language]);
+  for (const attributes of ['lang="stylus"', 'lang="sass"', 'lang="SCSS"', 'lang="Less"', 'lang=""', 'lang', 'lang="stylus" lang="less"']) assert.deepEqual(views(`<style ${attributes}>a{}</style>`), [], attributes);
+  for (const attributes of ['type="text/less"', 'lang="less" type="text/less"']) assert.deepEqual(views(`<style ${attributes}>a{}</style>`, 'r/Card.svelte'), [], attributes);
 });
 
 test('a src with nothing inside stands for its stylesheet', () => {
   assert.deepEqual(styles('<style lang="scss" src="./a.scss"></style>'), [['css', '1|@import "./a.scss";']]);
   assert.deepEqual(styles('<style src="./a.css" scoped />\n<style>b{}</style>'), [['css', '1|@import "./a.css";'], ['css', '2|b{}']]);
-  for (const element of ['<style lang="less" src="./a.less"></style>', '<style src="./a.css">a{}</style>', '<style src="@/a.css"></style>', '<style src="a.css"></style>', '<style\n src="./a.css"></style>', '<style src="./a"></style>', '<style src="./theme/"></style>', '<style src="./a.ts"></style>']) assert.deepEqual(views(element), [], element);
+  assert.deepEqual(styles('<style lang="less" src="./a.less"></style>'), [['css', '1|@import "./a.less";']]);
+  for (const element of ['<style lang="less" src="./a.less">a{}</style>', '<style lang="less" src="./a"></style>', '<style lang="stylus" src="./a.less"></style>', '<style src="./a.css">a{}</style>', '<style src="@/a.css"></style>', '<style src="a.css"></style>', '<style\n src="./a.css"></style>', '<style src="./a"></style>', '<style src="./theme/"></style>', '<style src="./a.ts"></style>']) assert.deepEqual(views(element), [], element);
 });
 
 test('a style that is not the component\'s own gives no view', () => {
@@ -134,4 +135,12 @@ test('no search of the finder reads the rest of the text again and again', () =>
     const content = head + piece.repeat(n) + tail;
     for (const svelte of [false, true]) withinTextSteps(20 * content.length + 1000, () => findElements(content, 'component', svelte));
   }
+});
+
+test('a Less style is a view in Less, every line and column where it was', () => {
+  const content = '<template><p/></template>\r\n<style lang="less" scoped>\r\n@import "./a";\r\n</style><style lang="less">b{c:url(d.png)}</style>\r\n';
+  const all = views(content);
+  assert.deepEqual(all.map((v) => [v.language, v.parsePath, ...lines(v)]), [['less', 'r/Card.vue.less', '3|@import "./a";'], ['less', 'r/Card.vue.less', '4|b{c:url(d.png)}']]);
+  for (const v of all) assert.equal(v.content.length, content.length);
+  assert.equal(all[1].content.indexOf('b{'), content.indexOf('b{'));
 });

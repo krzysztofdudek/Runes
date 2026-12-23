@@ -31,7 +31,7 @@ describe('the extractor of pages', () => {
   it('declares no key', () => {
     const extractor = extractorForLanguage('html');
     expect([...extractor.languages]).toEqual(['html']);
-    expect(extractor.rev).toBe(1);
+    expect(extractor.rev).toBe(2);
     expect(extractor.declarations({ path: 'a.html', content: '', tree: undefined, language: 'html' })).toEqual([]);
   });
 });

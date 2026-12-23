@@ -10,6 +10,8 @@ const forms = async (code) => (await runExtractor(htmlExtractor, 'html', '.html'
 const PAGES = [
   ['every word of rel that loads a file', '<link rel="apple-touch-icon-precomposed" href=a><link rel="apple-touch-startup-image" href=b><link rel=mask-icon href=c><link rel="prefetch" href=d><link rel="next PRELOAD" href=e>', ['a', 'b', 'c', 'd', 'e']],
   ['a rel that loads nothing, and no href', '<link rel="dns-prefetch" href=a><link rel=preconnect href=b><link rel=pingback href=c><link rel=unknown href=d><link rel=stylesheet>', []],
+  ['the links that Less in the browser loads', '<link rel="stylesheet/less" type="text/plain" href=a><link rel="Stylesheet/Less" href=b><link rel=stylesheet type=" text/x-less; charset=utf-8" href=c><link rel="alternate stylesheet" type=TEXT/LESS href=d>', ['a', 'b', 'c', 'd']],
+  ['what only looks like a link of Less', '<link type="text/less" href=a><link rel=alternate type="text/less" href=b><link rel=stylesheet type="text/lesser" href=c><link rel=stylesheet type="application/less" href=d><link rel="stylesheet/scss" href=e>', []],
   ['imagesrcset counts with preload alone', '<link rel=icon imagesrcset="a 1x"><link rel=preload imagesrcset="b 1x" href=c>', ['c', 'b']],
   ['another type stops a stylesheet and nothing else', '<link rel="preload stylesheet" type=text/plain href=a><link rel=icon type=image/png href=b>', ['a', 'b']],
   ['every name of a meta that names a file', '<meta property=og:video:url content=a><meta property=og:audio content=b><meta name=twitter:image content=c><meta name=msapplication-config content=d><meta name=msapplication-square150x150logo content=e>', ['a', 'b', 'c', 'd', 'e']],

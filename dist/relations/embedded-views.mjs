@@ -644,7 +644,7 @@ function blank(content) {
 function written(blanked, start, text) {
     return blanked.slice(0, start) + text + blanked.slice(start + text.length);
 }
-const STYLE_LANGUAGES = new Map([[undefined, 'css'], ['css', 'css'], ['postcss', 'css'], ['scss', 'scss']]);
+const STYLE_LANGUAGES = new Map([[undefined, 'css'], ['css', 'css'], ['postcss', 'css'], ['scss', 'scss'], ['less', 'less']]);
 /** One view for each `<style>` element of a component in a language Runes reads. A `src` with nothing inside stands for the stylesheet it names, as a CSS `@import` written over the element's own tag. */
 function styleViews(filePath, content, svelte) {
     const views = [];
