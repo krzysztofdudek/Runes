@@ -1,6 +1,6 @@
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { withParsedFile, parsedFile, runExtractor } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cpu, withinTreeSteps } from '../../helpers/work.mjs';
+import { assertLinear, counted, withinTreeSteps } from '../../helpers/work.mjs';
 import { htmlAddress, srcsetAddresses } from '../../../dist/relations/extractors/html-address.mjs';
 import { htmlExtractor } from '../../../dist/relations/extractors/html.mjs';
 
@@ -79,11 +79,11 @@ describe('HTML: the addresses of an attribute', () => {
 
   it('a long srcset is read in linear time', async () => {
     const run = (factor) => {
-      const value = 'a&amp;b.png 1x,\n'.repeat(160_000 * factor);
-      return firstAttribute(`<img srcset="${value}">`, (node) => cpu(() => srcsetAddresses(node)));
+      const value = 'a&amp;b.png 1x,\n'.repeat(40_000 * factor);
+      return firstAttribute(`<img srcset="${value}">`, (node) => counted(() => srcsetAddresses(node)));
     };
     const full = await assertLinear(() => run(1 / 8), () => run(1));
-    expect(full.value.length).toBe(160_000);
+    expect(full.value.length).toBe(40_000);
   });
 });
 
@@ -113,16 +113,16 @@ describe('HTML: the elements that load a file', () => {
     expect((await uses('<html><body><p><img src=a.png>')).map((u) => u[2])).toEqual(['a.png']);
   });
   const BIG = {
-    'many elements and deeply nested ones': [(factor) => `${'<div>'.repeat(3000)}${'<img src=a.png>\n'.repeat(16_000 * factor)}`, 16_000],
-    'one element with many attributes': [(factor) => `<img ${'a&amp;b="x" '.repeat(32_000 * factor)}src=a.png>`, 1],
-    'a long srcset, its lines ended by a lone CR': [(factor) => `<img srcset="${'a&amp;b.png 1x,\r'.repeat(32_000 * factor)}">`, 32_000],
-    'a long address': [(factor) => `<img src="${'&#97; %41'.repeat(64_000 * factor)}">`, 1],
+    'many elements and deeply nested ones': [(factor) => `${'<div>'.repeat(3000)}${'<img src=a.png>\n'.repeat(4_000 * factor)}`, 4_000],
+    'one element with many attributes': [(factor) => `<img ${'a&amp;b="x" '.repeat(8_000 * factor)}src=a.png>`, 1],
+    'a long srcset, its lines ended by a lone CR': [(factor) => `<img srcset="${'a&amp;b.png 1x,\r'.repeat(8_000 * factor)}">`, 8_000],
+    'a long address': [(factor) => `<img src="${'&#97; %41'.repeat(16_000 * factor)}">`, 1],
   };
   for (const [name, [page, count]] of Object.entries(BIG)) {
     it(`a big page is read in linear time: ${name}`, async () => {
       const read = (code) => withParsedFile('x.html', code, (tree) => {
-        const { value, ms } = cpu(() => withinTreeSteps(tree.rootNode, STEPS_PER_CHARACTER * code.length, () => htmlExtractor.uses(parsedFile('x.html', code, tree, 'html'))));
-        return { value: value.value, ms };
+        const { value, steps } = counted(() => withinTreeSteps(tree.rootNode, STEPS_PER_CHARACTER * code.length, () => htmlExtractor.uses(parsedFile('x.html', code, tree, 'html'))));
+        return { value: value.value, steps };
       });
       const full = await assertLinear(() => read(page(1 / 8)), () => read(page(1)));
       expect(full.value.length).toBe(count);

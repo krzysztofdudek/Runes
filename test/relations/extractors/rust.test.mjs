@@ -1,7 +1,7 @@
 // Moved from Yggdrasil source/cli/tests/unit/relations/extractors/rust.test.ts (vitest) to node:test; the assertions are unchanged.
 import { describe, it, expect } from '../../helpers/expect.mjs';
 import { runExtractor, withParsedFile, parsedFile } from '../../helpers/tree-sitter.mjs';
-import { assertLinear, cpu, SMALL } from '../../helpers/work.mjs';
+import { assertLinear, counted, SMALL } from '../../helpers/work.mjs';
 import { rustExtractor } from '../../helpers/internal/relations.mjs';
 
 const run = (code) => runExtractor(rustExtractor, 'rust', '.rs', code);
@@ -578,7 +578,7 @@ describe('rust extractor — mod declarations inside cfg_if!', () => {
   });
 });
 
-// A file of deeply nested blocks, each with a `use` or a path written outside one. What a name stands for is looked up in the scopes around the node, outward to its module; the lookup must not walk every block around each node, or the file reads in time that grows with the square of its depth (16 000 blocks took 47 s with a `use` each and 6 s with a path each). The lookup walks scopes the extractor keeps of its own, so there is nothing to count without changing it: the processor time of the full depth is held to a multiple of the time of an eighth of it, which gives about eight for linear work and sixty-four for the square.
+// A file of deeply nested blocks, each with a `use` or a path written outside one. What a name stands for is looked up in the scopes around the node, outward to its module; the lookup must not walk every block around each node, or the file reads in time that grows with the square of its depth (16 000 blocks took 47 s with a `use` each and 6 s with a path each). The counted work of the full depth is held to a multiple of that of an eighth of it, which gives about eight for linear work and sixty-four for the square.
 describe('rust extractor — a file of 16 000 nested blocks is read in time linear in their depth', () => {
   const DEPTH = 16_000;
   const nested = (depth, line) => `fn f() {\n${Array.from({ length: depth }, (_, i) => line(i)).join('')}${'}\n'.repeat(depth)}}\n`;
@@ -586,8 +586,8 @@ describe('rust extractor — a file of 16 000 nested blocks is read in time line
     let out;
     await withParsedFile('a.rs', code, (tree) => {
       const file = parsedFile('a.rs', code, tree, 'rust');
-      const { value: uses, ms } = cpu(() => rustExtractor.uses(file));
-      out = { uses, ms };
+      const { value: uses, steps } = counted(() => rustExtractor.uses(file));
+      out = { uses, steps };
     });
     return out;
   };

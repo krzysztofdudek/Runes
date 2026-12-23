@@ -1,8 +1,8 @@
-// The Rust questions the resolver asks of the pass's symbol table are answered in time that does not grow with the package. Nearly every file declares some keys (`mods:all`, and the item a common `use` brings in), so a question that searched the list of such a key would make the pass grow with the square of the package's files. Two things hold that, neither by the clock: the files the resolver reads out of the table's lists, and out of the repository, stay within a multiple of the package's files; and the processor time of the full package stays within a multiple of the time of an eighth of it.
+// The Rust questions the resolver asks of the pass's symbol table are answered in time that does not grow with the package. Nearly every file declares some keys (`mods:all`, and the item a common `use` brings in), so a question that searched the list of such a key would make the pass grow with the square of the package's files. Two things hold that, neither by the clock: the files the resolver reads out of the table's lists, and out of the repository, stay within a multiple of the package's files; and the counted work of the full package stays within a multiple of that of an eighth of it.
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { makeResolvePathToFile, SymbolTable, listedFileView } from '@chrisdudek/runes/relations';
-import { assertLinear, cpu, SMALL } from '../../helpers/work.mjs';
+import { assertLinear, counted, SMALL } from '../../helpers/work.mjs';
 
 const FILES = 16_000;
 const PER_DIR = 100;
@@ -44,7 +44,7 @@ const timed = (count) => {
   };
   const view = listedFileView(files.keys(), (p) => { read++; assert.ok(read <= 4 * count, `over ${4 * count} files read for a package of ${count}`); return files.get(p); });
   const resolve = makeResolvePathToFile('/nonexistent', undefined, undefined, { files: view });
-  return cpu(() => {
+  return counted(() => {
     for (const [file, parent] of asks) {
       assert.equal(resolve('crate::Arc', file, 'rust', false, table), 'src/lib.rs');
       assert.equal(resolve('super::helper', file, 'rust', false, table), parent);
