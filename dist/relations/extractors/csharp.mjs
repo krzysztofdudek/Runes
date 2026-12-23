@@ -2392,11 +2392,11 @@ export function assembleCsharpCandidates(extract, options = {}) {
     const { scope, refs } = extract;
     /** True when the reading `key` names a type this file keeps to itself, or a member of one (C#11 file-local types). Such a type is found at its lookup level, where it removes the public types of that level, so a candidate group ends there. A dotted key is read with each dot after a type boundary as the `+` of a nested type. */
     const fileLocal = new Set(extract.fileLocalTypes);
+    // No reading of more names spells one, so a name of thousands of parts asks for its first few alone.
+    const longestFileLocal = Math.max(0, ...[...fileLocal].map((type) => type.split(/[.+]/).length));
     const isFileLocalReading = (key) => {
-        if (fileLocal.size === 0)
-            return false;
         const segments = key.split('.');
-        for (let end = 1; end <= segments.length; end++) {
+        for (let end = 1; end <= Math.min(segments.length, longestFileLocal); end++) {
             for (let dots = 1; dots <= end; dots++) {
                 const head = segments.slice(0, dots).join('.');
                 const rest = segments.slice(dots, end);
@@ -2408,9 +2408,9 @@ export function assembleCsharpCandidates(extract, options = {}) {
     };
     /** The key of the type this file keeps to itself that the whole reading `key` spells (each dot after a type boundary read as the `+` of a nested type), or undefined. */
     const fileLocalKeyOf = (key) => {
-        if (fileLocal.size === 0)
-            return undefined;
         const segments = key.split('.');
+        if (segments.length > longestFileLocal)
+            return undefined;
         for (let dots = 1; dots <= segments.length; dots++) {
             const head = segments.slice(0, dots).join('.');
             const rest = segments.slice(dots);
@@ -2423,7 +2423,7 @@ export function assembleCsharpCandidates(extract, options = {}) {
     /** The longest type this file keeps to itself that the first names of the reading `key` spell, with the names after it (none when the reading names the type itself), or undefined when the reading leads through no such type. Names after it are members the type inherits, if anything: a nested type of a base class. */
     const throughFileLocal = (key) => {
         const segments = key.split('.');
-        for (let end = segments.length; end >= 1; end--) {
+        for (let end = Math.min(segments.length, longestFileLocal); end >= 1; end--) {
             const type = fileLocalKeyOf(segments.slice(0, end).join('.'));
             if (type !== undefined)
                 return { type, rest: segments.slice(end) };
