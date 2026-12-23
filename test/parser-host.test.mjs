@@ -8,7 +8,7 @@ import vm from 'node:vm';
 import * as TreeSitter from 'web-tree-sitter';
 import { createParserHost } from '@chrisdudek/runes/ast';
 import { LANGUAGES, loadGrammarManifest } from '@chrisdudek/runes/grammars';
-import { GRAMMAR_DIR, host } from './helpers/tree-sitter.mjs';
+import { GRAMMAR_DIR, ROOT, host } from './helpers/tree-sitter.mjs';
 
 describe('every grammar of the language table', () => {
   // Each grammar must load and parse a clean sample, and where the language has comments the table's commentTypes must find exactly the planted ones: a wrong value silently breaks comment scanning for that language.
@@ -773,6 +773,9 @@ describe('a parse stopped by its progress callback', () => {
   });
 });
 
+// What a stub answers when the host probes it with an empty text, as a sound runtime would.
+const probed = { delete() {} };
+
 describe('a parse the runtime aborts', () => {
   // The runtime aborts at its 2 GiB memory limit (a C# file of `int x = f(a < b, a < b, …` at 32 KiB on web-tree-sitter 0.27.2) with a RuntimeError whose message starts `Aborted(`; afterwards the runtime is damaged for the whole process. A stub runtime aborts on every parse, so the abort is seen without spending 2 GiB.
   const abortingRuntime = (parses) => {
@@ -833,6 +836,7 @@ describe('a parse the runtime aborts', () => {
       static init() { return Promise.resolve(); }
       setLanguage() {}
       parse(content) {
+        if (content === '') return probed;
         parses.push(content);
         throw new WebAssembly.RuntimeError(parses.length === 1 ? 'unreachable' : 'Aborted(). Build with -sASSERTIONS for more info.');
       }
@@ -859,6 +863,7 @@ describe('a parse the runtime aborts', () => {
       }
       setLanguage() {}
       parse(content) {
+        if (content === '') return probed;
         events.push(`parse ${content}`);
         if (content === 'abort') {
           aborted = true;
@@ -935,12 +940,28 @@ describe('a parse the runtime aborts', () => {
     assert.equal(h.loadedParserFor('.cs'), undefined);
   });
 
+  it('a trap after which the probe fails too is not retried: the call rejects with ERUNTIMEABORTED', async () => {
+    const parses = [];
+    class DamagedParser {
+      static init() { return Promise.resolve(); }
+      setLanguage() {}
+      parse(content) { parses.push(content); throw new WebAssembly.RuntimeError('memory access out of bounds'); }
+      reset() {}
+      delete() {}
+    }
+    const h = createParserHost({ runtime: { Parser: DamagedParser, Language: { load: async () => ({}) } }, runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] });
+    await assert.rejects(h.parseFile('a.rb', 'x'), (error) => error.code === 'ERUNTIMEABORTED' && /while parsing a\.rb \(memory access out of bounds\)/.test(error.message));
+    assert.deepEqual(parses, ['x', ''], 'the file, then the probe');
+    await assert.rejects(h.parseFile('b.rb', 'y'), (error) => error.code === 'ERUNTIMEABORTED');
+    assert.deepEqual(parses, ['x', '']);
+  });
+
   it('a throw that is no abort is still taken for a scanner trap: retried once on a fresh parser, and the host stays usable', async () => {
     const parses = [];
     class TrappingParser {
       static init() { return Promise.resolve(); }
       setLanguage() {}
-      parse(content) { parses.push(content); throw new WebAssembly.RuntimeError('unreachable'); }
+      parse(content) { if (content === '') return probed; parses.push(content); throw new WebAssembly.RuntimeError('unreachable'); }
       reset() {}
       delete() {}
     }
@@ -982,6 +1003,7 @@ const freeingRuntime = (events, { aborts, fails, nth = 1, trapFirst = false, col
     }
     setLanguage() { call('set language'); }
     parse(content, _old, options) {
+      if (content === '') return probed;
       events.push(`parse ${content}`);
       if (trapFirst && parses++ === 0) throw new WebAssembly.RuntimeError('unreachable');
       if (content === 'abort') {
@@ -1002,6 +1024,8 @@ const freeingRuntime = (events, { aborts, fails, nth = 1, trapFirst = false, col
   return { Parser: FreeingParser, Language: { load: async () => ({}) }, witness: () => registry?.register({}, 'witness') };
 };
 const hostOver = (events, script) => createParserHost({ runtime: freeingRuntime(events, script), runtimeIdentity: 'r', grammarDirs: [GRAMMAR_DIR] });
+// The calls the host's probe makes after an error that is no abort.
+const PROBE = ['new Parser', 'set language', 'parser delete'];
 const abortError = () => new WebAssembly.RuntimeError('Aborted(). Build with -sASSERTIONS for more info.');
 const after = (events, mark) => events.slice(events.indexOf(mark) + 1);
 
@@ -1067,7 +1091,7 @@ describe('freeing and resetting around a runtime abort', () => {
 
   it('a retry parser whose delete aborts: the call rejects with ERUNTIMEABORTED, the retry\'s tree is not freed, and later calls are refused without reaching the runtime', async () => {
     const events = [];
-    const h = hostOver(events, { trapFirst: true, aborts: 'parser delete' });
+    const h = hostOver(events, { trapFirst: true, aborts: 'parser delete', nth: 2 });
     await assert.rejects(h.parseFile('a.rb', 'x'), (error) => error.code === 'ERUNTIMEABORTED' && /while parsing a\.rb/.test(error.message) && error.cause instanceof WebAssembly.RuntimeError);
     assert.deepEqual(events.filter((e) => e.startsWith('parse ')), ['parse x', 'parse x']);
     assert.deepEqual(after(events, 'ABORT'), []);
@@ -1095,14 +1119,14 @@ describe('freeing and resetting around a runtime abort', () => {
     const h = hostOver(events, { fails: 'tree delete' });
     await assert.rejects(h.withParsedFile('a.cs', 'x', (tree) => tree.rootNode.type), (error) => error.message === 'tree delete failed' && error.code === undefined);
     assert.equal(await h.parseFile('b.cs', 'y').then((tree) => tree.rootNode.type), 'program', 'the next call reaches the runtime');
-    assert.deepEqual(events, ['new Parser', 'set language', 'parse x', 'tree delete x', 'parse y']);
+    assert.deepEqual(events, ['new Parser', 'set language', 'parse x', 'tree delete x', ...PROBE, 'parse y']);
   });
 
   it('without an abort the host still frees the retry parser and the tree withParsedFile parsed', async () => {
     const events = [];
     const h = hostOver(events, { trapFirst: true });
     assert.equal(await h.withParsedFile('a.rb', 'x', (tree) => tree.rootNode.type), 'program');
-    assert.deepEqual(events, ['new Parser', 'set language', 'parse x', 'new Parser', 'set language', 'parse x', 'parser delete', 'tree delete x']);
+    assert.deepEqual(events, ['new Parser', 'set language', 'parse x', ...PROBE, 'new Parser', 'set language', 'parse x', 'parser delete', 'tree delete x']);
   });
 
   it('a parse that aborts after another call parsed, but before that call\'s function ran: withParsedFile does not call it, rejects with ERUNTIMEABORTED and leaves the tree unfreed', async () => {
@@ -1180,7 +1204,7 @@ describe('making a parser, and the function of withParsedFile, around a runtime 
 
   it('a retry after a scanner trap whose fresh parser aborts as it is made rejects with ERUNTIMEABORTED and is recorded', async () => {
     const events = [];
-    const h = hostOver(events, { trapFirst: true, aborts: 'new Parser', nth: 2 });
+    const h = hostOver(events, { trapFirst: true, aborts: 'new Parser', nth: 3 });
     await assert.rejects(h.parseFile('a.rb', 'x'), recorded('parsing a.rb'));
     assert.deepEqual(events.filter((e) => e.startsWith('parse ')), ['parse x'], 'the trap was met, and the retry aborted before it parsed');
     await refusesLaterCalls(h, events, 'parsing a.rb');
@@ -1362,5 +1386,86 @@ describe('a language given to the parser is taken at its word', () => {
     const h = hostOf([]);
     await assert.rejects(h.parseFile('a.json', 'abort'), (error) => error.code === 'ERUNTIMEABORTED');
     await assert.rejects(h.parseFile('b.json', '{}', 'bahs'), (error) => error.code === 'ERUNTIMEABORTED');
+  });
+});
+
+describe('a crash that leaves the runtime damaged, on the real runtime', () => {
+  // A damaged runtime stays damaged for its process, so each case has a process of its own.
+  const inChild = (body) => {
+    const script = `
+      import assert from 'node:assert/strict';
+      import * as TreeSitter from 'web-tree-sitter';
+      import { createParserHost } from '@chrisdudek/runes/ast';
+      const h = createParserHost({ runtime: TreeSitter, runtimeIdentity: 'r', grammarDirs: [${JSON.stringify(GRAMMAR_DIR)}] });
+      const aborted = (error) => error.code === 'ERUNTIMEABORTED';
+      const refused = async () => {
+        await assert.rejects(h.parseFile('later.ts', 'const a = 1;'), aborted);
+        await assert.rejects(h.withParsedFile('later.py', 'x = 1', () => 'unreached'), aborted);
+        await assert.rejects(h.getParser('.ts'), aborted);
+        await assert.rejects(h.loadGrammarsFor(['.go']), aborted);
+        assert.throws(() => h.newParser(), aborted);
+        assert.equal(h.loadedParserFor('.ts'), undefined);
+      };
+      const sound = async () => {
+        await h.withParsedFile('next.ts', 'const a = [1];\\n'.repeat(5000), (tree) => assert.equal(tree.rootNode.hasError, false));
+        const p = h.newParser();
+        p.delete();
+      };
+      const recurse = () => recurse();
+      const unfinished = '<?php\\n$a\\n' + '# a\\n'.repeat(3000);
+      ${body}
+      process.stdout.write('done');
+    `;
+    const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { cwd: ROOT, encoding: 'utf8', timeout: 120_000, killSignal: 'SIGKILL' });
+    assert.equal(run.stdout, 'done', `${run.signal ?? run.status}: ${run.stderr.slice(-2000)}`);
+  };
+
+  it('PHP comment lines after an unfinished expression overflow the runtime: the parse rejects with ERUNTIMEABORTED and every later call is refused', () => {
+    inChild(`
+      await h.loadGrammarsFor(['.ts']);
+      await assert.rejects(h.parseFile('a.php', unfinished), (error) => aborted(error) && error.cause instanceof WebAssembly.RuntimeError && /while parsing a\\.php/.test(error.message));
+      await refused();
+    `);
+  });
+
+  it('a query in the function of withParsedFile that damages the runtime and throws its own QueryError: the call rejects with ERUNTIMEABORTED', () => {
+    inChild(`
+      await assert.rejects(h.withParsedFile('a.ts', 'x', (tree) => new TreeSitter.Query(tree.language, '(array '.repeat(200000) + ')'.repeat(200000))), (error) => aborted(error) && /while working on the tree of a\\.ts/.test(error.message));
+      await refused();
+    `);
+  });
+
+  it('a runtime damaged by a parse the host did not make: the next parse on the host rejects with ERUNTIMEABORTED', () => {
+    inChild(`
+      const php = await h.getParser('.php');
+      await h.getParser('.ts');
+      assert.throws(() => php.parse(unfinished), WebAssembly.RuntimeError);
+      await assert.rejects(h.parseFile('b.ts', 'const a = 1;'), aborted);
+      await refused();
+    `);
+  });
+
+  it('what leaves the runtime sound keeps its own type, and the host goes on: a consumer\'s error, a stack overflow in JavaScript in the function, around newParser and in a progress callback, and a parse called from a full stack', () => {
+    inChild(`
+      const source = 'const a = [1];\\n'.repeat(5000);
+      await assert.rejects(h.withParsedFile('a.ts', source, () => { throw new TypeError('mine'); }), { name: 'TypeError', message: 'mine' });
+      await sound();
+      await assert.rejects(h.withParsedFile('a.ts', source, recurse), RangeError);
+      await sound();
+      await assert.rejects(h.withParsedFile('a.ts', source, (tree) => { const walk = () => { tree.rootNode.child(0).descendantsOfType('number'); walk(); }; walk(); }), RangeError);
+      await sound();
+      await assert.rejects(h.parseFile('a.ts', source, undefined, { progressCallback: recurse }), RangeError);
+      await sound();
+      await h.getParser('.ts');
+      let parsed = false;
+      const descend = () => {
+        try { descend(); } catch (error) {
+          if (!parsed) { try { h.loadedParserFor('.ts').parse(source).delete(); parsed = true; } catch {} }
+          throw error;
+        }
+      };
+      assert.throws(descend, RangeError);
+      await sound();
+    `);
   });
 });
