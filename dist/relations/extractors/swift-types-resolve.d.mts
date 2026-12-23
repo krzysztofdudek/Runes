@@ -91,8 +91,8 @@ export interface SwiftTypes {
     readonly unknown: ReadonlySet<string>;
     /** The type `name` at the top of `module` that `file` may see. */
     top(module: string | undefined, name: string, file: string): SwiftType | undefined;
-    /** The files of `module` that declare a function or a variable `name` at their top that `file` may see. */
-    values(module: string | undefined, name: string, file: string): string[];
+    /** The files of `module` that declare a function or a variable `name` at their top that `file` may see, or only the one of the two that `kind` says. */
+    values(module: string | undefined, name: string, file: string, kind?: 'func' | 'value'): string[];
     /** The same for a macro `name`. */
     macros(module: string | undefined, name: string, file: string): string[];
     /** Whether a damaged file of `module` that `file` may see may declare `name` at its top. */

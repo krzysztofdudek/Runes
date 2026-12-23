@@ -5,7 +5,7 @@
  */
 import { decodeSwiftFacts, swiftWritten, swiftWrittenParts, type SwiftFileFacts, type SwiftWritten } from './swift-facts.mjs';
 import type { SwiftModule, SwiftModules } from './swift-modules-resolve.mjs';
-import { makeSwiftTypes, type SwiftAround, type SwiftAsk, type SwiftBound, type SwiftMemberAnswer, type SwiftStranger, type SwiftType, type SwiftTypes, type SwiftWorld } from './swift-types-resolve.mjs';
+import { makeSwiftTypes, type SwiftAround, type SwiftAsk, type SwiftBound, type SwiftMemberAnswer, type SwiftStranger, type SwiftType, type SwiftTypes, type SwiftValue, type SwiftWorld } from './swift-types-resolve.mjs';
 
 export type SwiftAnswer = { files: string[] } | { ambiguous: string[] } | 'outside' | 'unfollowed';
 
@@ -337,13 +337,13 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
   };
 
   /** What the answers of the levels of one step say together: a type, the end of the search, or nothing. */
-  const merged = (answers: readonly SwiftMemberAnswer[], expression: boolean, valuesGive: (declaredIn: readonly string[]) => Found = () => UNFOLLOWED): Found | undefined => {
+  const merged = (answers: readonly SwiftMemberAnswer[], expression: boolean, valuesGive: (values: readonly SwiftValue[]) => Found = () => UNFOLLOWED): Found | undefined => {
     const found = one(answers.flatMap((a) => (a.type === undefined ? [] : [a.type])));
     if (found !== undefined) return found;
     const several = answers.flatMap((a) => a.ambiguous ?? []);
     if (several.length > 0) return ambiguous(several);
     // A function, a variable or a member of a capitalised name gives no edge, and hides what is further out.
-    if (expression && answers.some((a) => a.values.length > 0)) return answers.some((a) => a.unfollowed) ? UNFOLLOWED : valuesGive(answers.flatMap((a) => a.values.map((v) => v.file)));
+    if (expression && answers.some((a) => a.values.length > 0)) return answers.some((a) => a.unfollowed) ? UNFOLLOWED : valuesGive(answers.flatMap((a) => a.values));
     return answers.some((a) => a.unfollowed) ? UNFOLLOWED : undefined;
   };
 
@@ -441,10 +441,10 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
   function first(types: SwiftTypes, name: string, next: string | undefined, within: string, { file, expression, keyPath }: Asked): Found | undefined {
     const own = moduleOf(file);
     const levels = types.around(file, within);
-    /** A name alone that values of the file itself answer is the file's own, as a type of it is. What follows such a name is a member of a value, which nobody here can tell. */
-    const ownValue = (declaredIn: readonly string[]): Found => {
-      const itself = own === undefined ? declaredIn.includes(file) : declaredIn.every((f) => f === file);
-      return next === undefined && itself ? { files: [file] } : UNFOLLOWED;
+    /** A name that values of the file itself answer is the file's own, as a type of it is, and so is a member of such a value. A function has no member, so the compiler looks past it for a type of the name. */
+    const ownValue = (declared: readonly SwiftValue[]): Found => {
+      const counted = own === undefined ? declared.filter((v) => v.file === file) : declared;
+      return counted.length > 0 && counted.every((v) => v.file === file && (next === undefined || v.kind !== 'func')) ? { files: [file] } : UNFOLLOWED;
     };
     /** A supertype from outside may declare it. */
     let shadowed = false;
@@ -466,7 +466,7 @@ export function makeSwiftLookup(records: ReadonlyMap<string, SwiftFileFacts | un
 
       const top = types.top(own, name, file);
       if (top !== undefined) return own !== undefined || top.files.includes(file) ? { type: top } : UNFOLLOWED;
-      const values = expression ? types.values(own, name, file) : [];
+      const values = expression ? (['value', 'func'] as const).flatMap((kind) => types.values(own, name, file, kind).map((declaredIn) => ({ file: declaredIn, kind }))) : [];
       if (values.length > 0) return ownValue(values);
       if (unread(types, own, name, file)) return UNFOLLOWED;
 

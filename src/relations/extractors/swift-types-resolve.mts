@@ -85,8 +85,8 @@ export interface SwiftTypes {
   readonly unknown: ReadonlySet<string>;
   /** The type `name` at the top of `module` that `file` may see. */
   top(module: string | undefined, name: string, file: string): SwiftType | undefined;
-  /** The files of `module` that declare a function or a variable `name` at their top that `file` may see. */
-  values(module: string | undefined, name: string, file: string): string[];
+  /** The files of `module` that declare a function or a variable `name` at their top that `file` may see, or only the one of the two that `kind` says. */
+  values(module: string | undefined, name: string, file: string, kind?: 'func' | 'value'): string[];
   /** The same for a macro `name`. */
   macros(module: string | undefined, name: string, file: string): string[];
   /** Whether a damaged file of `module` that `file` may see may declare `name` at its top. */
@@ -592,7 +592,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
       const found = topOf(module, name, file, (t) => !isValue(t));
       return found.find((t) => t.files.includes(file)) ?? found[0];
     },
-    values: (module, name, file) => sorted(topOf(module, name, file, (t) => t.kind === 'func' || t.kind === 'value').flatMap((t) => t.declared.filter((d) => visible(file, d.file, d.declaration.access)).map((d) => d.file))),
+    values: (module, name, file, kind) => sorted(topOf(module, name, file, (t) => (kind === undefined ? t.kind === 'func' || t.kind === 'value' : t.kind === kind)).flatMap((t) => t.declared.filter((d) => visible(file, d.file, d.declaration.access)).map((d) => d.file))),
     macros: (module, name, file) => sorted(topOf(module, name, file, (t) => t.kind === 'macro').flatMap((t) => t.declared.filter((d) => visible(file, d.file, d.declaration.access)).map((d) => d.file))),
     unseen: (module, name, file) => (unseenAtTop.get(`${module ?? ''}\0${name}`) ?? []).some((declaredIn) => (steps++, visible(file, declaredIn, 'public'))),
     member,

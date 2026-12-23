@@ -290,7 +290,7 @@ export function makeSwiftLookup(records, modules) {
             return ambiguous(several);
         // A function, a variable or a member of a capitalised name gives no edge, and hides what is further out.
         if (expression && answers.some((a) => a.values.length > 0))
-            return answers.some((a) => a.unfollowed) ? UNFOLLOWED : valuesGive(answers.flatMap((a) => a.values.map((v) => v.file)));
+            return answers.some((a) => a.unfollowed) ? UNFOLLOWED : valuesGive(answers.flatMap((a) => a.values));
         return answers.some((a) => a.unfollowed) ? UNFOLLOWED : undefined;
     };
     /** `name` in the modules `edges` open and in those they pass on. A module that declares it hides what it passes on. `alone` is undefined when no import of the name alone counts. */
@@ -400,10 +400,10 @@ export function makeSwiftLookup(records, modules) {
     function first(types, name, next, within, { file, expression, keyPath }) {
         const own = moduleOf(file);
         const levels = types.around(file, within);
-        /** A name alone that values of the file itself answer is the file's own, as a type of it is. What follows such a name is a member of a value, which nobody here can tell. */
-        const ownValue = (declaredIn) => {
-            const itself = own === undefined ? declaredIn.includes(file) : declaredIn.every((f) => f === file);
-            return next === undefined && itself ? { files: [file] } : UNFOLLOWED;
+        /** A name that values of the file itself answer is the file's own, as a type of it is, and so is a member of such a value. A function has no member, so the compiler looks past it for a type of the name. */
+        const ownValue = (declared) => {
+            const counted = own === undefined ? declared.filter((v) => v.file === file) : declared;
+            return counted.length > 0 && counted.every((v) => v.file === file && (next === undefined || v.kind !== 'func')) ? { files: [file] } : UNFOLLOWED;
         };
         /** A supertype from outside may declare it. */
         let shadowed = false;
@@ -431,7 +431,7 @@ export function makeSwiftLookup(records, modules) {
             const top = types.top(own, name, file);
             if (top !== undefined)
                 return own !== undefined || top.files.includes(file) ? { type: top } : UNFOLLOWED;
-            const values = expression ? types.values(own, name, file) : [];
+            const values = expression ? ['value', 'func'].flatMap((kind) => types.values(own, name, file, kind).map((declaredIn) => ({ file: declaredIn, kind }))) : [];
             if (values.length > 0)
                 return ownValue(values);
             if (unread(types, own, name, file))

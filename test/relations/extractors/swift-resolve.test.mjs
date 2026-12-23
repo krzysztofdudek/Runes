@@ -1187,7 +1187,24 @@ test('a name alone that the file itself declares as a value is the file\'s own, 
   ]);
   for (const [name, within] of [['SIZE', ''], ['Make', ''], ['SIZE', 'Box'], ['LIMIT', 'Box'], ['Inner', 'Box'], ['MAX', 'Kind']]) assert.deepEqual(value(l, name, USE, within), files(USE), `${name} in ${within}`);
   assert.deepEqual(type(l, 'MAX', USE, 'Kind'), files(A), 'in the place of a type a case hides nothing');
-  assert.deepEqual(value(l, 'SIZE.bitWidth'), 'unfollowed', 'a member of a value');
+});
+
+// Each answer about a constant, a function or a module of one name with a type is that of swiftc 6.4.3.
+test('what follows a constant of the file is the file\'s too, however long the name', () => {
+  const l = lookup([
+    [CORE, record([pub('SIZE'), pub('Make')])],
+    [A, record([decl('Order', 'struct', { members: ['LIMIT'] })])],
+    [USE, record([val('SIZE'), val('Core'), decl('Make', 'func'), decl('Box', 'struct', { members: ['LIMIT', { name: 'Run', kind: 'func' }] }), decl('Kind', 'enum', { members: [{ name: 'MAX', kind: 'case' }] })], [], { imports: imports('Core') })],
+  ]);
+  for (const [name, within] of [['SIZE.bitWidth', ''], ['SIZE.a.b', 'Box'], ['LIMIT.bitWidth', 'Box'], ['MAX.hashValue', 'Kind'], ['Core.SIZE', '']]) assert.deepEqual(value(l, name, USE, within), files(USE), `${name} in ${within}`);
+  assert.deepEqual(value(l, 'Make'), files(USE));
+  assert.deepEqual(value(l, 'Make.shared'), 'unfollowed', 'a function has no member, so the compiler takes the type Core has');
+  assert.deepEqual(value(l, 'Run.shared', USE, 'Box'), 'unfollowed');
+  assert.deepEqual(type(l, 'SIZE.In'), files(CORE), 'a constant hides nothing in the place of a type');
+  assert.deepEqual(value(l, 'Order.LIMIT'), files(A));
+  assert.deepEqual(value(l, 'Order.LIMIT.bitWidth'), 'unfollowed', 'the first part is a type');
+  assert.deepEqual(value(l, 'Box.LIMIT.bitWidth'), 'unfollowed');
+  assert.deepEqual(value(l, 'Self.LIMIT.bitWidth', USE, 'Box'), 'unfollowed');
 });
 
 test('a value of another file, alone or beside one of the file, stays unfollowed', () => {
@@ -1199,17 +1216,20 @@ test('a value of another file, alone or beside one of the file, stays unfollowed
   assert.deepEqual(value(l, 'Both'), 'unfollowed');
   assert.deepEqual(value(l, 'FAR', USE, 'extension Box'), 'unfollowed');
   assert.deepEqual(value(l, 'HALF', USE, 'extension Box'), 'unfollowed');
+  assert.deepEqual(value(l, 'THERE.bitWidth'), 'unfollowed');
+  assert.deepEqual(value(l, 'HALF.bitWidth', USE, 'extension Box'), 'unfollowed');
 });
 
 test('in a file of no target its own value is its own, beside another file\'s too', () => {
-  const l = lookup([[NO_A, record([val('SIZE'), val('THERE')])], [NO_USE, record([val('SIZE')])]]);
-  assert.deepEqual(value(l, 'SIZE', NO_USE), files(NO_USE));
+  const l = lookup([[NO_A, record([decl('SIZE', 'func'), val('THERE')])], [NO_USE, record([val('SIZE')])]]);
+  for (const name of ['SIZE', 'SIZE.bitWidth']) assert.deepEqual(value(l, name, NO_USE), files(NO_USE));
   assert.deepEqual(value(l, 'THERE', NO_USE), 'unfollowed');
 });
 
 test('a value of the file does not answer past a supertype that cannot be told or may hide the name', () => {
   const l = lookup([[USE, record([val('Element'), val('SIZE'), decl('Row', 'struct', { supers: ['Sequence'] }), decl('Lost', 'class', { supers: ['Core.Gone'] })])]]);
   assert.deepEqual(value(l, 'Element', USE, 'Row'), 'unfollowed');
+  assert.deepEqual(value(l, 'Element.x', USE, 'Row'), 'unfollowed');
   assert.deepEqual(value(l, 'SIZE', USE, 'Row'), files(USE));
 });
 

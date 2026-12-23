@@ -509,7 +509,7 @@ function putTogether(records, world, passes) {
             const found = topOf(module, name, file, (t) => !isValue(t));
             return found.find((t) => t.files.includes(file)) ?? found[0];
         },
-        values: (module, name, file) => sorted(topOf(module, name, file, (t) => t.kind === 'func' || t.kind === 'value').flatMap((t) => t.declared.filter((d) => visible(file, d.file, d.declaration.access)).map((d) => d.file))),
+        values: (module, name, file, kind) => sorted(topOf(module, name, file, (t) => (kind === undefined ? t.kind === 'func' || t.kind === 'value' : t.kind === kind)).flatMap((t) => t.declared.filter((d) => visible(file, d.file, d.declaration.access)).map((d) => d.file))),
         macros: (module, name, file) => sorted(topOf(module, name, file, (t) => t.kind === 'macro').flatMap((t) => t.declared.filter((d) => visible(file, d.file, d.declaration.access)).map((d) => d.file))),
         unseen: (module, name, file) => (unseenAtTop.get(`${module ?? ''}\0${name}`) ?? []).some((declaredIn) => (steps++, visible(file, declaredIn, 'public'))),
         member,
