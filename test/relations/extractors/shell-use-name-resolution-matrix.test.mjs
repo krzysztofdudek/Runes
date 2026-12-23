@@ -46,4 +46,5 @@ describe('Shell name resolution: what is a use, and the tools', () => {
   it('bash-source-second-argument-is-no-file-edge', () => runCase('bash-source-second-argument-is-no-file-edge'));
   it('bash-source-word-as-argument-silence', () => runCase('bash-source-word-as-argument-silence'));
   it('zsh-autoload-silence', () => runCase('zsh-autoload-silence'));
+  it('zsh-comment-after-arithmetic-silence', () => runCase('zsh-comment-after-arithmetic-silence'));
 });

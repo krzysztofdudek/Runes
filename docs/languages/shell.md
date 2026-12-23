@@ -227,7 +227,7 @@ A wrong edge or a missing one can come from these. None is reported by itself, s
 | `IFS` with a character of the path in it cuts an expansion without quotes there. | Put the expansion in quotes. |
 | A number the shell writes into a name is not seen: `exec {D}>f`, `wait -p D`, and an assignment inside a subscript, inside `${x:…}` or before `-gt` in `[[ … ]]`. | Do not use one name for a number and a path. |
 | `${(P)v::=…}` of zsh is not followed, and a loop of zsh without `do` can hide its first command in the arguments of another one. | Write the loop with `do`, and check an edge whose path goes through `v`. |
-| In a file with a parse error a use can come from a word that is no command. In five zsh projects no such word led to a file. | Ask `rootNode.hasError`, and look at the line of an edge you doubt. |
+| In a file with a parse error a use can come from a word that is no command. A line that starts with `#` gives none in front of its first quote, backquote, `$(`, `<(`, `>(`, `=(`, `}` or `))`, unless the line above ends with `\`. Behind one of these, the line can be read as code, and what a comment seems to say after `cd` or `=` still moves the folder or sets the variable. | Ask `rootNode.hasError`, and look at the line of an edge you doubt. |
 | A base glued to an expansion, `$((0x${a}))` or `$((8#$(b)))`, gives a parse error, and the command in the second is lost. | Put the output in a variable first, `n=$(b)`, and write `$((8#$n))`. |
 
 ## Left out

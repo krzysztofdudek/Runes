@@ -28,7 +28,7 @@ const PER_LANGUAGE = {
   scss: 146,
   swift: 125,
   typescript: 195,
-  zsh: 3,
+  zsh: 4,
 };
 
 test('the catalogue holds these cases of each language', () => {

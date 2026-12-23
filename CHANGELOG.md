@@ -2,6 +2,12 @@
 
 All notable changes to Runes are recorded here, one line per change. Runes follows [Semantic Versioning](https://semver.org/); one version covers every subpath.
 
+## Unreleased
+
+### Fixed
+
+- **A comment in a shell script is no longer counted as a use** where Runes cannot read the whole file, as after `(( … )); then` in zsh, so tools no longer report an unresolved use there.
+
 ## [1.3.0] - 2026-12-23
 
 For someone upgrading from 1.2.0. Runes now reads CSS, SCSS, HTML, Swift and shell scripts. The edges of Go, Java, Kotlin, C#, C, C++, PHP and Ruby stay as they were; those of TypeScript, JavaScript, Python and Rust change as listed here.
