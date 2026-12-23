@@ -1,5 +1,5 @@
 import path from 'node:path';
-import { explainTsMiss, resolveTsPath, makeTsResolveDeps } from './extractors/typescript-resolve.mjs';
+import { explainTsMiss, resolveTsPath, resolveViteName, makeTsResolveDeps } from './extractors/typescript-resolve.mjs';
 import { makePythonResolver } from './extractors/python-resolve.mjs';
 import { explainGoImport, resolveGoImport } from './extractors/go-resolve.mjs';
 import { resolveJavaFqn, resolveJavaPackageFiles } from './extractors/java-resolve.mjs';
@@ -182,12 +182,10 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             const found = tsDeps.nearestPackage(fromFile);
             return found === undefined ? undefined : joinRel(found.dir, 'package.json');
         },
-        asTypeScript: (specifier, fromFile) => {
-            const file = resolveTsPath(specifier, fromFile, (candidate) => pageFiles.isFile(candidate), tsDeps);
-            if (file !== undefined)
-                return { file };
-            const miss = explainTsMiss(specifier, fromFile, tsDeps);
-            return miss === undefined ? undefined : { miss };
+        viteName: (name, page, find, standard) => resolveViteName(name, page, find, standard, tsDeps),
+        sourceOf: (packageDir, file) => {
+            const source = tsDeps.sourceOfOutput?.(packageDir, file, (candidate) => pageFiles.isFile(candidate));
+            return typeof source === 'string' ? source : undefined;
         },
     };
     const pageAnswer = (specifier, fromFile, callForm) => callForm === 'computed' ? { miss: 'unfollowed' } : resolvePageAddress({ specifier, fromFile, callForm }, pageDeps);

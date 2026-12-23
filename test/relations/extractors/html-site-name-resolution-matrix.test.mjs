@@ -26,7 +26,9 @@ describe('HTML: the start of the site and <base href>', () => {
   it('html-root-absolute-vite-root-option-edge', () => runCase('html-root-absolute-vite-root-option-edge'));
   it('html-root-absolute-vite-without-configuration-edge', () => runCase('html-root-absolute-vite-without-configuration-edge'));
   it('html-second-base-ignored-edge', () => runCase('html-second-base-ignored-edge'));
+  it('html-vite-alias-from-site-root-edge', () => runCase('html-vite-alias-from-site-root-edge'));
   it('html-vite-module-src-without-extension-edge', () => runCase('html-vite-module-src-without-extension-edge'));
+  it('html-vite-public-page-stops-at-site-start-edge', () => runCase('html-vite-public-page-stops-at-site-start-edge'));
 });
 
 const ASSETS = ['x.png', 'public/x.png', 'static/x.png', 'web/x.png', 'web/public/x.png', 'web/static/x.png', 'sub/x.png'];
@@ -163,13 +165,60 @@ describe('HTML: what root and publicDir say', () => {
     const settings = [
       [{ 'gen/src/main.ts': '', 'tsconfig.json': '{ "compilerOptions": { "rootDirs": [".", "gen"] } }' }, '/src/main'],
       [{ 'src/main.ios.ts': '', 'tsconfig.json': '{ "compilerOptions": { "moduleSuffixes": [".ios", ""] } }' }, '/src/main'],
-      [{ 'src/t.ts': '', 'src/a.js': '', 'src/package.json': '{ "types": "t.ts", "main": "a.js" }' }, '/src'],
+      [{ 'src/t.ts': '', 'src/package.json': '{ "types": "t.ts" }' }, '/src'],
     ];
     for (const [files, address] of settings) expect([files, repository({ 'vite.config.js': 'export default {};', ...files }).answer(address, 'page-module')]).toEqual([files, 'unfollowed']);
-    for (const others of [['src/main.ts', 'src/main.js'], ['src/main.tsx', 'src/main.jsx'], ['src/main/index.ts', 'src/main.json'], ['src/main.d.ts']]) {
+    for (const others of [['src/main.ts', 'src/main.js'], ['src/main.tsx', 'src/main.jsx'], ['src/main/index.ts', 'src/main/index.js'], ['src/main.d.ts']]) {
       const { answer } = repository({ 'vite.config.js': 'export default {};', ...Object.fromEntries(others.map((file) => [file, ''])) });
       expect([others, answer('/src/main', 'page-module')]).toEqual([others, 'unfollowed']);
     }
+  });
+});
+
+describe('HTML: the aliases of Vite and the public folder', () => {
+  const at = (alias, files, address, callForm = 'page-module', page = 'app/index.html') =>
+    repository({ 'vite.config.js': `export default { resolve: { alias: ${alias} } };`, ...Object.fromEntries(files.map((file) => [file, ''])) }, page).answer(address, callForm);
+
+  it('takes the file of an alias whose key starts with `/`, for an image only where the two agree', () => {
+    const both = ['src/a.js', 'lib/a.js', 'src/x.png', 'lib/x.png'];
+    expect(at('{ "/src": "/lib" }', both, '/src/a.js')).toBe('lib/a.js');
+    expect(at('[{ find: "/src", replacement: "/lib" }]', both, '/src/a')).toBe('lib/a.js');
+    expect(at('{ "/src": "/lib" }', both, '/src/x.png', 'page')).toEqual({ split: ['lib/x.png', 'src/x.png'] });
+    expect(at('{ "/src": "/lib" }', ['lib/x.png'], '/src/x.png', 'page')).toBe('lib/x.png');
+    expect(at('{ "/src": "/lib" }', ['src/x.png'], '/src/x.png', 'page')).toBe('unfollowed');
+    expect(at('{ "/src": "/lib" }', ['srcx/a.js'], '/srcx/a.js')).toBe('srcx/a.js');
+    expect(at('{ "/src": "/lib" }', ['public/src/a.js', 'lib/a.js'], '/src/a.js')).toBe('public/src/a.js');
+  });
+
+  it('follows nothing from the start where such an alias cannot be read', () => {
+    for (const alias of ['{ "/src": lib }', '{ "/src/": "/lib/" }', '[{ find: /^\\/src/, replacement: "/lib" }]']) expect([alias, at(alias, ['src/a.js'], '/src/a.js')]).toEqual([alias, 'unfollowed']);
+    expect(at('[{ find: /^~/, replacement: "" }]', ['src/a.js'], '/src/a.js')).toBe('src/a.js');
+  });
+
+  it('follows an address without `./` only where the alias and the folder of the page agree', () => {
+    expect(at('{ part: "/b" }', ['app/part/a.js', 'b/a.js'], 'part/a.js')).toBe('unfollowed');
+    expect(at('{ part: "/b" }', ['app/part/a.js', 'b/a.js'], './part/a.js')).toBe('app/part/a.js');
+    expect(at('{ src: "/src" }', ['src/a.js'], 'src/a.js', 'page-module', 'index.html')).toBe('src/a.js');
+  });
+
+  it('names both files for a `..` above the root of Vite, where its server stops and its build does not', () => {
+    const above = (files) => repository({ 'vite.config.js': 'export default { root: "web" };', ...files }, 'web/index.html').answer('../y.png');
+    expect(above({ 'y.png': '' })).toBe('y.png');
+    expect(above({ 'y.png': '', 'web/y.png': '' })).toEqual({ split: ['web/y.png', 'y.png'] });
+    expect(above({ 'y.png': '', 'web/public/y.png': '' })).toEqual({ split: ['web/public/y.png', 'y.png'] });
+  });
+
+  it('reads a page of the public folder as a browser does', () => {
+    const copied = (address, callForm, language, more = {}) => repository({ 'vite.config.js': 'export default {};', 'public/t.js': '', 't.js': '', ...more }, 'public/p/q.html').answer(address, callForm, 'public/p/q.html', language);
+    expect(copied('../../x.png')).toBe('public/x.png');
+    expect(copied('../../../x.png')).toBe('public/x.png');
+    expect(copied('../../x.png', 'url', 'css')).toBe('public/x.png');
+    expect(copied('../../t.js', undefined, 'javascript')).toBe('public/t.js');
+    expect(copied('../../t.js', 'new-url', 'javascript')).toBe('public/t.js');
+    expect(copied('/t.js', undefined, 'javascript')).toBe('public/t.js');
+    expect(copied('../../t', undefined, 'javascript')).toBe('unfollowed');
+    expect(copied('m', undefined, 'javascript', { 'public/p/q.html': '<script type="importmap">{"imports":{"m":"/t.js"}}</script>' })).toBe('public/t.js');
+    expect(copied('../../x.png', 'page', 'html', { 'vite.config.js': 'export default { base: "/a/" };' })).toBe('unfollowed');
   });
 });
 

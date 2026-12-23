@@ -22,6 +22,8 @@ describe('HTML: modules and import maps', () => {
   it('html-speculation-rules-silence', () => runCase('html-speculation-rules-silence'));
   it('html-vite-importmap-silence', () => runCase('html-vite-importmap-silence'));
   it('html-vite-inline-module-js-beside-ts-edge', () => runCase('html-vite-inline-module-js-beside-ts-edge'));
+  it('html-vite-inline-module-package-types-edge', () => runCase('html-vite-inline-module-package-types-edge'));
+  it('html-vite-inline-module-public-code-silence', () => runCase('html-vite-inline-module-public-code-silence'));
   it('html-vite-inline-module-without-extension-edge', () => runCase('html-vite-inline-module-without-extension-edge'));
   it('html-vite-inline-module-workspace-package-edge', () => runCase('html-vite-inline-module-workspace-package-edge'));
 });
