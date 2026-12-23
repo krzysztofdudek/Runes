@@ -6373,6 +6373,7 @@ Sources/NIOPosix/PipeChannel.swift:88	Sources/NIOPosix/MultiThreadedEventLoopGro
 Sources/NIOPosix/PipeChannel.swift:88	Sources/NIOPosix/SelectorGeneric.swift
 Sources/NIOPosix/PipeChannel.swift:97	Sources/NIOPosix/MultiThreadedEventLoopGroup.swift
 Sources/NIOPosix/PipeChannel.swift:97	Sources/NIOPosix/SelectorGeneric.swift
+Sources/NIOPosix/PipePair.swift:105	Sources/NIOPosix/SocketProtocols.swift
 Sources/NIOPosix/PipePair.swift:115	Sources/NIOCore/SocketAddresses.swift
 Sources/NIOPosix/PipePair.swift:116	Sources/NIOCore/Channel.swift
 Sources/NIOPosix/PipePair.swift:116	Sources/NIOPosix/Errors+Any.swift

@@ -470,3 +470,24 @@ test('20000 constants of one function are read in proportion to their number, th
 test('`Self.self` is `Self` alone', async () => {
   assert.deepEqual(await uses('extension P { func f() { _ = "\\(Self.self)"; _ = Self.self.one; _ = Self.one } }\n'), ['1 extended P', '1 value Self.one in extension P']);
 });
+
+test('after `Type` a key path names a member of the type itself, and `\\Self.self` is `Self` alone', async () => {
+  assert.deepEqual(await uses('let a = \\Order.Type.shared\nlet b = \\Kit.Order.Type.shared.x\nlet c = \\Order.`Type`.x\nextension P { func f() { _ = \\Self.Type.one; _ = \\Self.self; _ = \\Order.Type.self } }\n'), [
+    '1 value Order', '1 value Order.shared', '2 value Kit', '2 value Kit.Order', '2 value Kit.Order.shared', '3 key-path Order', '3 key-path Order.Type', '3 key-path Order.Type.x',
+    '4 extended P', '4 value Self.one in extension P', '4 value Order in extension P', '4 value Order.self in extension P',
+  ]);
+});
+
+test('`#keyPath` and the `getter:` and `setter:` of `#selector` name a property of a value, and nothing else in brackets does', async () => {
+  assert.deepEqual(await uses('let a = #keyPath(Order.total.deep)\nlet b = #selector(getter: Order.total)\nlet c = #selector(setter: Order.total)\nlet d = #selector(Order.f)\nlet e = #other(getter: Order.x)\nlet f = #keyPath(Order.total) + Order.name\n'), [
+    '1 macro keyPath', '1 key-path Order', '1 key-path Order.total', '2 macro selector', '2 key-path Order', '2 key-path Order.total', '3 macro selector', '3 key-path Order', '3 key-path Order.total',
+    '4 macro selector', '4 value Order', '4 value Order.f', '5 macro other', '5 value Order', '5 value Order.x', '6 macro keyPath', '6 key-path Order', '6 key-path Order.total', '6 value Order', '6 value Order.name',
+  ]);
+});
+
+test('the first name of a longer path of the environment is the use, and the focused values have their own', async () => {
+  assert.deepEqual(await uses('struct V { @Environment(\\.act.x) var a; @FocusedValue(\\.card) var b; @FocusedBinding(\\.card.name) var c }\nlet d = v.environment(\\.act?.y, 1)\nlet e = v.focusedValue(\\.card, 1)\nlet f = v.focusedSceneValue(\\.card[0].x, 1)\nlet g = v.other(\\.card, 1)\n'), [
+    '1 attribute Environment in V', '1 environment act in V', '1 attribute FocusedValue in V', '1 environment FocusedValues.card in V', '1 attribute FocusedBinding in V',
+    '2 environment act', '3 environment FocusedValues.card', '4 environment FocusedValues.card',
+  ]);
+});

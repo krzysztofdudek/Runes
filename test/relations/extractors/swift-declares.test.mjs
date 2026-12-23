@@ -479,8 +479,9 @@ test('damaged types one inside another cost no more than their text a few times 
 });
 
 test('a member of the type itself is written apart from a member of a value', async () => {
-  const f = await facts('class S { static var a = 0; var a2 = 0; class func b() {}; func c() {}; static let d = 1 }\nenum E { case x; static func y() {} }\n');
-  assert.deepEqual(f.declarations.map((d) => d.members.filter((m) => m.static).map((m) => m.name)), [['a', 'b', 'd'], ['y']]);
+  const f = await facts('class S { static var a = 0; var a2 = 0; class func b() {}; func c() {}; static let d = 1 }\nenum E { case x; static func y() {} }\nstruct B {\n#if X\n  var z: Int { 0 }\n#else\n  static var z: Int { 0 }\n#endif\n}\n');
+  assert.deepEqual(f.declarations.map((d) => d.members.filter((m) => m.static).map((m) => m.name)), [['a', 'b', 'd'], ['y'], ['z']]);
+  assert.deepEqual(f.declarations[2].members.map((m) => m.static), [undefined, true]);
 });
 
 const nest = (n, inner = '') => `${Array.from({ length: n }, (_, i) => `struct T${i} {\n`).join('')}${inner}${'}\n'.repeat(n)}`;
