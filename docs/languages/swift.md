@@ -85,7 +85,7 @@ A file that only Xcode, XcodeGen, Tuist, Bazel or CocoaPods puts in a module bel
 
 - Its imports are followed, as above. An `@_exported import` in one such file counts for all of them, because they are often one application.
 - Its names are read in the modules it imports. A name that another file in no target declares may be its own module's, so it is `unfollowed`.
-- The first time a use comes from a file below a folder with a `*.xcodeproj`, a `project.yml` or a `Project.swift`, `onDiagnostic` gets `module-unknown` with that project as the file.
+- The first time a use comes from such a file below a folder with a `*.xcodeproj`, a `project.yml` or a `Project.swift` that imports `ProjectDescription`, `onDiagnostic` gets `module-unknown` with that project as the file. Of several projects in one folder it names one: `project.yml`, because the others are made from it, else the first by name. A manifest reports nothing.
 
 ## What declares a name
 

@@ -242,12 +242,32 @@ describe('Swift', () => {
     const files = {
       'One/One.xcodeproj/project.pbxproj': '', 'One/a/A.swift': '', 'One/B.swift': '',
       'Two/project.yml': '', 'Two/C.swift': '',
-      'Three/Project.swift': '', 'Three/D.swift': '',
+      'Three/Project.swift': 'import ProjectDescription\n', 'Three/D.swift': '',
       'Loose/E.swift': '',
       'App/Package.swift': 'let p = Package(name: "p", targets: [.target(name: "App")])', 'App/project.yml': '', 'App/Sources/App/F.swift': '',
     };
     const { resolve, diagnostics } = resolverOver(files);
     for (const from of ['One/a/A.swift', 'One/B.swift', 'Two/C.swift', 'Three/D.swift', 'Loose/E.swift', 'App/Sources/App/F.swift']) swift(resolve, from);
     expect(diagnostics.map((d) => [d.code, d.file])).toEqual([['module-unknown', 'One/One.xcodeproj'], ['module-unknown', 'Two/project.yml'], ['module-unknown', 'Three/Project.swift']]);
+  });
+
+  it('names one project of a folder with several: project.yml, else the first by name', () => {
+    const { resolve, diagnostics } = resolverOver({
+      'One/B.xcodeproj/project.pbxproj': '', 'One/A.xcodeproj/project.pbxproj': '', 'One/project.yml': '', 'One/A.swift': '',
+      'Two/Q.xcodeproj/project.pbxproj': '', 'Two/P.xcodeproj/project.pbxproj': '', 'Two/A.swift': '',
+    });
+    for (const from of ['One/A.swift', 'Two/A.swift', 'One/A.swift']) swift(resolve, from);
+    expect(diagnostics.map((d) => [d.code, d.file])).toEqual([['module-unknown', 'One/project.yml'], ['module-unknown', 'Two/P.xcodeproj']]);
+  });
+
+  it('reports no project for the manifest of a package beside it, nor a source file called Project.swift', () => {
+    const { resolve, diagnostics } = resolverOver({
+      'Package.swift': 'let p = Package(name: "p", targets: [.target(name: "App")])', 'Package@swift-5.9.swift': '', 'App.xcodeproj/project.pbxproj': '', 'Sources/App/F.swift': '',
+      'Demo/Demo.xcodeproj/project.pbxproj': '', 'Demo/Models/Project.swift': 'struct Project {}', 'Demo/Models/Order.swift': '',
+    });
+    for (const from of ['Package.swift', 'Package@swift-5.9.swift', 'Sources/App/F.swift']) swift(resolve, from);
+    expect(diagnostics).toEqual([]);
+    swift(resolve, 'Demo/Models/Order.swift');
+    expect(diagnostics.map((d) => d.file)).toEqual(['Demo/Demo.xcodeproj']);
   });
 });

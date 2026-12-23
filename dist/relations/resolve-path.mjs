@@ -15,7 +15,7 @@ import { resolveCssToolModule } from './extractors/css-tool-module.mjs';
 import { resolveScssLoad } from './extractors/scss-resolve.mjs';
 import { makeStyleProject } from './extractors/style-project.mjs';
 import { resolvePageAddress, resolvePageStyleAddress } from './extractors/html-resolve.mjs';
-import { makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
+import { isSwiftManifest, makeSwiftModules } from './extractors/swift-modules-resolve.mjs';
 import { makeSwiftRecordLookup } from './extractors/swift-resolve.mjs';
 import { diskFileView, joinRel, withoutExcluded } from './file-view.mjs';
 import { makeDiagnosticSink, MODULE_UNKNOWN, reportUnreadable, strictJsonFailure } from './diagnostics.mjs';
@@ -199,23 +199,23 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
     const projectIn = (dir) => {
         let found = projects.get(dir);
         if (found === undefined) {
-            // Which of two projects of one folder to name is not settled, so neither is.
-            const here = (plain.list(dir) ?? []).filter((e) => (e.kind === 'dir' ? e.name.endsWith('.xcodeproj') : e.name === 'project.yml' || e.name === 'Project.swift'));
-            found = here.length === 0 ? null : here.length === 1 ? joinRel(dir, here[0].name) : '';
-            projects.set(dir, found);
+            const here = (plain.list(dir) ?? []).filter(({ name, kind }) => (kind === 'dir' ? name.endsWith('.xcodeproj') : name === 'project.yml' || (name === 'Project.swift' && plain.read(joinRel(dir, name))?.includes('ProjectDescription') === true))).map(({ name }) => name).sort();
+            // The other projects of a folder are made from its project.yml.
+            const name = here.includes('project.yml') ? 'project.yml' : here[0];
+            projects.set(dir, (found = name === undefined ? null : joinRel(dir, name)));
         }
         return found;
     };
     const reportUnknownModule = (fromFile) => {
-        if (report === undefined || swiftModules.moduleOf(fromFile) !== undefined)
+        // No target holds the manifest of a package, whose own files are in modules all the same.
+        if (report === undefined || isSwiftManifest(fromFile) || swiftModules.moduleOf(fromFile) !== undefined)
             return;
         for (let dir = fromFile; dir !== '';) {
             dir = dir.slice(0, Math.max(dir.lastIndexOf('/'), 0));
             const project = projectIn(dir);
             if (project === null)
                 continue;
-            if (project !== '')
-                report(MODULE_UNKNOWN, project, `${project}: its Swift files are in modules no Package.swift names, so a name they declare for one another is not followed`);
+            report(MODULE_UNKNOWN, project, `${project}: its Swift files are in modules no Package.swift names, so a name they declare for one another is not followed`);
             return;
         }
     };
@@ -230,7 +230,8 @@ export function makeResolvePathToFile(projectRoot, ownerOf, isExcluded, options)
             kept = { declarations, lookup: makeSwiftRecordLookup(symbolTable.valuesOf('swift', 'file'), swiftModules) };
             swiftLookups.set(symbolTable, kept);
         }
-        const answer = kept.lookup.resolve(specifier, callForm ?? '', fromFile, within ?? '');
+        // The lookup keeps the names it was asked for, and a name cut from the text of a file keeps the whole text in memory, so it is handed a copy.
+        const answer = kept.lookup.resolve(JSON.parse(JSON.stringify(specifier)), callForm ?? '', fromFile, within ?? '');
         if (typeof answer === 'string')
             return { miss: answer };
         const files = ('files' in answer ? answer.files : answer.ambiguous).filter((file) => !(isExcluded?.(file) ?? false)).sort();

@@ -3,6 +3,8 @@ import { describe, it, expect, beforeEach, afterEach } from '../helpers/expect.m
 import path from 'node:path';
 import fs, { mkdtempSync, mkdirSync, writeFileSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import { tmpdir } from 'node:os';
 
 import { makeResolvePathToFile, makeResolver, listedFileView, SymbolTable } from '@chrisdudek/runes/relations';
@@ -1259,6 +1261,24 @@ describe('a Swift name', () => {
     expect(ask(make(), broken, 'Order')).toEqual([undefined, 'unfollowed']);
     const twice = tableOf([[A, type('Order')], [A, type('Refund')], [USE, using]]);
     expect(ask(make(), twice, 'Order')).toEqual([undefined, 'unfollowed']);
+  });
+  it('is found without keeping the text of the asking file in memory', () => {
+    setFlagsFromString('--expose_gc');
+    const collect = runInNewContext('gc');
+    const resolve = make();
+    const table = tableOf(both);
+    ask(resolve, table, 'Order');
+    collect();
+    const before = process.memoryUsage().heapUsed;
+    for (let i = 0; i < 100; i++) {
+      // Each name is cut from a text of 200 KB of its own, as an extractor cuts it.
+      const text = Array.from(`ALongEnoughName${i}.Inner ${'x '.repeat(100_000)}`).join('');
+      expect(ask(resolve, table, /^\S+/.exec(text)[0])).toEqual([undefined, 'outside']);
+    }
+    collect();
+    const grown = process.memoryUsage().heapUsed - before;
+    expect(grown < 10_000_000).toBe(true);
+    expect(ask(resolve, table, 'Order')).toEqual([A, undefined]);
   });
   it('is the same whatever order the files came in and whatever was asked before', () => {
     const names = ['Core', 'Order', 'Refund', 'String'];
