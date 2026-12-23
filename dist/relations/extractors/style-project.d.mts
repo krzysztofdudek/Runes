@@ -1,7 +1,7 @@
-import type { FileSource } from '../file-view.mjs';
+import { type FileSource } from '../file-view.mjs';
 import type { DiagnosticSink } from '../diagnostics.mjs';
-import type { AliasAnswer } from './bundler-alias.mjs';
-import type { TsResolveDeps } from './typescript-resolve.mjs';
+import { type AliasAnswer } from './bundler-alias.mjs';
+import { type TsResolveDeps } from './typescript-resolve.mjs';
 /** The settings that govern one stylesheet. */
 export interface StyleSettings {
     /** The nearest folder at or above the sheet that holds a Vite or webpack configuration, and whose they are. `/` and `~/` start there. undefined: there is none, and only then the `paths` of a tsconfig apply. */
@@ -27,4 +27,4 @@ export interface StyleProject {
         callForm: string;
     }): boolean;
 }
-export declare function makeStyleProject(_files: FileSource, _packages: TsResolveDeps, _report?: DiagnosticSink): StyleProject;
+export declare function makeStyleProject(files: FileSource, packages: TsResolveDeps, _report?: DiagnosticSink): StyleProject;

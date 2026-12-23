@@ -5,6 +5,8 @@ import { listedFileView } from '@chrisdudek/runes/relations';
 import { cssExtractor } from '../../../dist/relations/extractors/css.mjs';
 import { cssDropped } from '../../../dist/relations/extractors/css-dropped.mjs';
 import { resolveCssPath } from '../../../dist/relations/extractors/css-resolve.mjs';
+import { makeStyleProject } from '../../../dist/relations/extractors/style-project.mjs';
+import { makeTsResolveDeps } from '../../../dist/relations/extractors/typescript-resolve.mjs';
 
 const read = (code, fn, path = 'a/x.css', language = 'css') => withParsedFile(path, code, (tree) => fn(parsedFile(path, code, tree, language)));
 const uses = (code) => read(code, (file) => cssExtractor.uses(file).map((dep) => dep.candidates[0].specifier));
@@ -66,8 +68,9 @@ describe('what a browser throws away, asked about any node', () => {
 
 describe('the file beside the sheet', () => {
   const files = listedFileView(['a/b.css', 'a/c', 'a/c.css', 'a/d.e.css', 'a/f g.css', 'a/_h.css', 'a/index.css', 'a/x.css', 'a/i/j.css'], () => '');
-  const project = { settingsFor: () => ({ postcssPaths: false }), readFromOwnFolder: () => true };
-  const answer = (specifier, deps = {}) => resolveCssPath({ specifier, fromFile: 'a/x.css', language: 'css', callForm: 'style-import' }, { files, project, ...deps });
+  const packages = makeTsResolveDeps(files);
+  const project = makeStyleProject(files, packages);
+  const answer = (specifier, deps = {}) => resolveCssPath({ specifier, fromFile: 'a/x.css', language: 'css', callForm: 'style-import' }, { files, packages, project, ...deps });
   const unfollowed = { miss: 'unfollowed' };
   const outside = { miss: 'outside' };
   const CASES = [
@@ -86,7 +89,7 @@ describe('the file beside the sheet', () => {
     ['an address from the root', '/a/b.css', unfollowed],
     ['a home address', '~/b.css', unfollowed],
     ['an import of the package', '#b.css', unfollowed],
-    ['npm:', 'npm:p/b.css', unfollowed],
+    ['npm:', 'npm:p/b.css', outside],
     ['a pipeline', 'data-url:./b.css', unfollowed],
     ['a scheme', 'mailto:b.css', outside],
     ['out of the repository', '../../b.css', outside],
@@ -99,7 +102,7 @@ describe('the file beside the sheet', () => {
   for (const [name, specifier, expected] of CASES) it(name, () => expect(answer(specifier)).toEqual(expected));
 
   it('does not follow a bare name under postcss-import with paths', () => {
-    expect(answer('p', { project: { ...project, settingsFor: () => ({ postcssPaths: true }) } })).toEqual(unfollowed);
+    expect(answer('p', { project: { ...project, settingsFor: () => ({ alias: () => undefined, postcssPaths: true }) } })).toEqual(unfollowed);
   });
   it('is not read where another sheet may read the address', () => {
     expect(answer('./b.css', { project: { ...project, readFromOwnFolder: () => false } })).toEqual(unfollowed);

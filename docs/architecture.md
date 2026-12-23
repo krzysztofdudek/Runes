@@ -50,7 +50,7 @@ CSS and SCSS share their syntax nodes, their addresses and their tools, so they 
 | `css-urls.mts` | addresses in values |
 | `css-from.mts` | what CSS Modules and Tailwind write: `composes`, `@value`, `:import`, `var(… from …)`, `@reference`, `@config`, `@plugin` |
 | `scss-loads.mts` | what Sass itself loads: `@use`, `@forward`, `@import`, `meta.load-css()`, `meta.load()` |
-| `css-resolve.mts` | the file a stylesheet address names |
+| `css-resolve.mts` | the file a stylesheet address names. `resolveCssAddress` holds the steps and takes the lookup at one place as an argument, so an asset address goes through the same steps |
 | `css-url-resolve.mts` | the file an asset address names |
 | `css-tool-module.mts` | the script `@config` and `@plugin` name |
 | `scss-resolve.mts` | the file a Sass load names, by Sass's own order |

@@ -1,7 +1,8 @@
-import type { FileSource } from '../file-view.mjs';
+import path from 'node:path';
+import { joinRel, type FileSource } from '../file-view.mjs';
 import type { DiagnosticSink } from '../diagnostics.mjs';
-import type { AliasAnswer } from './bundler-alias.mjs';
-import type { TsResolveDeps } from './typescript-resolve.mjs';
+import { BUNDLER_CONFIG_FILES, makeAliasTable, readBundlerAliases, viteMovesRoot, type AliasAnswer, type AliasEntry, type AliasTable } from './bundler-alias.mjs';
+import { joinUnder, matchPattern, type TsResolveDeps } from './typescript-resolve.mjs';
 
 /** The settings that govern one stylesheet. */
 export interface StyleSettings {
@@ -27,10 +28,96 @@ export interface StyleProject {
 }
 
 const PARTIAL = /(?:^|\/)_[^/]*\.scss$/;
+const TOOL_FILES = BUNDLER_CONFIG_FILES.filter(([, kind]) => kind !== 'babel');
+const POSTCSS_FILES = ['postcss.config.js', 'postcss.config.cjs', 'postcss.config.mjs', 'postcss.config.ts', 'postcss.config.cts', 'postcss.config.mts', '.postcssrc', '.postcssrc.json', '.postcssrc.yml', '.postcssrc.yaml', '.postcssrc.js', '.postcssrc.cjs', '.postcssrc.mjs', '.postcssrc.ts'];
+// Loose on purpose: a configuration read as giving a path where it gives none only turns `outside` into `unfollowed`.
+const GIVES_PATH = /\b(?:path|resolve)["']?\s*:|[{,]\s*(?:path|resolve)\s*[,}]/;
 
-export function makeStyleProject(_files: FileSource, _packages: TsResolveDeps, _report?: DiagnosticSink): StyleProject {
+interface Tools {
+  bundler: NonNullable<StyleSettings['bundler']>;
+  table: AliasTable;
+}
+
+/** The value `of` gives for the nearest folder at or above a file that has one, each folder asked once. */
+function nearest<T>(of: (dir: string) => T | undefined): (fromFile: string) => T | undefined {
+  const known = new Map<string, T | undefined>();
+  return (fromFile) => {
+    const passed: string[] = [];
+    let dir = path.posix.dirname(fromFile);
+    let found: T | undefined;
+    for (;;) {
+      if (dir === '.') dir = '';
+      if (known.has(dir)) {
+        found = known.get(dir);
+        break;
+      }
+      passed.push(dir);
+      found = of(dir);
+      if (found !== undefined || dir === '') break;
+      dir = path.posix.dirname(dir);
+    }
+    for (const at of passed) known.set(at, found);
+    return found;
+  };
+}
+
+export function makeStyleProject(files: FileSource, packages: TsResolveDeps, _report?: DiagnosticSink): StyleProject {
+  const toolsFor = nearest<Tools>((dir) => {
+    const lists: Array<AliasEntry[] | 'unknown'> = [];
+    const tools = new Set<'vite' | 'webpack'>();
+    let movesRoot = false;
+    for (const [name, kind] of TOOL_FILES) {
+      const file = joinRel(dir, name);
+      if (!files.isFile(file)) continue;
+      tools.add(kind as 'vite' | 'webpack');
+      const text = files.read(file);
+      const read = text === undefined ? 'unknown' : readBundlerAliases(text, kind, dir);
+      if (read === 'unknown') lists.push('unknown');
+      else lists.push(...read);
+      if (kind === 'vite') movesRoot ||= text === undefined || viteMovesRoot(text);
+    }
+    return tools.size === 0 ? undefined : { bundler: { dir, tools: [...tools], movesRoot }, table: makeAliasTable(lists) };
+  });
+
+  const postcssFor = nearest<boolean>((dir) => {
+    const texts: string[] = [];
+    for (const name of POSTCSS_FILES) {
+      const file = joinRel(dir, name);
+      if (files.isFile(file)) texts.push(files.read(file) ?? '');
+    }
+    const manifest = packages.packageAt?.(dir)?.manifest as { postcss?: unknown } | undefined;
+    if (manifest?.postcss !== undefined) texts.push(JSON.stringify(manifest.postcss));
+    return texts.length === 0 ? undefined : texts.some((text) => /postcss-?import/i.test(text) && GIVES_PATH.test(text));
+  });
+
+  /** The `paths` of the tsconfig of a file, as an alias: the first substitution that is there. */
+  const tsPaths = (specifier: string, fromFile: string): AliasAnswer | undefined => {
+    const config = packages.tsconfigFor(fromFile);
+    if (config === 'unknown') return { kind: 'unknown' };
+    if (config?.paths === undefined) return undefined;
+    const { base, map } = config.paths;
+    const targets = (matchPattern(map, specifier) ?? []).flatMap((sub) => {
+      const joined = sub.startsWith('/') ? joinUnder('', sub.slice(1)) : joinUnder(base, sub);
+      return joined === undefined ? [] : [joined];
+    });
+    // The first that is there, as TypeScript, esbuild and webpack take it.
+    const there = targets.find((target) => files.exists(target) || files.isFile(`${target}.css`));
+    if (there !== undefined) return { kind: 'path', path: there };
+    // A catch-all `*` hands what it does not find to the packages.
+    const own = Object.keys(map).some((key) => key !== '*' && matchPattern({ [key]: [] }, specifier) !== undefined);
+    return own && targets.length > 0 ? { kind: 'path', path: targets[0]! } : undefined;
+  };
+
   return {
-    settingsFor: () => ({ alias: () => undefined, loadPaths: [], postcssPaths: false }),
+    settingsFor: (fromFile) => {
+      const tools = toolsFor(fromFile);
+      return {
+        bundler: tools?.bundler,
+        alias: (specifier) => (tools === undefined ? tsPaths(specifier, fromFile) : tools.table.lookup(specifier)),
+        loadPaths: [],
+        postcssPaths: postcssFor(fromFile) === true,
+      };
+    },
     readFromOwnFolder: ({ fromFile, language }) => language !== 'scss' || !PARTIAL.test(fromFile),
   };
 }
