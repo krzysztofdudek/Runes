@@ -170,7 +170,7 @@ test('nothing private is pushed or started: a name of the list, a home folder an
   const file = checkout();
   file.commit('AcmeCorp.txt', 'fine\n');
   refused(file, /the name of AcmeCorp\.txt/);
-  refused(checkout({ branch: 'fix/acmecorp-one' }), /the name of the branch/);
+  refused(checkout({ branch: 'fix/acmecorp' }), /the name of the branch/);
 });
 
 test('nothing private hides in an empty file, a file that is no text, an author, the rest of a message or another way to write a letter', { skip: windows }, () => {
@@ -258,17 +258,30 @@ test('without a list of names nothing goes out, and the refusal says where the l
   assert.equal(c.there(), c.git('rev-parse', 'HEAD'));
 });
 
-test('the list is read from the settings folder of the user, and a short name counts only as a word of its own', () => {
+test('the list is read from the settings folder of the user, and one that is missing is no list', () => {
   assert.equal(namesFile({ RUNES_PRIVATE_NAMES: '/x/names' }), '/x/names');
   assert.equal(namesFile({}), path.join(homedir(), '.config', 'private-names'));
   assert.equal(readNames(path.join(tmpdir(), 'runes-no-such-list')), undefined);
-  assert.equal(privateIn('amazed by a zedonk', ['zed']), undefined);
-  assert.match(privateIn('ask Zed.', ['zed']), /'zed'/);
   assert.equal(privateIn(`see ${['', 'home', 'user', 'project'].join('/')}`, []), undefined, 'a user of examples');
   for (const [before, after] of [['', ','], ['', ':/x'], ['', '>'], ['file://', '/x'], ['/mnt/c', '/x'], ['-I', '/x']]) assert.match(privateIn(`${before}${HOME_PATH.split('/').slice(0, 3).join('/')}${after}`, []), /a path of a home folder/, before + after);
   assert.match(privateIn(['', 'home', 'bob-kowalski', 'x'].join('/'), []), /a path of a home folder/, 'more than a user of examples');
   for (const fine of [['', 'home', 'user.'], ['', 'home', '...'], ['https://api.example.com', 'users', 'me', 'repos'], ['Server', 'Users', 'UserManager.cs']]) assert.equal(privateIn(fine.join('/'), []), undefined, fine.join('/'));
   assert.match(privateIn(`-----BEGIN ${'PRIVATE'} KEY-----`, []), /private key/);
+});
+
+test('a name counts as a word of its own, whatever its length: a hyphen or an underscore makes a longer word of it, a dot, a slash or a space does not', () => {
+  const cases = {
+    quillby: { found: ['ask Quillby.', "Quillby's", 'ssh quillby:22', 'quillby.example.net', 'src/quillby.mts', 'at a@quillby.example', 'fix/quillby', '--quillby', 'QUILLBY - a note', '(quillby)', 'żółty quillby'], not: ['quillby-solutions', 'new-quillby', 'quillby_two', 'quillbyte', 'aquillby', 'quillbyż', 'quillby2'] },
+    zed: { found: ['ask Zed.'], not: ['amazed by a zedonk', 'zed-lamp'] },
+    'Orla Finch': { found: ['by Orla Finch', 'orla.finch@example.com', 'orla-finch', 'orla_finch', 'OrlaFinch', 'Orla  Finch,'], not: ['Orla saw a finch', 'orla-finch-two', 'orla finches'] },
+    'tin-kettle': { found: ['tin-kettle', 'o/tin-kettle.git', 'Tin Kettle', 'TinKettle'], not: ['tin-kettles', 'my-tin-kettle', 'a tin for a kettle'] },
+    'kettle.example': { found: ['https://kettle.example/a', 'www.kettle.example'], not: ['kettle.examples', 'a kettle, for example'] },
+    '+++': { found: ['a +++ b'], not: ['a + b'] },
+  };
+  for (const [name, { found, not }] of Object.entries(cases)) {
+    for (const line of found) assert.equal(privateIn(line, [name]), `the name '${name}' of the list`, line);
+    for (const line of not) assert.equal(privateIn(line, [name]), undefined, line);
+  }
 });
 
 test('work of other kinds comes back whole from its artifact, one job for each command, and further commands of a check beside its jobs', { skip: windows }, () => {

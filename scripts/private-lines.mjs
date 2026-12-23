@@ -29,16 +29,23 @@ const SECRETS = [
   ['a password', /\b(?:password|passwd|secret|api[_-]?key|access[_-]?token)["']?\s*[:=]\s*["'][^"'\s$<{]{12,}["']/i],
 ];
 
+// A name counts as a word of its own, because many names are short or stand in longer words. A letter or a digit beside it makes a longer word, also behind a hyphen or an underscore (`<name>-solutions` is somebody else); a dot, a slash or a space ends it, so an address and a file name are found. The parts of a name of several words may be joined by any of these signs or by none.
+const LETTER = '[\\p{L}\\p{N}]';
+const forms = new Map();
+const formOf = (name) => {
+  if (!forms.has(name)) {
+    const parts = name.normalize('NFC').split(/[\s._-]+/).filter((p) => p !== '').map((p) => p.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'));
+    forms.set(name, new RegExp(`(?<!${LETTER}[-_]*)${parts.join('[\\s._-]*')}(?![-_]*${LETTER})`, 'iu'));
+  }
+  return forms.get(name);
+};
+
 /** Why one line must stay here, or undefined. */
 export function privateIn(text, names) {
   // One letter with its accent can be written in two ways that look the same.
   const line = text.normalize('NFC');
-  const small = line.toLowerCase();
-  for (const name of names.map((n) => n.normalize('NFC'))) {
-    const at = small.indexOf(name.toLowerCase());
-    // A short name is part of many words, so it counts only as a word of its own.
-    if (at >= 0 && (name.length > 3 || new RegExp(`(?<![\\p{L}\\p{N}])${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}\\p{N}])`, 'iu').test(line))) return `the name '${name}' of the list`;
-  }
+  const name = names.find((n) => formOf(n).test(line));
+  if (name !== undefined) return `the name '${name}' of the list`;
   const home = HOME.exec(line);
   if (home !== null) return `a path of a home folder, ${home[0]}`;
   return SECRETS.find(([, form]) => form.test(line))?.[0];
