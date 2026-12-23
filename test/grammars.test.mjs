@@ -83,7 +83,7 @@ describe('the shipped manifest', () => {
     for (const p of named) assert.ok(existsSync(path.join(shippedGrammarsDir(), p)), `missing ${p}`);
     const shipped = readdirSync(path.join(shippedGrammarsDir(), 'patches')).map((f) => `patches/${f}`);
     assert.deepEqual(shipped.sort(), [...named].sort());
-    assert.equal(named.size, 11);
+    assert.equal(named.size, 12);
   });
 
   test('every pin has its licence text in grammars/licenses/, and no other file is there', () => {

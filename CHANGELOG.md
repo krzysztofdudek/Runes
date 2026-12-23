@@ -7,6 +7,8 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 ### Fixed
 
 - **Parsing CSS, Kotlin, C++, Swift, C# and Ruby files needs less memory in Node 24.** For a moment `.css` files, however small, took about 580 MiB more than now, Kotlin 410, C++ 310, Swift 150, C# 120 and Ruby 60. If you build or vendor the grammars yourself, build `css`, `kotlin`, `cpp`, `swift`, `csharp` and `ruby` again; the trees are the same. If you check the manifest against a copy of its schema, take the new schema. [docs/api.md](docs/api.md)
+- **Parsing a Kotlin file that ends right after an annotation no longer hangs.** Such a file is there whenever somebody has just typed `@Test` on the last line. The parse never ended, and `progressCallback` could not stop it, in every version from 1.0.0 to 1.3.0. If you build or vendor the grammars yourself, build `kotlin` again; the trees of other files are the same.
+- **A shell script with `sudo -u` or `xargs -n` and no value after it no longer makes the extractor throw.** 1.3.0 gave no uses for the whole file.
 - **A comment in a shell script is no longer counted as a use** where Runes cannot read the whole file, as after `(( … )); then` in zsh, so tools no longer report an unresolved use there.
 
 ## [1.3.0] - 2026-12-23

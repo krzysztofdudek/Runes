@@ -343,6 +343,7 @@
       "version": "1.1.0 + the end of a file after an annotation",
       "cli": "0.27.2",
       "abi": 14,
+      "note": "After an annotation the scanner of 1.1.0 looks for a blank and never asks whether the file ended, so a file that stops there held the parse for ever and no progressCallback could end it. The patch asks in both loops. No tree of a file that 1.1.0 parsed to its end changes. parser.c stays as the author generated it.",
       "license": {
         "spdx": "MIT",
         "file": "licenses/kotlin.txt"
