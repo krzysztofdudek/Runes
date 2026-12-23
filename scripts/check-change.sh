@@ -1,8 +1,13 @@
 #!/bin/bash
-# Checks a committed change as a whole: `npm run check`, `npm run law`, `npm run corpus:edges` and any further command given, one result.
-#   bash scripts/check-change.sh [--landing] [more commands, each in quotes]
-# Where the `lease` queue exists the commands are handed in at once (--landing is its flag); elsewhere they run one after another. Each run's skipped tests are named with their reason. Exit 0 only when every run is green. The logs stay in the folder it names.
+# Checks a committed change as a whole, one result: exit 0 only when everything is green.
+#   bash scripts/check-change.sh [--push] [more commands, each in quotes]
+#     on GitHub, for the pushed commit (scripts/github.mjs): the suite on Node 22 and on Node 24 with its coverage, the law, and the corpus with every oracle, as a release branch is checked; --push pushes the branch first.
+#   bash scripts/check-change.sh --here [--landing] [more commands, each in quotes]
+#     on this computer: `npm run check`, `npm run law` and `npm run corpus:edges`. Where the `lease` queue exists the commands are handed in at once (--landing is its flag); elsewhere they run one after another.
+# Each run's skipped tests are named with their reason. The logs stay in the folder it names.
 cd "$(dirname "$0")/.." || exit 2
+[ "$1" = --here ] || exec node scripts/github.mjs check "$@"
+shift
 [ -z "$(git status --porcelain)" ] || { echo "commit first:"; git status --short | head; exit 2; }
 landing=; [ "$1" = --landing ] && { landing=--landing; shift; }
 logs=$(mktemp -d "${TMPDIR:-/tmp}/runes-check.XXXXXX") || exit 2

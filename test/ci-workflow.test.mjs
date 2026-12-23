@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PINNED_RUST } from './helpers/rust-fixtures.mjs';
-import { longestFirst } from '../scripts/test-order.mjs';
+import { CHECKS } from '../scripts/github.mjs';
+import { longestFirst, partOf } from '../scripts/test-order.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 
@@ -16,21 +17,24 @@ function job(name) {
   const start = lines.indexOf(`  ${name}:`);
   assert.ok(start >= 0, `the workflow has no job ${name}`);
   const end = lines.findIndex((line, i) => i > start && /^ {2}[\w-]+:$/.test(line));
-  return lines.slice(start, end < 0 ? undefined : end).join('\n');
+  return lines.slice(start, end < 0 ? undefined : end).join('\n').replace(/^ {6}- \*([\w-]+)$/gm, (_, step) => `      - ${SHARED.get(step).trim()}`).replace(/^ {6}- &[\w-]+\n {8}/gm, '      - ');
 }
 
 const PLATFORMS = [
-  ['test', 'ubuntu-latest'],
+  ['test', 'ubuntu-latest', 22],
+  ['test-coverage', 'ubuntu-latest', 24],
   ['test-windows', 'windows-latest'],
   ['test-macos', 'macos-latest'],
 ];
+// A step written once and named again by the other jobs that need it.
+const SHARED = new Map([...workflow.matchAll(/^ {6}- &([\w-]+)\n((?: {8}.*\n)+)/gm)].map((m) => [m[1], m[2]]));
 
-for (const [name, runner] of PLATFORMS) {
-  test(`the ${name} job runs the suite on ${runner}, on Node 22 and 24, without stopping the others at the first failure`, () => {
+for (const [name, runner, node] of PLATFORMS) {
+  test(`the ${name} job runs the suite on ${runner}, on Node ${node ?? '22 and 24'}, without stopping the others at the first failure`, () => {
     const text = job(name);
     assert.match(text, new RegExp(`^ {4}runs-on: ${runner}$`, 'm'));
     assert.match(text, /^ {6}fail-fast: false$/m);
-    assert.match(text, /^ {8}node: \[22, 24\]$/m);
+    assert.match(text, node === undefined ? /^ {8}node: \[22, 24\]$/m : new RegExp(`^ {10}node-version: ${node}$`, 'm'));
   });
 }
 
@@ -40,7 +44,7 @@ test('every job that runs the suite installs the pinned Rust toolchain before it
     const install = text.indexOf(`run: rustup toolchain install ${PINNED_RUST} --profile minimal --no-self-update && echo "RUSTUP_TOOLCHAIN=${PINNED_RUST}" >> "$GITHUB_ENV"`);
     assert.ok(install >= 0, `the ${name} job does not install Rust ${PINNED_RUST}`);
     assert.match(text.slice(text.lastIndexOf('- name:', install)), /^- name: [^\n]*\n {8}shell: bash\n/);
-    const suite = Math.min(...['npm test', 'npm run coverage'].map((run) => text.indexOf(run)).filter((at) => at >= 0));
+    const suite = Math.min(...['run: npm test', 'run: npm run coverage'].map((run) => text.indexOf(run)).filter((at) => at >= 0));
     assert.ok(install < suite, `the ${name} job installs Rust after the suite starts`);
   }
 });
@@ -71,9 +75,9 @@ test('the shards of the Windows job, started as the workflow starts them, run ev
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
     const run = (...options) => {
-      const r = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/test.mjs', import.meta.url)), '--test-reporter=spec', ...options], { cwd: dir, encoding: 'utf8', timeout: 600_000, env });
+      const r = spawnSync(process.execPath, [fileURLToPath(new URL('../scripts/test.mjs', import.meta.url)), ...options], { cwd: dir, encoding: 'utf8', timeout: 600_000, env });
       assert.equal(r.status, 0, r.stdout + r.stderr);
-      return [...r.stdout.matchAll(/ran (file-\d+)/g)].map((m) => m[1]);
+      return [...r.stdout.matchAll(/^(?:ok \d+ -|✔) ran (file-\d+)/gm)].map((m) => m[1]);
     };
     const full = run();
     assert.deepEqual([...full].sort(), names, 'the unsharded run has every file');
@@ -143,6 +147,26 @@ test('the suite starts a file without a recorded time first, then the longest, a
   assert.deepEqual(longestFirst(files, {}), ['test/x/y.test.mjs', 'test/c.test.mjs', 'test/b.test.mjs', 'test/a.test.mjs']);
 });
 
+test('a part of the suite holds the same files whatever times are recorded, and the parts hold each file once', () => {
+  const files = Array.from({ length: 23 }, (_, i) => `test/${i % 3 === 0 ? 'deep/' : ''}f${i}.test.mjs`);
+  for (const n of [1, 2, 3, 30]) {
+    const parts = Array.from({ length: n }, (_, i) => partOf(files, i + 1, n));
+    assert.deepEqual(parts.flat().sort(), [...files].sort());
+    assert.deepEqual(parts, Array.from({ length: n }, (_, i) => partOf([...files].reverse(), i + 1, n)), 'the order they are found in changes nothing');
+  }
+});
+
+test('on Linux the suite runs in two parts on each Node, under coverage on Node 24, and the coverage job holds both parts to the thresholds', () => {
+  for (const [name, run] of [['test', 'npm test -- --test-shard=${{ matrix.shard }}/2'], ['test-coverage', 'npm run coverage:part -- ${{ matrix.shard }}/2 "$RUNNER_TEMP/coverage"']]) {
+    const text = job(name);
+    assert.match(text, /^ {8}shard: \[1, 2\]$/m);
+    assert.ok(text.includes(`\n        run: ${run}\n`), name);
+    assert.match(text, /^ {8}run: npm run check:dist$/m);
+  }
+  assert.match(job('coverage'), /^ {4}needs: test-coverage$/m);
+  assert.match(job('coverage'), /^ {8}run: node scripts\/coverage\.mjs whole "\$RUNNER_TEMP\/coverage\/coverage-1" "\$RUNNER_TEMP\/coverage\/coverage-2"$/m);
+});
+
 test('the grammars job builds every pin as the package ships them, so the offline jobs can pack the package', () => {
   const text = job('grammars');
   const all = text.indexOf('run: npm run grammars:package');
@@ -173,7 +197,6 @@ test('a push and a pull request run on Linux alone: every job that is not Linux,
   const gated = jobs.filter((name) => /^ {4}if: inputs\.all_systems$/m.test(job(name)));
   assert.deepEqual(gated.sort(), ['grammars', 'test-macos', 'test-windows']);
   for (const name of jobs.filter((n) => !gated.includes(n))) assert.match(job(name), /^ {4}runs-on: ubuntu-latest$/m, `the ${name} job runs on every push, so on Linux`);
-  assert.doesNotMatch(job('test'), /^ {4}(if|needs):/m, 'the Linux suite runs always and waits for nothing');
 });
 
 test('all_systems is off unless the release workflow or a run by hand asks for it', () => {
@@ -188,4 +211,59 @@ test('a release waits for Linux, Windows and macOS', () => {
   const release = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   assert.match(release, /^ {2}verify:\n {4}uses: \.\/\.github\/workflows\/ci\.yml\n {4}with:\n {6}all_systems: true$/m);
   assert.match(release, /^ {2}publish:\n {4}needs: verify$/m);
+});
+
+const jobs = [...workflow.slice(workflow.indexOf('\njobs:\n')).matchAll(/^ {2}([\w-]+):$/gm)].map((m) => m[1]);
+const LINUX = jobs.filter((name) => !/^ {4}if: inputs\.all_systems$/m.test(job(name)));
+
+test('only a push of a branch asks whether its commit is green already, and a tag runs everything', () => {
+  assert.match(job('known'), /^ {4}if: github\.event_name == 'push' && github\.ref_type == 'branch'$/m);
+  for (const name of ['test', 'test-coverage', 'law', 'corpus']) {
+    assert.match(job(name), /^ {4}needs: known$/m);
+    // With no answer (a tag, a pull request, a run by hand, a question that failed) the job runs.
+    assert.match(job(name), /^ {4}if: \$\{\{ !cancelled\(\) && needs\.known\.outputs\.green != 'yes' && /m, name);
+  }
+});
+
+test('the jobs a commit counts as checked by are those the workflow and npm run github name alike', () => {
+  const asked = /^ {10}JOBS: (.*)\$\{\{ .* && ' \| (.*)' \|\| '' \}\}$/m.exec(job('known'));
+  assert.deepEqual([...asked[1].split(' | '), asked[2]].sort(), [...CHECKS].sort());
+  const names = (name) => /^ {4}name: (.*)$/m.exec(job(name))[1];
+  const named = [...['test', 'test-coverage'].flatMap((name) => JSON.parse(/^ {8}shard: (.*)$/m.exec(job(name))[1]).map((shard) => names(name).replace('${{ matrix.shard }}', shard))), 'coverage', 'law', names('corpus').replace("${{ inputs.tier || 'routine' }}", 'routine')];
+  assert.deepEqual(named.sort(), [...CHECKS].sort());
+});
+
+test('at most eight jobs of ordinary runs are at work at once: each job on Linux stands in a queue that keeps every one waiting', () => {
+  const queues = new Set();
+  for (const name of LINUX) {
+    const [, group, queue] = /^ {4}concurrency:\n {6}group: (.*)\n {6}queue: (.*)$/m.exec(job(name)) ?? assert.fail(`the ${name} job stands in no queue`);
+    assert.equal(queue, 'max', name);
+    const plain = group.replace("${{ (github.ref_type == 'tag' || inputs.all_systems) && github.run_id || 'all' }}", 'all');
+    for (const slot of [1, 2]) queues.add(plain.replace(/\$\{\{ matrix\.(?:shard|slot == 2 && 2 \|\| 1) \}\}/, slot));
+  }
+  // The slot comes in from outside, and a queue of any other name would be a ninth.
+  assert.match(job('work'), /^ {6}group: runes-.*-work-\$\{\{ matrix\.slot == 2 && 2 \|\| 1 \}\}$/m);
+  assert.ok([...queues].every((q) => /^runes-all-[\w-]+$/.test(q)), [...queues].join(', '));
+  assert.equal(queues.size, 8, [...queues].join(', '));
+});
+
+test('a newer run ends an older one of its branch, never one of a tag, of main or of all systems', () => {
+  const block = /^concurrency:\n {2}group: (.*)\n {2}cancel-in-progress: (.*)$/m.exec(workflow);
+  const waitedFor = "(github.ref_type == 'tag' || github.ref == 'refs/heads/main' || inputs.all_systems)";
+  assert.equal(block[2], `\${{ !${waitedFor} }}`);
+  assert.ok(block[1].startsWith(`ci-\${{ ${waitedFor} && github.run_id || `), 'such a run is alone in its group');
+});
+
+test('a command handed over by hand fills no cache of clones the corpus gate reads', () => {
+  assert.doesNotMatch(job('work').slice(job('work').indexOf('runes-corpus\n    steps:')), /uses: actions\/cache@\S+\n(?: {8}if: .*\n)? {8}with:\n {10}path: \S.*runes-corpus$/m);
+  assert.match(job('work'), /uses: actions\/cache\/restore@/);
+});
+
+test('the workflow may only read, is given no secret and uses the actions it is known to use', () => {
+  assert.deepEqual([...workflow.matchAll(/^ *permissions:.*\n((?: +[\w-]+: \w+\n)*)/gm)].map((m) => m[1].trim()), ['contents: read']);
+  assert.doesNotMatch(workflow, /\bsecrets\b/);
+  const owners = new Set([...workflow.matchAll(/uses: ([^\s@]+)@/g)].map((m) => m[1]));
+  assert.deepEqual([...owners].sort(), ['cache', 'cache/restore', 'checkout', 'download-artifact', 'setup-dotnet', 'setup-go', 'setup-node', 'setup-python', 'upload-artifact'].map((a) => `actions/${a}`));
+  // A command handed over by hand is never pasted into a script of the workflow.
+  assert.doesNotMatch(workflow.replace(/^ +(?:RUN|JOBS): .*$/gm, ''), /run: .*\$\{\{ (?:matrix\.run|inputs\.)/);
 });
