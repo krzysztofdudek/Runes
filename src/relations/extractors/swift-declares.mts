@@ -15,7 +15,7 @@ import { walkScoped } from './scope-walk.mjs';
 import type { LineOf } from './lines.mjs';
 import type { SwiftAccess, SwiftDeclaration, SwiftExtension, SwiftFileFacts, SwiftImport, SwiftKind, SwiftMember, SwiftMemberKind } from './swift-facts.mjs';
 import { swiftKey } from './swift-facts.mjs';
-import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSupers, swiftTypeParameters, swiftTypesNamed, type SwiftPlace } from './swift-syntax.mjs';
+import { SWIFT_TOP, SWIFT_TYPE_KINDS, swiftAccess, swiftDeadBranch, swiftDeclaredAt, swiftEnter, swiftExtendedName, swiftImport, swiftName, swiftSelfTypes, swiftSupers, swiftTypeParameters, swiftTypesNamed, type SwiftPlace } from './swift-syntax.mjs';
 
 /** Called for each node visited, and with the length of each text scanned for names: what the work is counted in. */
 export type SwiftCount = (steps?: number) => void;
@@ -214,7 +214,7 @@ export function swiftFileFacts(root: Node, lineOf: LineOf, count: SwiftCount = (
     const access = swiftAccess(node);
     if (access !== undefined) body.inherited = access;
     if (node.hasError) for (const found of namesOf(node)) body.unseen.add(found);
-    extensions.push({ name, supers: swiftSupers(node), members: body.members!.list, unseen: unseenList(body.unseen) });
+    extensions.push({ name, selfTypes: swiftSelfTypes(node), supers: swiftSupers(node), members: body.members!.list, unseen: unseenList(body.unseen) });
     return { place: swiftEnter(scope.place, node, lineOf)!, sink: body };
   };
 

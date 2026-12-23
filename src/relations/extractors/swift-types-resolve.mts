@@ -1,7 +1,7 @@
 /**
  * The types of all records put together: every declaration under the type it belongs to, extensions bound to their types, supertypes and aliases followed, access asked (docs/languages/swift.md). It does not know the order in which a written name is looked up: that is `bind`, which the caller gives.
  */
-import { swiftKey, swiftKeySegments, swiftWritten, swiftWrittenParts } from './swift-facts.mjs';
+import { swiftExtensionSegment, swiftKey, swiftKeySegments, swiftWritten, swiftWrittenParts } from './swift-facts.mjs';
 import type { SwiftAccess, SwiftDeclaration, SwiftFileFacts, SwiftKind, SwiftMember, SwiftMemberKind, SwiftSegment, SwiftWritten } from './swift-facts.mjs';
 
 /** What a written name stands for: one type, or why none. */
@@ -64,6 +64,8 @@ export interface SwiftAround {
   params: Set<string>;
   /** The extended type when it comes from outside, without the module: `Swift.Array` and `Array` are one. */
   library?: SwiftWritten;
+  /** What `Self` must be in the extension. */
+  self?: SwiftRefs;
   /** The type, or the extended type, cannot be told. */
   unfollowed?: true;
 }
@@ -110,10 +112,11 @@ interface Holder {
   unseen: Set<string>;
 }
 
-/** The extensions of one file that write one name: their members and nested types are bound together. */
+/** The extensions of one file that write one name and say the same of `Self`: their members and nested types are bound together. */
 interface Unit {
   file: string;
   written: SwiftWritten;
+  selfTypes: readonly SwiftWritten[];
   key: string;
   supers: SwiftWritten[];
   members: SwiftMember[];
@@ -170,6 +173,8 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
   const superRefs = new Map<string, Supers>();
   const askingSupers = new Set<string>();
   const askingDeref = new Set<string>();
+  const selfRefs = new Map<Unit, SwiftRefs>();
+  const askingSelf = new Set<Unit>();
   /** How often a circle cut an answer short. Such an answer holds only for the question it was part of, so it is not kept: a kept one would make the next answer depend on what was asked before. */
   let cuts = 0;
 
@@ -237,10 +242,10 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     }
   };
 
-  const unitOf = (file: string, written: SwiftWritten): Unit => {
-    const key = swiftKey([{ extension: written }]);
+  const unitOf = (file: string, written: SwiftWritten, selfTypes: readonly SwiftWritten[] = []): Unit => {
+    const key = swiftKey([swiftExtensionSegment({ name: written, selfTypes: [...selfTypes] })]);
     let unit = units.get(`${file}\0${key}`);
-    if (unit === undefined) units.set(`${file}\0${key}`, (unit = { file, written, key, supers: [], members: [], unseen: [], declarations: [], listed: new Set() }));
+    if (unit === undefined) units.set(`${file}\0${key}`, (unit = { file, written, selfTypes, key, supers: [], members: [], unseen: [], declarations: [], listed: new Set() }));
     return unit;
   };
 
@@ -258,7 +263,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
       files.push(file);
     }
     for (const extension of facts.extensions) {
-      const unit = unitOf(file, extension.name);
+      const unit = unitOf(file, extension.name, extension.selfTypes);
       for (const s of extension.supers) unit.supers.push(s);
       for (const m of extension.members) unit.members.push(m);
       for (const n of extension.unseen) unit.unseen.push(n);
@@ -267,7 +272,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     for (const declaration of facts.declarations) {
       const segments = swiftKeySegments(declaration.key);
       const first = segments[0]!;
-      if (typeof first !== 'string' && 'extension' in first) unitOf(file, first.extension).declarations.push({ declaration, segments });
+      if (typeof first !== 'string' && 'extension' in first) unitOf(file, first.extension, first.selfTypes).declarations.push({ declaration, segments });
       else plain.push({ declaration, segments });
     }
     addAll(file, plain, undefined);
@@ -429,6 +434,35 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
     return out;
   };
 
+  /** What `Self` must be in the extensions of `unit`, looked up from inside them, where the extended type is seen and this is not. */
+  const selfOf = (unit: Unit): SwiftRefs | undefined => {
+    if (unit.selfTypes.length === 0) return undefined;
+    const kept = selfRefs.get(unit);
+    if (kept !== undefined) return kept;
+    if (askingSelf.has(unit)) {
+      cuts++;
+      return undefined;
+    }
+    const before = cuts;
+    askingSelf.add(unit);
+    const was = hidden;
+    hidden = undefined;
+    const out: SwiftRefs = { types: [], library: [] };
+    for (const written of unit.selfTypes) {
+      steps++;
+      const bound = world.bind(written, unit.file, unit.key, api);
+      const refs: SwiftRefs = 'type' in bound ? deref(bound.type) : bound.why === 'outside' ? { types: [], library: [libraryName(written, unit.file)], outside: true } : { types: [], library: [], unfollowed: true };
+      out.types.push(...refs.types);
+      out.library.push(...refs.library);
+      if (refs.outside) out.outside = true;
+      if (refs.unfollowed || refs.ambiguous !== undefined) out.unfollowed = true;
+    }
+    askingSelf.delete(unit);
+    hidden = was;
+    if (cuts === before) selfRefs.set(unit, out);
+    return out;
+  };
+
   /** Asks `roots` for `name`, each a holder; a holder that has it is not looked past. */
   const search = (roots: readonly { id: string; protocol: boolean }[], name: string, file: string, ask: SwiftAsk, flags: { outside: boolean; unfollowed: boolean }): SwiftMemberAnswer => {
     const types: Type[] = [];
@@ -541,6 +575,8 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
           if (unit?.library !== undefined) around.library = unit.library[0]!;
           else around.unfollowed = true;
         }
+        const self = unit === undefined ? undefined : selfOf(unit);
+        if (self !== undefined) around.self = self;
         out.push(around);
       }
       return out;
@@ -552,7 +588,7 @@ function putTogether(records: ReadonlyMap<string, SwiftFileFacts | undefined>, w
 
   /** What was answered holds until something is bound. */
   const forget = (): void => {
-    for (const kept of [derefs, answers, superRefs]) kept.clear();
+    for (const kept of [derefs, answers, superRefs, selfRefs]) kept.clear();
   };
 
   const boundTo = (unit: Unit): SwiftRefs => {

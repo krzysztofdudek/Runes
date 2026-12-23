@@ -43,6 +43,8 @@ export declare function swiftTypePath(type: Node): SwiftTypePath | undefined;
 export declare function swiftTypesNamed(type: Node): SwiftWritten[];
 /** The written name of the type an `extension` extends, undefined when it names no one type. */
 export declare function swiftExtendedName(node: Node): SwiftWritten | undefined;
+/** What `where Self: Q` says `Self` must be. `Self == S` is none: the compiler looks no name up in `S` for it. */
+export declare function swiftSelfTypes(node: Node): SwiftWritten[];
 /** What a type declaration or an extension inherits from: the list after the colon, and in a protocol `where Self: P`. */
 export declare function swiftSupers(node: Node): SwiftWritten[];
 /** The type parameters a declaration writes. */

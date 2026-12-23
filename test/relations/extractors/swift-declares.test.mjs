@@ -117,9 +117,18 @@ test('a type in brackets by itself is that type, a tuple is none', async () => {
   assert.deepEqual(f.declarations.map((d) => [d.key, ...d.alias, ...d.supers]), [['T', 'A'], ['U', 'A.B.C'], ['V', 'P', 'Q'], ['W'], ['X'], ['S', 'P', 'Q'], ['extension A+Z']]);
 });
 
-test('a constraint on Self of one extension is no supertype of the protocol', async () => {
-  const f = await facts('extension P where Self: Q { func f() {} }\n');
-  assert.deepEqual(f.extensions[0].supers, []);
+test('what Self must be stands with its extension and in the key of what is in it, and is no supertype of the protocol', async () => {
+  const f = await facts(`extension P where Self: Q & M::R, Self: A.B, E: X { typealias Out = Int; func f() { struct L {} } }
+extension P { typealias Plain = Int }
+extension P: S where Self: (Q) {}
+`);
+  assert.deepEqual(f.extensions.map((e) => [e.name, e.selfTypes, e.supers]), [['P', ['Q', 'M::R', 'A.B'], []], ['P', [], []], ['P', ['Q'], ['S']]]);
+  assert.deepEqual(f.declarations.map((d) => d.key), ['extension P where Q M::R A.B+Out', 'extension P where Q M::R A.B+local 1+L', 'extension P+Plain']);
+});
+
+test('no other constraint of an extension says what Self must be', async () => {
+  const f = await facts('extension P where Self == S {}\nextension P where E: Q, Self.E: Q, E == Q {}\nextension P { func f() where Self: Q {} }\nextension P where S == Self {}\n');
+  assert.deepEqual(f.extensions.map((e) => e.selfTypes), [[], [], [], []]);
 });
 
 test('an extension of what no name can say declares nothing, and what it holds is only possible', async () => {
@@ -360,6 +369,14 @@ test('a name after a keyword cut short is possible, one that is only used is not
   assert.equal(f.damaged, true);
   for (const name of ['Third', 'Named', '🚀']) assert.ok(f.unseen.includes(name), name);
   for (const name of ['Used', 'Other', 'Base', 'Bool', 'Q']) assert.ok(!f.unseen.includes(name), name);
+});
+
+test('in an extension the types Self must be are searched, on the text of the files', async () => {
+  const texts = { 'Package.swift': 'let package = Package(name: "p", targets: [.target(name: "App")])\n', 'Sources/App/Q.swift': 'protocol Q {}\nextension Q { typealias Foo = Int }\n', 'Sources/App/Top.swift': 'struct Foo {}\n', 'Sources/App/P.swift': 'protocol P {}\nextension P where Self: Q {}\nextension P {}\n' };
+  const records = new Map();
+  for (const [file, text] of Object.entries(texts)) records.set(file, await facts(text));
+  const l = makeSwiftLookup(records, makeSwiftModules(listedFileView(Object.keys(texts), (f) => texts[f])));
+  assert.deepEqual(['extension P where Q', 'extension P'].map((within) => l.resolve('Foo', 'swift-type', 'Sources/App/P.swift', within)), [{ files: ['Sources/App/Q.swift'] }, { files: ['Sources/App/Top.swift'] }]);
 });
 
 test('a string nobody closed hides no declaration', async () => {

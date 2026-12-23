@@ -1,4 +1,4 @@
-import { swiftKey, swiftWritten } from './swift-facts.mjs';
+import { swiftExtensionSegment, swiftKey, swiftWritten } from './swift-facts.mjs';
 export const SWIFT_TOP = { key: [], local: false };
 /** The nodes that hold declarations without making them local. */
 const CONTAINERS = new Set(['source_file', 'member_block', 'enum_member_block', 'conditional_compilation_block', 'if_directive', 'elseif_directive', 'else_directive']);
@@ -30,7 +30,7 @@ export function swiftEnter(place, node, lineOf) {
     }
     if (node.type === 'extension_declaration') {
         const written = swiftExtendedName(node);
-        return written === undefined ? { key: place.key, local: false, lost: true } : { key: [{ extension: written }], local: false };
+        return written === undefined ? { key: place.key, local: false, lost: true } : { key: [swiftExtensionSegment({ name: written, selfTypes: swiftSelfTypes(node) })], local: false };
     }
     if (CONTAINERS.has(node.type) || place.local)
         return undefined;
@@ -143,6 +143,18 @@ export function swiftExtendedName(node) {
     const path = swiftTypePath(type);
     return path === undefined ? undefined : writtenPath(path);
 }
+/** What `where Self: Q` says `Self` must be. `Self == S` is none: the compiler looks no name up in `S` for it. */
+export function swiftSelfTypes(node) {
+    const out = [];
+    for (const clause of parts(node, 'generic_where_clause')) {
+        for (const requirement of parts(clause, 'generic_requirement')) {
+            const right = requirement.childForFieldName('right');
+            if (requirement.childForFieldName('left')?.text === 'Self' && right && requirement.children.some((c) => c?.type === ':'))
+                out.push(...swiftTypesNamed(right));
+        }
+    }
+    return out;
+}
 /** What a type declaration or an extension inherits from: the list after the colon, and in a protocol `where Self: P`. */
 export function swiftSupers(node) {
     const out = [];
@@ -151,17 +163,7 @@ export function swiftSupers(node) {
             if (type !== null)
                 out.push(...swiftTypesNamed(type));
     }
-    if (node.type !== 'protocol_declaration')
-        return out;
-    for (const clause of parts(node, 'generic_where_clause')) {
-        for (const requirement of parts(clause, 'generic_requirement')) {
-            const left = requirement.childForFieldName('left');
-            const right = requirement.childForFieldName('right');
-            if (left?.text === 'Self' && right)
-                out.push(...swiftTypesNamed(right));
-        }
-    }
-    return out;
+    return node.type === 'protocol_declaration' ? [...out, ...swiftSelfTypes(node)] : out;
 }
 /** The type parameters a declaration writes. */
 export function swiftTypeParameters(node) {

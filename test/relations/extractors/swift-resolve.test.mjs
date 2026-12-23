@@ -48,6 +48,121 @@ test('step 1: a type parameter comes before a member, and a member before the fi
   assert.deepEqual(type(l, 'Key'), files(A));
 });
 
+// Each answer below is that of swiftc 6.4.4, on the same declarations as text.
+test('step 1: in an extension the types Self must be come after the extended type and before the module', () => {
+  const l = lookup([
+    [A, record([decl('Foo'), decl('Own'), decl('Deep'), decl('Mark'), decl('Bar')])],
+    [B, record([decl('Q0', 'protocol'), decl('Q0+Deep', 'associatedtype'), decl('Q', 'protocol', { supers: ['Q0'], members: ['Bar'] }), decl('Q+Foo', 'associatedtype'), decl('Both', 'typealias', { alias: ['Q', 'R'] }), decl('R', 'protocol')])],
+    [C, record([decl('Base', 'class'), decl('Base+Foo'), decl('K', 'class', { supers: ['Base', 'Marked'] }), decl('Marked', 'protocol'), decl('Marked+Mark', 'associatedtype')])],
+    [USE, record([decl('P', 'protocol'), decl('P+Own', 'associatedtype')], [ext('P', { selfTypes: ['Q'] }), ext('P', { selfTypes: ['Both'] }), ext('P', { selfTypes: ['K'] }), ext('P'), ext('Sequence', { selfTypes: ['Q'] })])],
+  ]);
+  const at = (name, within) => type(l, name, USE, within);
+  for (const within of ['extension P where Q', 'extension P where Both', 'extension Sequence where Q']) {
+    assert.deepEqual(at('Foo', within), files(B), within);
+    assert.deepEqual(at('Deep', within), files(B), 'what the protocol inherits');
+    assert.deepEqual(value(l, 'Foo.x', USE, within), files(B));
+    assert.deepEqual(value(l, 'Bar', USE, within), 'unfollowed', 'a member that is no type');
+    assert.deepEqual(at('Self.Foo', within), files(B));
+    assert.deepEqual(value(l, 'Self.Bar', USE, within), files(B));
+  }
+  assert.deepEqual(at('Own', 'extension P where Q'), files(USE));
+  assert.deepEqual(at('Self.Own', 'extension P where Q'), files(USE));
+  assert.deepEqual(at('Foo', 'extension P where K'), files(C), 'a superclass of the class');
+  assert.deepEqual(at('Mark', 'extension P where K'), files(A), 'a protocol of the class is taken last');
+  assert.deepEqual(value(l, 'Mark', USE, 'extension P where K'), files(C), 'and in an expression at once');
+  assert.deepEqual(at('Foo', 'extension P'), files(A), 'another extension of the same file');
+  assert.deepEqual(at('Bar', 'extension P where Q'), files(A));
+});
+
+test('step 1: a protocol of the class Self must be is searched after the modules', () => {
+  const l = lookup([[A, record([decl('K', 'class', { supers: ['Q'] }), decl('Q', 'protocol'), decl('Q+Foo', 'associatedtype')])], [USE, record([decl('P', 'protocol')], [ext('P', { selfTypes: ['K'] })])]]);
+  assert.deepEqual(type(l, 'Foo', USE, 'extension P where K'), files(A));
+});
+
+test('step 1: where the extended type and a type Self must be both have the name, an associated type is taken', () => {
+  const l = lookup([
+    [A, record([decl('Q', 'protocol'), decl('Q+Foo', 'associatedtype'), decl('Q+Bar', 'typealias', { alias: ['Int'] })])],
+    [B, record([decl('P', 'protocol'), decl('P+Bar', 'associatedtype')])],
+    [C, record([decl('extension P+Foo', 'typealias', { alias: ['Int'] })], [ext('P')])],
+    [USE, record([], [ext('P', { selfTypes: ['Q'] })])],
+  ]);
+  const within = 'extension P where Q';
+  for (const name of ['Foo', 'Self.Foo']) assert.deepEqual(type(l, name, USE, within), files(A), name);
+  for (const name of ['Bar', 'Self.Bar']) assert.deepEqual(type(l, name, USE, within), files(B), name);
+});
+
+test('step 1: a class Self must be comes before every protocol for a bare name and after them for a name of Self, and one name of two protocols is not told', () => {
+  const l = lookup([
+    [A, record([decl('K', 'class', { supers: ['Q3'] }), decl('K+Foo'), decl('K+Only'), decl('K+Bar'), decl('Q3', 'protocol'), decl('Q3+Mark', 'associatedtype')])],
+    [B, record([decl('Q', 'protocol'), decl('Q+Bar', 'typealias', { alias: ['Int'] }), decl('Q+Dup', 'typealias', { alias: ['Int'] }), decl('Q+Foo', 'associatedtype')])],
+    [USE, record([decl('P', 'protocol'), decl('P+Foo', 'associatedtype'), decl('P+Dup', 'typealias', { alias: ['Int'] })], [ext('P', { selfTypes: ['Q', 'K'] })])],
+    [C, record([decl('Two', 'protocol', { supers: ['One', 'Other'] }), decl('One', 'protocol'), decl('One+Tag', 'associatedtype'), decl('Other', 'protocol'), decl('extension Other+Tag', 'typealias', { alias: ['Int'] }), decl('R', 'protocol'), decl('extension R+Tag', 'typealias', { alias: ['Int'] })], [ext('Other'), ext('R'), ext('R', { selfTypes: ['Two'] })])],
+  ]);
+  const within = 'extension P where Q K';
+  assert.deepEqual([type(l, 'Foo', USE, within), value(l, 'Foo.x', USE, within), type(l, 'Self.Only', USE, within), type(l, 'Self.Mark', USE, within)], [files(A), files(A), files(A), files(A)]);
+  assert.deepEqual([type(l, 'Self.Foo', USE, within), value(l, 'Self.Foo.x', USE, within)], [ambiguous(B, USE), ambiguous(B, USE)]);
+  assert.notDeepEqual(type(l, 'Tag', C, 'extension R where Two'), files(C), 'a name not told in one of them');
+  assert.deepEqual([type(l, 'Bar', USE, within), type(l, 'Self.Bar', USE, within)], [files(A), ambiguous(A, B)]);
+  assert.deepEqual([type(l, 'Dup', USE, within), type(l, 'Self.Dup', USE, within)], [ambiguous(B, USE), ambiguous(B, USE)]);
+});
+
+test('step 1: in an expression an associated type a class satisfies is one of the class', () => {
+  const l = lookup([
+    [A, record([decl('K', 'class', { supers: ['D'] }), decl('D', 'protocol'), decl('D+Foo', 'associatedtype')])],
+    [USE, record([decl('E', 'protocol'), decl('extension E+Foo', 'typealias', { alias: ['Int'] })], [ext('E'), ext('E', { selfTypes: ['K'] })])],
+  ]);
+  assert.deepEqual([value(l, 'Foo.x', USE, 'extension E where K'), type(l, 'Foo', USE, 'extension E where K')], [files(A), files(USE)]);
+});
+
+test('step 1: what a class Self must be holds or may hold stops the search, and a name of Self is followed further', () => {
+  const l = lookup([
+    [A, record([decl('K', 'class', { supers: ['D'], members: ['Val'], unseen: ['Lost'] }), decl('D', 'protocol'), decl('extension D+Tag', 'typealias', { alias: ['Int'] })], [ext('D')])],
+    [B, record([decl('Q', 'protocol'), decl('Q+Val', 'typealias', { alias: ['Int'] }), decl('Q+Lost', 'associatedtype'), decl('Q+Page', 'typealias', { alias: ['Row'] })])],
+    [C, record([decl('Row'), decl('Row+In'), decl('extension Menu+Label')], [ext('Menu')])],
+    [USE, record([decl('P', 'protocol')], [ext('P', { selfTypes: ['Q', 'K'] }), ext('Menu')])],
+    ['Sources/App/x/X.swift', record([decl('E', 'protocol'), decl('extension E+Tag', 'typealias', { alias: ['Int'] })], [ext('E'), ext('E', { selfTypes: ['K'] })])],
+  ]);
+  const within = 'extension P where Q K';
+  assert.deepEqual([value(l, 'Val.x', USE, within), type(l, 'Lost', USE, within)], ['unfollowed', 'unfollowed']);
+  assert.deepEqual(value(l, 'Tag.x', USE, within), files(A), 'a protocol of the class');
+  assert.deepEqual(value(l, 'Tag.x', 'Sources/App/x/X.swift', 'extension E where K'), ambiguous(A, 'Sources/App/x/X.swift'), 'the compiler keeps the one that fits');
+  assert.deepEqual([type(l, 'Self.Page', USE, within), type(l, 'Self.Page.In', USE, within)], [files(B), files(C)]);
+  assert.deepEqual(type(l, 'Label', USE, 'extension Menu'), files(C), 'what the repository adds to a library type under the name of a parameter');
+  const only = lookup([[A, record([decl('Q', 'protocol', { members: ['Val'] })])], [USE, record([decl('P', 'protocol')], [ext('P', { selfTypes: ['Q'] })])]]);
+  assert.deepEqual([value(only, 'Self.Val', USE, 'extension P where Q'), value(only, 'Self.Val.x', USE, 'extension P where Q')], [files(A), 'unfollowed']);
+});
+
+test('step 1: what Self must be is itself looked up in the extended type first', () => {
+  const l = lookup([
+    [A, record([decl('Q', 'protocol'), decl('Q+Foo', 'associatedtype')])],
+    [B, record([decl('Q2', 'protocol'), decl('Q2+Foo', 'typealias', { alias: ['Row'] }), decl('Row'), decl('Row+In')])],
+    [USE, record([decl('P', 'protocol'), decl('extension P+Q', 'typealias', { alias: ['Q2'] }), decl('extension P where Q+Out', 'typealias', { alias: ['Foo'] })], [ext('P'), ext('P', { selfTypes: ['Q'] })])],
+    [C, record([decl('Foo')])],
+  ]);
+  assert.deepEqual(type(l, 'Foo', USE, 'extension P where Q'), files(B));
+  assert.deepEqual(type(l, 'Out.In', USE, 'extension P where Q'), files(B), 'an alias declared there stands for what the name means there');
+});
+
+test('step 1: a type Self must be that is of a library, that cannot be told, or whose file is damaged', () => {
+  const l = lookup([
+    [A, record([decl('Foo'), decl('Body'), decl('Lost'), decl('Element')])],
+    [B, record([decl('Q', 'protocol', { unseen: ['Lost'] }), decl('Q+Element', 'typealias', { alias: ['Int'] }), decl('Q+Label', 'associatedtype')])],
+    [C, record([decl('extension View+Page')], [ext('View')])],
+    [USE, record([decl('P', 'protocol')], [ext('P', { selfTypes: ['View'] }), ext('P', { selfTypes: ['Gen.Q'] }), ext('P', { selfTypes: ['Q'] }), ext('Sequence', { selfTypes: ['Q'] })], { imports: imports('Core') })],
+    [CORE, record([decl('Gen')])],
+  ]);
+  assert.deepEqual(type(l, 'Foo', USE, 'extension P where View'), files(A));
+  assert.deepEqual(type(l, 'Page', USE, 'extension P where View'), files(C), 'what the repository adds to it');
+  assert.deepEqual(type(l, 'Self.Page', USE, 'extension P where View'), files(C));
+  assert.deepEqual(type(l, 'Body', USE, 'extension P where View'), 'unfollowed', 'the library may have it');
+  assert.deepEqual(type(l, 'Lost', USE, 'extension P where Q'), 'unfollowed');
+  assert.deepEqual(type(l, 'Element', USE, 'extension P where Q'), files(B));
+  assert.deepEqual(type(l, 'Element', USE, 'extension Sequence where Q'), 'unfollowed', 'the library has its own');
+  const untold = lookup([[A, record([decl('Foo')])], [B, record([decl('Q', 'protocol')])], [USE, record([decl('P', 'protocol')], [ext('P', { selfTypes: ['Q.Gone'] })])]]);
+  assert.deepEqual(type(untold, 'Foo', USE, 'extension P where Q.Gone'), 'unfollowed');
+  assert.deepEqual(type(untold, 'Self.Foo', USE, 'extension P where Q.Gone'), 'unfollowed');
+});
+
 test('step 1: an enclosing type from the inside, its superclasses and every part of A & B', () => {
   const l = lookup([
     [A, record([decl('Style'), decl('Mark'), decl('Note')])],

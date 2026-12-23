@@ -1,7 +1,7 @@
 /**
  * What one Swift file states, as the text of one key: `declarations()` writes `file\t<record>` and the resolver reads it back (docs/architecture.md, "Swift"). The one place that knows the text.
  *
- * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
+ * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, the same with what `Self` must be in that extension (`extension P where Q R`), or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
  */
 const escapeName = (name) => name.replace(/[+.: ]/g, '\\$&');
 const unescapeName = (text) => text.replace(/\\(.)/gsu, '$1');
@@ -30,13 +30,17 @@ export function swiftWrittenParts(written) {
     const names = cut(parts[parts.length - 1], '.').map(unescapeName);
     return parts.length === 1 ? { names } : { module: unescapeName(parts[0]), names };
 }
+export const swiftExtensionSegment = ({ name, selfTypes }) => (selfTypes.length === 0 ? { extension: name } : { extension: name, selfTypes });
+const extensionText = ({ extension, selfTypes = [] }) => ['extension', extension, ...(selfTypes.length === 0 ? [] : ['where', ...selfTypes])].join(' ');
 export function swiftKey(segments) {
-    return segments.map((s) => (typeof s === 'string' ? escapeName(s) : 'local' in s ? `local ${s.local}` : `extension ${s.extension}`)).join('+');
+    return segments.map((s) => (typeof s === 'string' ? escapeName(s) : 'local' in s ? `local ${s.local}` : extensionText(s))).join('+');
 }
 export function swiftKeySegments(key) {
     return cut(key, '+').map((s) => {
-        if (s.startsWith('extension '))
-            return { extension: s.slice('extension '.length) };
+        if (s.startsWith('extension ')) {
+            const [, name, , ...selfTypes] = cut(s, ' ');
+            return swiftExtensionSegment({ name: name, selfTypes });
+        }
         if (s.startsWith('local '))
             return { local: Number(s.slice('local '.length)) };
         return unescapeName(s);
@@ -66,7 +70,7 @@ export function encodeSwiftFacts(facts) {
         facts.unseen,
         facts.imports.map((i) => packed([i.path, i.kind ?? 0, i.attributes])),
         facts.declarations.map((d) => packed([d.key, KINDS[KIND_NAMES.indexOf(d.kind)] + ACCESS[ACCESS_NAMES.indexOf(d.access)], d.members.map(encodeMember), d.supers, d.params, d.alias, d.unseen])),
-        facts.extensions.map((e) => packed([e.name, e.members.map(encodeMember), e.supers, e.unseen])),
+        facts.extensions.map((e) => packed([e.name, e.members.map(encodeMember), e.supers, e.unseen, e.selfTypes])),
     ]));
 }
 class Unreadable extends Error {
@@ -89,7 +93,7 @@ const declared = (value) => {
     const read = text(value);
     const segments = swiftKeySegments(read);
     for (const [at, s] of segments.entries())
-        if (typeof s !== 'string' && 'extension' in s && written(s.extension) && at > 0)
+        if (typeof s !== 'string' && 'extension' in s && (at > 0 || ![s.extension, ...(s.selfTypes ?? [])].every(written)))
             fail();
     return typeof segments[segments.length - 1] === 'string' && !segments.some((s) => typeof s === 'string' && noName(s)) && swiftKey(segments) === read ? read : fail();
 };
@@ -111,8 +115,8 @@ function declaration(value) {
     return { key: declared(key), kind, access, alias: allWritten(alias), supers: allWritten(supers), params: texts(params), members: list(members).map(member), unseen: texts(unseen) };
 }
 function extension(value) {
-    const [name, members, supers, unseen] = tuple(value, 4);
-    return { name: written(name), supers: allWritten(supers), members: list(members).map(member), unseen: texts(unseen) };
+    const [name, members, supers, unseen, selfTypes] = tuple(value, 5);
+    return { name: written(name), selfTypes: allWritten(selfTypes), supers: allWritten(supers), members: list(members).map(member), unseen: texts(unseen) };
 }
 function imported(value) {
     const [path, kind, attributes] = tuple(value, 3);

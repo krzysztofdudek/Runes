@@ -1,7 +1,7 @@
 /**
  * What one Swift file states, as the text of one key: `declarations()` writes `file\t<record>` and the resolver reads it back (docs/architecture.md, "Swift"). The one place that knows the text.
  *
- * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
+ * A written name (`SwiftWritten`) is what a file writes where it names a type: the segments joined by `.`, after `<module>::` where the file writes a module selector. A key is where a declaration stands: segments joined by `+`, the outermost first. A segment is a type's name, `extension <written name>`, the same with what `Self` must be in that extension (`extension P where Q R`), or `local <line>` for what is declared in a function (`Card+local 12+Row`). A name is written without backticks and may hold any character Swift allows in one, so `+`, `.`, `:` and the space are written after a backslash, which no Swift name can hold.
  */
 export type SwiftKind = 'struct' | 'class' | 'enum' | 'actor' | 'protocol' | 'typealias' | 'associatedtype' | 'macro' | 'func' | 'value';
 /** Who sees a declaration: the file (`private`, `fileprivate`), the module, the package, everyone who imports the module. The reader writes the access that holds, with what an extension, a protocol or an `enum` gives. */
@@ -30,6 +30,8 @@ export interface SwiftDeclaration {
 /** One `extension`: the types declared in it are declarations of the file, under the segment `extension <name>`. */
 export interface SwiftExtension {
     name: SwiftWritten;
+    /** What `where Self: Q` names, each part of `Q & R` by itself. Its names are seen in this extension alone, so the segment of the extension holds it too. */
+    selfTypes: SwiftWritten[];
     supers: SwiftWritten[];
     members: SwiftMember[];
     unseen: string[];
@@ -57,9 +59,11 @@ export declare function swiftWrittenParts(written: SwiftWritten): {
 };
 export type SwiftSegment = string | {
     extension: SwiftWritten;
+    selfTypes?: readonly SwiftWritten[];
 } | {
     local: number;
 };
+export declare const swiftExtensionSegment: ({ name, selfTypes }: Pick<SwiftExtension, 'name' | 'selfTypes'>) => SwiftSegment;
 export declare function swiftKey(segments: readonly SwiftSegment[]): string;
 export declare function swiftKeySegments(key: string): SwiftSegment[];
 export declare function encodeSwiftFacts(facts: SwiftFileFacts): string;
