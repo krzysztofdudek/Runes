@@ -26,7 +26,7 @@ All notable changes to Runes are recorded here, one line per change. Runes follo
 - **JSON and TOML files give fewer errors.** A comma after the last entry and `1.e+5` pass in JSON, also in `package.json`, where they are mistakes. TOML 1.1 passes in files for tools that know 1.0 alone. A check that relied on the error calls `JSON.parse`, or the tool that reads the file.
 - **Damaged YAML and TOML files have other trees.** After a bad YAML line the reader goes on, and a pair can stand under a wrong key. After a `{` nobody closed a TOML file can lose the tables below it. Ask for an error before you ask what is missing or what stands where. A file without an error keeps its tree.
 - **Give each parse a time budget** with `progressCallback` ([docs/api.md](docs/api.md), "Stopping a parse"). A damaged YAML line of 32 KB of quotes took 5 to 12 s of processor time, where 1.2.0 stopped at the error; 32 KB of `(` in a Swift file took 11 to 15 s. If you read pages with `embeddedViews`, limit the length of all views together: 200 scripts in a 1 MB page took 39 s.
-- **Pass a `FileView` when you read shell scripts.** Without one Runes reads the names of every folder on the disk, build output included.
+- **Pass a `FileView` when you read shell scripts.** Without one Runes lists every folder of the project on the disk, build output included.
 
 ### Added
 
