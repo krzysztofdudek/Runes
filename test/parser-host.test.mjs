@@ -512,6 +512,23 @@ describe('what the Swift grammar reads', () => {
     });
   }
 
+  it('finds no comment in a string or a regular expression', async () => {
+    const src = 'let a = "// no /* no */"\nlet b = """\n  // no\n  /* no */\n  """\nlet c = #"// no"#\nlet d = /\\/\\/ no/\nlet e = 1 // yes\n';
+    await parse(src, (root) => {
+      assert.equal(root.hasError, false, root.toString());
+      assert.deepEqual(root.descendantsOfType(['line_comment', 'block_comment']).map((node) => node.text), ['// yes']);
+    });
+  });
+
+  for (const [name, src] of [['nested brackets', '('.repeat(8192)], ['blank lines after an error', `let = )\n${'\n'.repeat(8192)}`]]) {
+    it(`can be stopped while it reads ${name}`, async () => {
+      let calls = 0;
+      const stop = { progressCallback: () => ++calls === 5 };
+      await assert.rejects(host.withParsedFile('a.swift', src, () => {}, undefined, stop), { code: 'EPARSESTOPPED' });
+      assert.equal(calls, 5);
+    });
+  }
+
   it('reads a chain of 10,000 calls', async () => {
     const found = await clean(`let x = a${'.f()'.repeat(10000)}\n`);
     assert.equal(found.filter((word) => word === 'f').length, 10000);
